@@ -62,6 +62,9 @@ public class TransferService : ITransferService
         existingTransfer.StartDate = transfer.StartDate;
         existingTransfer.EndDate = transfer.EndDate;
         existingTransfer.Frequency = transfer.Frequency;
+        existingTransfer.IsAutoPay = transfer.IsAutoPay;
+        existingTransfer.UseDynamicAmount = transfer.UseDynamicAmount;
+        existingTransfer.DynamicAmountType = transfer.DynamicAmountType;
         existingTransfer.IsActive = transfer.IsActive;
         existingTransfer.UpdatedDate = DateTime.UtcNow;
 

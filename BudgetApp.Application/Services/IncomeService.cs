@@ -62,6 +62,7 @@ public class IncomeService : IIncomeService
         existingIncome.EndDate = income.EndDate;
         existingIncome.Frequency = income.Frequency;
         existingIncome.DepositAccountId = income.DepositAccountId;
+        existingIncome.IsAutoPay = income.IsAutoPay;
         existingIncome.IsActive = income.IsActive;
         existingIncome.UpdatedDate = DateTime.UtcNow;
 
