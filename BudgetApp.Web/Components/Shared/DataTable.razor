@@ -1,7 +1,7 @@
 @typeparam TItem
 @using BudgetApp.Web.Models
 
-<div class="data-table-container">
+<div class="data-table-container" @onclick="CloseAllMenus">
     @if (GroupByColumn != null)
     {
         @* Grouped view *@

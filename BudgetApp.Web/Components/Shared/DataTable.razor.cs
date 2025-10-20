@@ -321,5 +321,6 @@ public partial class DataTable<TItem>
         {
             columnMenuOpen[key] = false;
         }
+        StateHasChanged();
     }
 }
