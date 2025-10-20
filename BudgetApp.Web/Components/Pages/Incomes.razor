@@ -1,6 +1,8 @@
 @page "/incomes"
 @using BudgetApp.Application.Interfaces
 @using BudgetApp.Core.Entities
+@using BudgetApp.Web.Models
+@using BudgetApp.Web.Helpers
 @inject IIncomeService IncomeService
 @inject IAccountService AccountService
 @rendermode InteractiveServer
@@ -38,178 +40,14 @@
             }
             else
             {
-                <div class="row mb-3">
-                    <div class="col-12">
-                        <div class="card">
-                            <div class="card-body">
-                                <div class="row align-items-center">
-                                    <div class="col-auto">
-                                        <label class="form-label mb-0 me-2">Group By:</label>
-                                    </div>
-                                    <div class="col-auto">
-                                        <select class="form-select form-select-sm" @bind="groupBy">
-                                            <option value="None">No Grouping</option>
-                                            <option value="Category">Category</option>
-                                            <option value="DepositAccount">Deposit Account</option>
-                                        </select>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
                 <div class="row">
                     <div class="col-12">
                         <div class="card">
                             <div class="card-body">
-                                <div class="table-responsive">
-                                    <table class="table table-hover">
-                                        <thead>
-                                            <tr>
-                                                <th @onclick='() => SortBy("Name")' style="cursor: pointer;">
-                                                    Name <i class="bi @GetSortIcon("Name")"></i>
-                                                </th>
-                                                <th @onclick='() => SortBy("Category")' style="cursor: pointer;">
-                                                    Category <i class="bi @GetSortIcon("Category")"></i>
-                                                </th>
-                                                <th @onclick='() => SortBy("Amount")' style="cursor: pointer;">
-                                                    Amount <i class="bi @GetSortIcon("Amount")"></i>
-                                                </th>
-                                                <th @onclick='() => SortBy("DepositAccount")' style="cursor: pointer;">
-                                                    Deposit Account <i class="bi @GetSortIcon("DepositAccount")"></i>
-                                                </th>
-                                                <th @onclick='() => SortBy("StartDate")' style="cursor: pointer;">
-                                                    Start Date <i class="bi @GetSortIcon("StartDate")"></i>
-                                                </th>
-                                                <th @onclick='() => SortBy("EndDate")' style="cursor: pointer;">
-                                                    End Date <i class="bi @GetSortIcon("EndDate")"></i>
-                                                </th>
-                                                <th @onclick='() => SortBy("NextDueDate")' style="cursor: pointer;">
-                                                    Next Due <i class="bi @GetSortIcon("NextDueDate")"></i>
-                                                </th>
-                                                <th @onclick='() => SortBy("Frequency")' style="cursor: pointer;">
-                                                    Frequency <i class="bi @GetSortIcon("Frequency")"></i>
-                                                </th>
-                                                <th @onclick='() => SortBy("Status")' style="cursor: pointer;">
-                                                    Status <i class="bi @GetSortIcon("Status")"></i>
-                                                </th>
-                                                <th>Actions</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            @{
-                                                var sortedIncomes = GetSortedAndGroupedIncomes().ToList();
-                                            }
-                                            @foreach (var income in sortedIncomes)
-                                            {
-                                                @if (IsFirstInGroup(income, sortedIncomes))
-                                                {
-                                                    <tr class="table-secondary">
-                                                        <td colspan="10">
-                                                            <strong>
-                                                                @if (groupBy == "Category")
-                                                                {
-                                                                    @(income.Category ?? "Uncategorized")
-                                                                }
-                                                                else if (groupBy == "DepositAccount")
-                                                                {
-                                                                    @(income.DepositAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == income.DepositAccountId.Value)?.Name ?? "Not set" : "Not set")
-                                                                }
-                                                            </strong>
-                                                        </td>
-                                                    </tr>
-                                                }
-                                                <tr class="@((!income.IsAutoPay && income.NextDueDate <= DateTime.Today.AddDays(7)) ? "table-warning" : income.NextDueDate <= DateTime.Today.AddDays(7) ? "table-success" : "")">
-                                                    <td>
-                                                        <strong>@income.Name</strong>
-                                                        @if (!string.IsNullOrEmpty(income.Description))
-                                                        {
-                                                            <br><small class="text-muted">@income.Description</small>
-                                                        }
-                                                    </td>
-                                                    <td>@income.Category</td>
-                                                    <td>@income.Amount.ToString("C")</td>
-                                                    <td>
-                                                        <select class="form-select form-select-sm"
-                                                                value="@(income.DepositAccountId?.ToString() ?? "")"
-                                                                @onchange="@(e => UpdateDepositAccount(income.Id, e.Value?.ToString()))">
-                                                            <option value="">Not set</option>
-                                                            @if (accounts != null)
-                                                            {
-                                                                @foreach (var account in accounts.Where(a => a.IsActive))
-                                                                {
-                                                                    <option value="@account.Id">@account.Name</option>
-                                                                }
-                                                            }
-                                                        </select>
-                                                    </td>
-                                                    <td>@income.StartDate.ToString("MM/dd/yyyy")</td>
-                                                    <td>
-                                                        @if (income.EndDate.HasValue)
-                                                        {
-                                                            @income.EndDate.Value.ToString("MM/dd/yyyy")
-                                                        }
-                                                        else
-                                                        {
-                                                            <span class="text-muted">Ongoing</span>
-                                                        }
-                                                    </td>
-                                                    <td>
-                                                        @if (income.NextDueDate == DateTime.MaxValue)
-                                                        {
-                                                            <span class="text-muted">Ended</span>
-                                                        }
-                                                        else
-                                                        {
-                                                            @income.NextDueDate.ToString("MM/dd/yyyy")
-                                                            @if (income.NextDueDate == DateTime.Today)
-                                                            {
-                                                                <span class="badge bg-success ms-1">Due Today</span>
-                                                            }
-                                                            else if (income.NextDueDate > DateTime.Today && income.NextDueDate <= DateTime.Today.AddDays(7))
-                                                            {
-                                                                <span class="badge bg-info ms-1">Due Soon</span>
-                                                            }
-                                                        }
-                                                    </td>
-                                                    <td>
-                                                        @if (!string.IsNullOrEmpty(income.Frequency))
-                                                        {
-                                                            <span class="badge bg-info">@income.Frequency</span>
-                                                        }
-                                                        else
-                                                        {
-                                                            <span class="badge bg-secondary">One-time</span>
-                                                        }
-                                                    </td>
-                                                    <td>
-                                                        <span class="badge @(income.IsActive ? "bg-success" : "bg-secondary")">
-                                                            @(income.IsActive ? "Active" : "Inactive")
-                                                        </span>
-                                                        @if (income.IsAutoPay)
-                                                        {
-                                                            <span class="badge bg-info ms-1">Auto</span>
-                                                        }
-                                                        else
-                                                        {
-                                                            <span class="badge bg-warning text-dark ms-1">Manual</span>
-                                                        }
-                                                    </td>
-                                                    <td>
-                                                        <div class="btn-group" role="group">
-                                                            <button class="btn btn-sm btn-outline-primary" @onclick="() => ShowEditIncomeModal(income)">
-                                                                <i class="bi bi-pencil"></i> Edit
-                                                            </button>
-                                                            <button class="btn btn-sm btn-outline-danger" @onclick="() => ShowDeleteIncomeModal(income)">
-                                                                <i class="bi bi-trash"></i> Delete
-                                                            </button>
-                                                        </div>
-                                                    </td>
-                                                </tr>
-                                            }
-                                        </tbody>
-                                    </table>
-                                </div>
+                                <DataTable TItem="BudgetApp.Core.Entities.Income"
+                                          Items="@filteredIncomes"
+                                          Columns="@GetIncomeColumns()"
+                                          OnTableAction="@HandleTableAction" />
                             </div>
                         </div>
                     </div>
@@ -390,6 +228,7 @@
 @code {
     private List<BudgetApp.Core.Entities.Income>? incomes;
     private List<Account>? accounts;
+    private List<BudgetApp.Core.Entities.Income> filteredIncomes = new();
 
     // Modal states
     private bool showIncomeModal = false;
@@ -400,10 +239,9 @@
     private BudgetApp.Core.Entities.Income? editingIncome;
     private BudgetApp.Core.Entities.Income? deletingIncome;
 
-    // Sorting and grouping
-    private string sortColumn = "NextDueDate";
-    private bool sortAscending = true;
-    private string groupBy = "None"; // None, Category, DepositAccount
+    // DataTable state
+    private List<ColumnFilter> activeFilters = new();
+    private ColumnSort? currentSort;
 
     protected override async Task OnInitializedAsync()
     {
@@ -414,6 +252,267 @@
     {
         incomes = (await IncomeService.GetAllIncomesAsync()).ToList();
         accounts = (await AccountService.GetAllAccountsAsync()).ToList();
+        ApplyFiltersAndSort();
+    }
+
+    private void ApplyFiltersAndSort()
+    {
+        if (incomes == null)
+        {
+            filteredIncomes = new();
+            return;
+        }
+
+        IEnumerable<BudgetApp.Core.Entities.Income> result = incomes;
+
+        // Apply filters
+        foreach (var filter in activeFilters)
+        {
+            result = filter.ColumnName switch
+            {
+                "Name" => result.Where(e => e.Name.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase)),
+                "Category" => ApplyCategoricalFilter(result, filter, e => e.Category ?? ""),
+                "Amount" => ApplyRangeFilter(result, filter, e => e.Amount),
+                "DepositAccount" => ApplyCategoricalFilter(result, filter, e =>
+                    e.DepositAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == e.DepositAccountId.Value)?.Name ?? "" : ""),
+                "StartDate" => ApplyDateRangeFilter(result, filter, e => e.StartDate),
+                "EndDate" => ApplyDateRangeFilter(result, filter, e => e.EndDate ?? DateTime.MaxValue),
+                "NextDueDate" => ApplyDateRangeFilter(result, filter, e => e.NextDueDate),
+                "Frequency" => ApplyCategoricalFilter(result, filter, e => e.Frequency ?? "One-time"),
+                "Status" => ApplyCategoricalFilter(result, filter, e => e.IsActive ? "Active" : "Inactive"),
+                _ => result
+            };
+        }
+
+        // Apply sorting
+        if (currentSort != null)
+        {
+            result = currentSort.ColumnName switch
+            {
+                "Name" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.Name) : result.OrderByDescending(e => e.Name),
+                "Category" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.Category) : result.OrderByDescending(e => e.Category),
+                "Amount" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.Amount) : result.OrderByDescending(e => e.Amount),
+                "DepositAccount" => currentSort.Direction == SortDirection.Ascending
+                    ? result.OrderBy(e => e.DepositAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == e.DepositAccountId.Value)?.Name ?? "" : "")
+                    : result.OrderByDescending(e => e.DepositAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == e.DepositAccountId.Value)?.Name ?? "" : ""),
+                "StartDate" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.StartDate) : result.OrderByDescending(e => e.StartDate),
+                "EndDate" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.EndDate ?? DateTime.MaxValue) : result.OrderByDescending(e => e.EndDate ?? DateTime.MaxValue),
+                "NextDueDate" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.NextDueDate) : result.OrderByDescending(e => e.NextDueDate),
+                "Frequency" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.Frequency) : result.OrderByDescending(e => e.Frequency),
+                "Status" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.IsActive) : result.OrderByDescending(e => e.IsActive),
+                _ => result
+            };
+        }
+
+        filteredIncomes = result.ToList();
+    }
+
+    private IEnumerable<BudgetApp.Core.Entities.Income> ApplyCategoricalFilter(IEnumerable<BudgetApp.Core.Entities.Income> items, ColumnFilter filter, Func<BudgetApp.Core.Entities.Income, string> selector)
+    {
+        if (filter.Value is List<string> selectedValues && selectedValues.Any())
+        {
+            return items.Where(e => selectedValues.Contains(selector(e)));
+        }
+        return items;
+    }
+
+    private IEnumerable<BudgetApp.Core.Entities.Income> ApplyRangeFilter(IEnumerable<BudgetApp.Core.Entities.Income> items, ColumnFilter filter, Func<BudgetApp.Core.Entities.Income, decimal> selector)
+    {
+        if (filter.Value != null)
+        {
+            items = items.Where(e => selector(e) >= Convert.ToDecimal(filter.Value));
+        }
+        if (filter.Value2 != null)
+        {
+            items = items.Where(e => selector(e) <= Convert.ToDecimal(filter.Value2));
+        }
+        return items;
+    }
+
+    private IEnumerable<BudgetApp.Core.Entities.Income> ApplyDateRangeFilter(IEnumerable<BudgetApp.Core.Entities.Income> items, ColumnFilter filter, Func<BudgetApp.Core.Entities.Income, DateTime> selector)
+    {
+        if (filter.Value is DateTime minDate)
+        {
+            items = items.Where(e => selector(e) >= minDate);
+        }
+        if (filter.Value2 is DateTime maxDate)
+        {
+            items = items.Where(e => selector(e) <= maxDate);
+        }
+        return items;
+    }
+
+    private List<ColumnDefinition<BudgetApp.Core.Entities.Income>> GetIncomeColumns()
+    {
+        var columns = new List<ColumnDefinition<BudgetApp.Core.Entities.Income>>();
+
+        // Get dynamic option lists
+        var categories = incomes?.Where(e => !string.IsNullOrEmpty(e.Category))
+            .Select(e => e.Category!).Distinct().OrderBy(c => c).ToList() ?? new List<string>();
+        categories.Insert(0, "");
+
+        var depositAccounts = new List<string> { "" };
+        if (accounts != null)
+        {
+            depositAccounts.AddRange(accounts.Where(a => a.IsActive).Select(a => a.Name).OrderBy(n => n));
+        }
+
+        // Name (with description)
+        columns.Add(new ColumnDefinition<BudgetApp.Core.Entities.Income>
+        {
+            Name = "Name",
+            DisplayName = "Name",
+            ValueSelector = e => e.Name,
+            Type = ColumnType.Text,
+            CellTemplate = e => DataTableTemplates.TextWithDescription(e.Name, e.Description)
+        });
+
+        // Category
+        columns.Add(new ColumnDefinition<BudgetApp.Core.Entities.Income>
+        {
+            Name = "Category",
+            DisplayName = "Category",
+            ValueSelector = e => e.Category ?? "",
+            Type = ColumnType.Categorical,
+            IsGroupable = true,
+            AvailableOptions = categories
+        });
+
+        // Amount
+        columns.Add(new ColumnDefinition<BudgetApp.Core.Entities.Income>
+        {
+            Name = "Amount",
+            DisplayName = "Amount",
+            ValueSelector = e => e.Amount,
+            Type = ColumnType.Currency
+        });
+
+        // Deposit Account - editable dropdown
+        columns.Add(new ColumnDefinition<BudgetApp.Core.Entities.Income>
+        {
+            Name = "DepositAccount",
+            DisplayName = "Deposit Account",
+            ValueSelector = e => e.DepositAccountId.HasValue ?
+                accounts?.FirstOrDefault(a => a.Id == e.DepositAccountId.Value)?.Name ?? "" : "",
+            Type = ColumnType.Categorical,
+            IsGroupable = true,
+            IsEditable = true,
+            AvailableOptions = depositAccounts,
+            OnValueChanged = EventCallback.Factory.Create<(BudgetApp.Core.Entities.Income, object?)>(this, async args =>
+            {
+                var (income, newValue) = args;
+                var accountName = newValue?.ToString();
+                int? accountId = null;
+                if (!string.IsNullOrEmpty(accountName))
+                {
+                    accountId = accounts?.FirstOrDefault(a => a.Name == accountName)?.Id;
+                }
+                await UpdateDepositAccount(income.Id, accountId?.ToString() ?? "");
+            })
+        });
+
+        // Start Date
+        columns.Add(new ColumnDefinition<BudgetApp.Core.Entities.Income>
+        {
+            Name = "StartDate",
+            DisplayName = "Start Date",
+            ValueSelector = e => e.StartDate,
+            Type = ColumnType.Date
+        });
+
+        // End Date
+        columns.Add(new ColumnDefinition<BudgetApp.Core.Entities.Income>
+        {
+            Name = "EndDate",
+            DisplayName = "End Date",
+            ValueSelector = e => e.EndDate ?? DateTime.MaxValue,
+            Type = ColumnType.Date,
+            CellTemplate = e => DataTableTemplates.NullableDisplay(e.EndDate, "Ongoing", "text-muted")
+        });
+
+        // Next Due
+        columns.Add(new ColumnDefinition<BudgetApp.Core.Entities.Income>
+        {
+            Name = "NextDueDate",
+            DisplayName = "Next Due",
+            ValueSelector = e => e.NextDueDate,
+            Type = ColumnType.Date,
+            CellTemplate = e => DataTableTemplates.DateWithBadge(
+                e.NextDueDate == DateTime.MaxValue ? null : e.NextDueDate,
+                e.EndDate,
+                showDueBadges: true)
+        });
+
+        // Frequency
+        columns.Add(new ColumnDefinition<BudgetApp.Core.Entities.Income>
+        {
+            Name = "Frequency",
+            DisplayName = "Frequency",
+            ValueSelector = e => e.Frequency ?? "One-time",
+            Type = ColumnType.Categorical,
+            IsGroupable = true,
+            AvailableOptions = new List<string> { "", "Monthly", "Weekly", "Yearly", "Quarterly", "Biweekly" },
+            CellTemplate = e => DataTableTemplates.Badge(
+                string.IsNullOrEmpty(e.Frequency) ? "One-time" : e.Frequency,
+                string.IsNullOrEmpty(e.Frequency) ? "bg-secondary" : "bg-info")
+        });
+
+        // Status
+        columns.Add(new ColumnDefinition<BudgetApp.Core.Entities.Income>
+        {
+            Name = "Status",
+            DisplayName = "Status",
+            ValueSelector = e => e.IsActive ? "Active" : "Inactive",
+            Type = ColumnType.Categorical,
+            AvailableOptions = new List<string> { "Active", "Inactive" },
+            CellTemplate = e => DataTableTemplates.Badges(
+                (e.IsActive ? "Active" : "Inactive", e.IsActive ? "bg-success" : "bg-secondary"),
+                (e.IsAutoPay ? "Auto" : "Manual", e.IsAutoPay ? "bg-info" : "bg-warning text-dark"))
+        });
+
+        // Actions
+        columns.Add(new ColumnDefinition<BudgetApp.Core.Entities.Income>
+        {
+            Name = "Actions",
+            DisplayName = "Actions",
+            ValueSelector = e => "",
+            Type = ColumnType.Action,
+            CellTemplate = DataTableTemplates.ActionButtons<BudgetApp.Core.Entities.Income>(
+                onEdit: ShowEditIncomeModal,
+                onDelete: ShowDeleteIncomeModal)
+        });
+
+        return columns;
+    }
+
+    private void HandleTableAction(DataTableEventArgs eventArgs)
+    {
+        switch (eventArgs.EventType)
+        {
+            case DataTableEventType.Sort:
+                if (eventArgs.ColumnName != null && eventArgs.Data is SortDirection direction)
+                {
+                    currentSort = new ColumnSort
+                    {
+                        ColumnName = eventArgs.ColumnName,
+                        Direction = direction
+                    };
+                    ApplyFiltersAndSort();
+                }
+                break;
+
+            case DataTableEventType.Filter:
+                if (eventArgs.Data is List<ColumnFilter> filters)
+                {
+                    activeFilters = filters;
+                    ApplyFiltersAndSort();
+                }
+                break;
+
+            case DataTableEventType.Edit:
+                // Handled via OnValueChanged in column definition
+                break;
+        }
     }
 
     private void ShowAddIncomeModal()
@@ -425,6 +524,7 @@
             Frequency = ""
         };
         showIncomeModal = true;
+        StateHasChanged();
     }
 
     private void ShowEditIncomeModal(BudgetApp.Core.Entities.Income income)
@@ -444,6 +544,7 @@
             IsActive = income.IsActive
         };
         showIncomeModal = true;
+        StateHasChanged();
     }
 
     private void HideIncomeModal()
@@ -480,6 +581,7 @@
     {
         deletingIncome = income;
         showDeleteModal = true;
+        StateHasChanged();
     }
 
     private void HideDeleteModal()
@@ -531,104 +633,10 @@
         }
     }
 
-    private void SortBy(string column)
-    {
-        if (sortColumn == column)
-        {
-            sortAscending = !sortAscending;
-        }
-        else
-        {
-            sortColumn = column;
-            sortAscending = true;
-        }
-    }
-
-    private IEnumerable<BudgetApp.Core.Entities.Income> GetSortedAndGroupedIncomes()
-    {
-        if (incomes == null) return Enumerable.Empty<BudgetApp.Core.Entities.Income>();
-
-        IEnumerable<BudgetApp.Core.Entities.Income> result = incomes;
-
-        // Apply sorting
-        result = sortColumn switch
-        {
-            "Name" => sortAscending ? result.OrderBy(e => e.Name) : result.OrderByDescending(e => e.Name),
-            "Category" => sortAscending ? result.OrderBy(e => e.Category) : result.OrderByDescending(e => e.Category),
-            "Amount" => sortAscending ? result.OrderBy(e => e.Amount) : result.OrderByDescending(e => e.Amount),
-            "DepositAccount" => sortAscending
-                ? result.OrderBy(e => e.DepositAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == e.DepositAccountId.Value)?.Name ?? "" : "")
-                : result.OrderByDescending(e => e.DepositAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == e.DepositAccountId.Value)?.Name ?? "" : ""),
-            "StartDate" => sortAscending ? result.OrderBy(e => e.StartDate) : result.OrderByDescending(e => e.StartDate),
-            "EndDate" => sortAscending ? result.OrderBy(e => e.EndDate ?? DateTime.MaxValue) : result.OrderByDescending(e => e.EndDate ?? DateTime.MaxValue),
-            "NextDueDate" => sortAscending ? result.OrderBy(e => e.NextDueDate) : result.OrderByDescending(e => e.NextDueDate),
-            "Frequency" => sortAscending ? result.OrderBy(e => e.Frequency) : result.OrderByDescending(e => e.Frequency),
-            "Status" => sortAscending ? result.OrderBy(e => e.IsActive) : result.OrderByDescending(e => e.IsActive),
-            _ => result.OrderBy(e => e.NextDueDate)
-        };
-
-        // Apply grouping
-        if (groupBy == "Category")
-        {
-            result = result.OrderBy(e => e.Category ?? "Uncategorized").ThenBy(e => GetSortValue(e));
-        }
-        else if (groupBy == "DepositAccount")
-        {
-            result = result.OrderBy(e => e.DepositAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == e.DepositAccountId.Value)?.Name ?? "Not set" : "Not set")
-                           .ThenBy(e => GetSortValue(e));
-        }
-
-        return result;
-    }
-
-    private object GetSortValue(BudgetApp.Core.Entities.Income income)
-    {
-        return sortColumn switch
-        {
-            "Name" => income.Name,
-            "Category" => income.Category,
-            "Amount" => income.Amount,
-            "DepositAccount" => income.DepositAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == income.DepositAccountId.Value)?.Name ?? "" : "",
-            "StartDate" => income.StartDate,
-            "EndDate" => income.EndDate ?? DateTime.MaxValue,
-            "NextDueDate" => income.NextDueDate,
-            "Frequency" => income.Frequency,
-            "Status" => income.IsActive,
-            _ => income.NextDueDate
-        };
-    }
-
-    private bool IsFirstInGroup(BudgetApp.Core.Entities.Income income, IEnumerable<BudgetApp.Core.Entities.Income> sortedIncomes)
-    {
-        if (groupBy == "None") return false;
-
-        if (groupBy == "Category")
-        {
-            var currentCategory = income.Category ?? "Uncategorized";
-            return sortedIncomes.FirstOrDefault(e => (e.Category ?? "Uncategorized") == currentCategory)?.Id == income.Id;
-        }
-        else if (groupBy == "DepositAccount")
-        {
-            var currentDeposit = income.DepositAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == income.DepositAccountId.Value)?.Name ?? "Not set" : "Not set";
-            return sortedIncomes.FirstOrDefault(e =>
-            {
-                var deposit = e.DepositAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == e.DepositAccountId.Value)?.Name ?? "Not set" : "Not set";
-                return deposit == currentDeposit;
-            })?.Id == income.Id;
-        }
-
-        return false;
-    }
-
-    private string GetSortIcon(string column)
-    {
-        if (sortColumn != column) return "bi-arrow-down-up";
-        return sortAscending ? "bi-arrow-up" : "bi-arrow-down";
-    }
-
     private void ShowDeleteAllModal()
     {
         showDeleteAllModal = true;
+        StateHasChanged();
     }
 
     private void HideDeleteAllModal()

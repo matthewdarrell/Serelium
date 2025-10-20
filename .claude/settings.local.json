@@ -1,17 +1,7 @@
 {
   "permissions": {
     "allow": [
-      "Bash(dotnet build:*)",
-      "Bash(dotnet ef migrations add:*)",
-      "Bash(dotnet clean:*)",
-      "Bash(del \"C:\\Users\\Matthew\\Projects\\Budget\\BudgetApp.Web\\Components\\Pages\\Income.razor\")",
-      "mcp__ide__getDiagnostics",
-      "Bash(dotnet ef database update:*)",
-      "Bash(dir \"BudgetApp.Web\" /a)",
-      "Bash(git commit -m \"$(cat <<''EOF''\nInitial commit: BudgetApp .NET 9 Blazor Server application\n\n- Complete BudgetApp solution with Clean Architecture\n- Core domain entities with TPT inheritance\n- Application services layer\n- Infrastructure with EF Core and SQLite\n- Blazor Server Web UI\n- Added .gitignore for .NET projects\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\")",
-      "Bash(git add .)",
-      "Bash(git commit -m \"$(cat <<''EOF''\nUpdate CLAUDE.md with git version control workflow\n\n- Add Git Version Control commands section\n- Add comprehensive Version Control Workflow guidelines\n- Document when to commit (features, bugs, refactoring, etc.)\n- Add commit message guidelines with examples\n- Include standard commit format with Claude Code attribution\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\")",
-      "Bash(git commit -m \"$(cat <<''EOF''\nFix edit button not working on Expenses table\n\n- Fix DataTableTemplates.cs event handler creation\n  - Remove incorrect EventCallback.Factory.Create with wrong receiver\n  - Use direct lambda for onclick handlers\n  - Apply fix to both Edit and Delete buttons\n- Add StateHasChanged() calls to all modal show methods in Expenses.razor\n  - ShowAddExpenseModal\n  - ShowEditExpenseModal\n  - ShowPayExpenseModal\n  - ShowDeleteExpenseModal\n  - ShowImportModal\n  - ShowDeleteAllModal\n- Ensures UI updates reliably when modals are triggered from DataTable templates\n\nRoot cause: EventCallback was created with data object (Expense) as receiver\ninstead of component instance, causing event handling to fail silently.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\")"
+      "Bash(git commit -m \"$(cat <<''EOF''\nAdd click-outside-to-close functionality for DataTable filter modals\n\n- Add click handler to table container in DataTable.razor\n  - Clicking anywhere outside filter dropdown closes all open menus\n- Update CloseAllMenus() to call StateHasChanged()\n  - Ensures UI updates when menus are closed by clicking outside\n- Filter dropdowns already have stopPropagation to prevent closing when clicking inside\n\nImproves UX by allowing users to dismiss filter modals by clicking elsewhere\non the page instead of having to click the filter icon again.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\")"
     ],
     "deny": [],
     "ask": []

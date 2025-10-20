@@ -1,6 +1,8 @@
 @page "/creditcards"
 @using BudgetApp.Application.Interfaces
 @using BudgetApp.Core.Entities
+@using BudgetApp.Web.Models
+@using BudgetApp.Web.Helpers
 @inject ICreditCardService CreditCardService
 @inject IAccountService AccountService
 @rendermode InteractiveServer
@@ -68,97 +70,10 @@
                 <div class="card-body">
                     @if (creditCards.Any())
                     {
-                        <div class="table-responsive">
-                            <table class="table table-striped table-hover">
-                                <thead class="table-dark">
-                                    <tr>
-                                        <th>Card Name</th>
-                                        <th>Credit Limit</th>
-                                        <th>Current Balance</th>
-                                        <th>Statement Balance</th>
-                                        <th>Available Credit</th>
-                                        <th>Payment Date</th>
-                                        <th>Days Until Payment</th>
-                                        <th>Status</th>
-                                        <th>Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var card in creditCards)
-                                    {
-                                        <tr>
-                                            <td><strong>@card.Name</strong></td>
-                                            <td>
-                                                @if (card.CreditLimit.HasValue)
-                                                {
-                                                    @card.CreditLimit.Value.ToString("C")
-                                                }
-                                                else
-                                                {
-                                                    <span class="badge bg-info">No Limit</span>
-                                                }
-                                            </td>
-                                            <td>
-                                                <span class="@(card.CurrentBalance > 0 ? "text-danger" : "text-success")">
-                                                    @card.CurrentBalance.ToString("C")
-                                                </span>
-                                            </td>
-                                            <td>
-                                                @if (card.StatementBalance > 0)
-                                                {
-                                                    <span class="@(card.StatementBalance > 0 ? "text-warning" : "text-muted")">
-                                                        @card.StatementBalance.ToString("C")
-                                                    </span>
-                                                    @if (card.LastStatementDate.HasValue)
-                                                    {
-                                                        <br />
-                                                        <small class="text-muted">@card.LastStatementDate.Value.ToString("MM/dd/yyyy")</small>
-                                                    }
-                                                }
-                                                else
-                                                {
-                                                    <span class="text-muted">-</span>
-                                                }
-                                            </td>
-                                            <td>
-                                                @if (card.AvailableCredit.HasValue)
-                                                {
-                                                    <span class="text-success">
-                                                        @card.AvailableCredit.Value.ToString("C")
-                                                    </span>
-                                                }
-                                                else
-                                                {
-                                                    <span class="badge bg-info">No Limit</span>
-                                                }
-                                            </td>
-                                            <td>@card.PaymentDate</td>
-                                            <td>
-                                                <span class="badge @(card.DaysUntilPayment <= 7 ? "bg-danger" : card.DaysUntilPayment <= 14 ? "bg-warning" : "bg-success")">
-                                                    @card.DaysUntilPayment days
-                                                </span>
-                                            </td>
-                                            <td>
-                                                <span class="badge @(card.IsActive ? "bg-success" : "bg-secondary")">
-                                                    @(card.IsActive ? "Active" : "Inactive")
-                                                </span>
-                                            </td>
-                                            <td>
-                                                <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => EditCreditCard(card)">
-                                                    <i class="fas fa-edit"></i> Edit
-                                                </button>
-                                                <button class="btn btn-sm btn-outline-success me-1" @onclick="() => ShowPaymentModal(card)">
-                                                    <i class="fas fa-credit-card"></i> Pay
-                                                </button>
-                                                <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteCreditCard(card.Id)">
-                                                    <i class="fas fa-trash"></i> Delete
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
-                        </div>
+                        <DataTable TItem="CreditCardAccount"
+                                  Items="@filteredCreditCards"
+                                  Columns="@GetCreditCardColumns()"
+                                  OnTableAction="@HandleTableAction" />
                     }
                     else
                     {
@@ -327,7 +242,7 @@
                         </div>
                         <textarea class="form-control" rows="15" @bind="importData" placeholder="Paste your tab-separated credit card data here..."></textarea>
                     </div>
-                    
+
                     @if (!string.IsNullOrEmpty(importResult))
                     {
                         <div class="alert @(importSuccess ? "alert-success" : "alert-danger")">
@@ -346,24 +261,54 @@
     </div>
 }
 
+<!-- Delete Confirmation Modal -->
+@if (showDeleteModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Delete Credit Card</h5>
+                    <button type="button" class="btn-close" @onclick="HideDeleteModal"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to delete the credit card "<strong>@deletingCard?.Name</strong>"?</p>
+                    <p class="text-muted">This action cannot be undone.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideDeleteModal">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="DeleteCreditCard">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     private IEnumerable<CreditCardAccount> creditCards = new List<CreditCardAccount>();
+    private List<CreditCardAccount> filteredCreditCards = new();
     private IEnumerable<CreditCardAccount> upcomingPayments = new List<CreditCardAccount>();
     private IEnumerable<Account> accounts = new List<Account>();
     private decimal totalAvailableCredit = 0;
     private decimal totalCurrentBalance = 0;
     private bool showModal = false;
     private bool showPaymentModal = false;
+    private bool showDeleteModal = false;
     private CreditCardAccount editingCreditCard = new CreditCardAccount();
     private CreditCardAccount? paymentCard;
+    private CreditCardAccount? deletingCard;
     private decimal paymentAmount = 0;
     private int? selectedAccountId;
-    
+
     // Import functionality
     private bool showImportModal = false;
     private string importData = "";
     private string importResult = "";
     private bool importSuccess = false;
+
+    // DataTable state
+    private List<ColumnFilter> activeFilters = new();
+    private ColumnSort? currentSort;
 
     protected override async Task OnInitializedAsync()
     {
@@ -377,13 +322,327 @@
         accounts = await AccountService.GetActiveAccountsAsync();
         totalAvailableCredit = await CreditCardService.GetTotalAvailableCreditAsync();
         totalCurrentBalance = await CreditCardService.GetTotalCurrentBalanceAsync();
+        ApplyFiltersAndSort();
         StateHasChanged();
+    }
+
+    private void ApplyFiltersAndSort()
+    {
+        if (creditCards == null)
+        {
+            filteredCreditCards = new();
+            return;
+        }
+
+        IEnumerable<CreditCardAccount> result = creditCards;
+
+        // Apply filters
+        foreach (var filter in activeFilters)
+        {
+            result = filter.ColumnName switch
+            {
+                "Name" => result.Where(c => c.Name.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase)),
+                "CreditLimit" => ApplyRangeFilter(result, filter, c => c.CreditLimit ?? 0),
+                "CurrentBalance" => ApplyRangeFilter(result, filter, c => c.CurrentBalance),
+                "StatementBalance" => ApplyRangeFilter(result, filter, c => c.StatementBalance),
+                "AvailableCredit" => ApplyRangeFilter(result, filter, c => c.AvailableCredit ?? 0),
+                "PaymentDate" => ApplyNumericFilter(result, filter, c => c.PaymentDate),
+                "DaysUntilPayment" => ApplyNumericFilter(result, filter, c => c.DaysUntilPayment),
+                "Status" => ApplyCategoricalFilter(result, filter, c => c.IsActive ? "Active" : "Inactive"),
+                _ => result
+            };
+        }
+
+        // Apply sorting
+        if (currentSort != null)
+        {
+            result = currentSort.ColumnName switch
+            {
+                "Name" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(c => c.Name) : result.OrderByDescending(c => c.Name),
+                "CreditLimit" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(c => c.CreditLimit ?? 0) : result.OrderByDescending(c => c.CreditLimit ?? 0),
+                "CurrentBalance" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(c => c.CurrentBalance) : result.OrderByDescending(c => c.CurrentBalance),
+                "StatementBalance" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(c => c.StatementBalance) : result.OrderByDescending(c => c.StatementBalance),
+                "AvailableCredit" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(c => c.AvailableCredit ?? 0) : result.OrderByDescending(c => c.AvailableCredit ?? 0),
+                "PaymentDate" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(c => c.PaymentDate) : result.OrderByDescending(c => c.PaymentDate),
+                "DaysUntilPayment" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(c => c.DaysUntilPayment) : result.OrderByDescending(c => c.DaysUntilPayment),
+                "Status" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(c => c.IsActive) : result.OrderByDescending(c => c.IsActive),
+                _ => result
+            };
+        }
+
+        filteredCreditCards = result.ToList();
+    }
+
+    private IEnumerable<CreditCardAccount> ApplyCategoricalFilter(IEnumerable<CreditCardAccount> items, ColumnFilter filter, Func<CreditCardAccount, string> selector)
+    {
+        if (filter.Value is List<string> selectedValues && selectedValues.Any())
+        {
+            return items.Where(c => selectedValues.Contains(selector(c)));
+        }
+        return items;
+    }
+
+    private IEnumerable<CreditCardAccount> ApplyRangeFilter(IEnumerable<CreditCardAccount> items, ColumnFilter filter, Func<CreditCardAccount, decimal> selector)
+    {
+        if (filter.Value != null)
+        {
+            items = items.Where(c => selector(c) >= Convert.ToDecimal(filter.Value));
+        }
+        if (filter.Value2 != null)
+        {
+            items = items.Where(c => selector(c) <= Convert.ToDecimal(filter.Value2));
+        }
+        return items;
+    }
+
+    private IEnumerable<CreditCardAccount> ApplyNumericFilter(IEnumerable<CreditCardAccount> items, ColumnFilter filter, Func<CreditCardAccount, int> selector)
+    {
+        if (filter.Value != null)
+        {
+            items = items.Where(c => selector(c) >= Convert.ToInt32(filter.Value));
+        }
+        if (filter.Value2 != null)
+        {
+            items = items.Where(c => selector(c) <= Convert.ToInt32(filter.Value2));
+        }
+        return items;
+    }
+
+    private List<ColumnDefinition<CreditCardAccount>> GetCreditCardColumns()
+    {
+        var columns = new List<ColumnDefinition<CreditCardAccount>>();
+
+        // Name
+        columns.Add(new ColumnDefinition<CreditCardAccount>
+        {
+            Name = "Name",
+            DisplayName = "Card Name",
+            ValueSelector = c => c.Name,
+            Type = ColumnType.Text,
+            CellTemplate = c => builder =>
+            {
+                builder.OpenElement(0, "strong");
+                builder.AddContent(1, c.Name);
+                builder.CloseElement();
+            }
+        });
+
+        // Credit Limit
+        columns.Add(new ColumnDefinition<CreditCardAccount>
+        {
+            Name = "CreditLimit",
+            DisplayName = "Credit Limit",
+            ValueSelector = c => c.CreditLimit ?? 0,
+            Type = ColumnType.Currency,
+            CellTemplate = c => builder =>
+            {
+                if (c.CreditLimit.HasValue)
+                {
+                    builder.AddContent(0, c.CreditLimit.Value.ToString("C"));
+                }
+                else
+                {
+                    builder.OpenElement(0, "span");
+                    builder.AddAttribute(1, "class", "badge bg-info");
+                    builder.AddContent(2, "No Limit");
+                    builder.CloseElement();
+                }
+            }
+        });
+
+        // Current Balance
+        columns.Add(new ColumnDefinition<CreditCardAccount>
+        {
+            Name = "CurrentBalance",
+            DisplayName = "Current Balance",
+            ValueSelector = c => c.CurrentBalance,
+            Type = ColumnType.Currency,
+            CellTemplate = c => builder =>
+            {
+                builder.OpenElement(0, "span");
+                builder.AddAttribute(1, "class", c.CurrentBalance > 0 ? "text-danger" : "text-success");
+                builder.AddContent(2, c.CurrentBalance.ToString("C"));
+                builder.CloseElement();
+            }
+        });
+
+        // Statement Balance
+        columns.Add(new ColumnDefinition<CreditCardAccount>
+        {
+            Name = "StatementBalance",
+            DisplayName = "Statement Balance",
+            ValueSelector = c => c.StatementBalance,
+            Type = ColumnType.Currency,
+            CellTemplate = c => builder =>
+            {
+                if (c.StatementBalance > 0)
+                {
+                    builder.OpenElement(0, "span");
+                    builder.AddAttribute(1, "class", "text-warning");
+                    builder.AddContent(2, c.StatementBalance.ToString("C"));
+                    builder.CloseElement();
+                    if (c.LastStatementDate.HasValue)
+                    {
+                        builder.OpenElement(3, "br");
+                        builder.CloseElement();
+                        builder.OpenElement(4, "small");
+                        builder.AddAttribute(5, "class", "text-muted");
+                        builder.AddContent(6, c.LastStatementDate.Value.ToString("MM/dd/yyyy"));
+                        builder.CloseElement();
+                    }
+                }
+                else
+                {
+                    builder.OpenElement(0, "span");
+                    builder.AddAttribute(1, "class", "text-muted");
+                    builder.AddContent(2, "-");
+                    builder.CloseElement();
+                }
+            }
+        });
+
+        // Available Credit
+        columns.Add(new ColumnDefinition<CreditCardAccount>
+        {
+            Name = "AvailableCredit",
+            DisplayName = "Available Credit",
+            ValueSelector = c => c.AvailableCredit ?? 0,
+            Type = ColumnType.Currency,
+            CellTemplate = c => builder =>
+            {
+                if (c.AvailableCredit.HasValue)
+                {
+                    builder.OpenElement(0, "span");
+                    builder.AddAttribute(1, "class", "text-success");
+                    builder.AddContent(2, c.AvailableCredit.Value.ToString("C"));
+                    builder.CloseElement();
+                }
+                else
+                {
+                    builder.OpenElement(0, "span");
+                    builder.AddAttribute(1, "class", "badge bg-info");
+                    builder.AddContent(2, "No Limit");
+                    builder.CloseElement();
+                }
+            }
+        });
+
+        // Payment Date
+        columns.Add(new ColumnDefinition<CreditCardAccount>
+        {
+            Name = "PaymentDate",
+            DisplayName = "Payment Date",
+            ValueSelector = c => c.PaymentDate,
+            Type = ColumnType.Numeric
+        });
+
+        // Days Until Payment
+        columns.Add(new ColumnDefinition<CreditCardAccount>
+        {
+            Name = "DaysUntilPayment",
+            DisplayName = "Days Until Payment",
+            ValueSelector = c => c.DaysUntilPayment,
+            Type = ColumnType.Numeric,
+            CellTemplate = c => builder =>
+            {
+                var badgeClass = c.DaysUntilPayment <= 7 ? "bg-danger" :
+                                 c.DaysUntilPayment <= 14 ? "bg-warning" : "bg-success";
+                builder.OpenElement(0, "span");
+                builder.AddAttribute(1, "class", $"badge {badgeClass}");
+                builder.AddContent(2, $"{c.DaysUntilPayment} days");
+                builder.CloseElement();
+            }
+        });
+
+        // Status
+        columns.Add(new ColumnDefinition<CreditCardAccount>
+        {
+            Name = "Status",
+            DisplayName = "Status",
+            ValueSelector = c => c.IsActive ? "Active" : "Inactive",
+            Type = ColumnType.Categorical,
+            AvailableOptions = new List<string> { "Active", "Inactive" },
+            CellTemplate = c => DataTableTemplates.Badge(
+                c.IsActive ? "Active" : "Inactive",
+                c.IsActive ? "bg-success" : "bg-secondary")
+        });
+
+        // Actions
+        columns.Add(new ColumnDefinition<CreditCardAccount>
+        {
+            Name = "Actions",
+            DisplayName = "Actions",
+            ValueSelector = c => "",
+            Type = ColumnType.Action,
+            CellTemplate = c => builder =>
+            {
+                int sequence = 0;
+                // Edit button
+                builder.OpenElement(sequence++, "button");
+                builder.AddAttribute(sequence++, "class", "btn btn-sm btn-outline-primary me-1");
+                builder.AddAttribute(sequence++, "onclick", () => EditCreditCard(c));
+                builder.OpenElement(sequence++, "i");
+                builder.AddAttribute(sequence++, "class", "bi bi-pencil");
+                builder.CloseElement();
+                builder.AddContent(sequence++, " Edit");
+                builder.CloseElement();
+
+                // Pay button
+                builder.OpenElement(sequence++, "button");
+                builder.AddAttribute(sequence++, "class", "btn btn-sm btn-outline-success me-1");
+                builder.AddAttribute(sequence++, "onclick", () => ShowPaymentModal(c));
+                builder.OpenElement(sequence++, "i");
+                builder.AddAttribute(sequence++, "class", "bi bi-credit-card");
+                builder.CloseElement();
+                builder.AddContent(sequence++, " Pay");
+                builder.CloseElement();
+
+                // Delete button
+                builder.OpenElement(sequence++, "button");
+                builder.AddAttribute(sequence++, "class", "btn btn-sm btn-outline-danger");
+                builder.AddAttribute(sequence++, "onclick", () => ShowDeleteCreditCardModal(c));
+                builder.OpenElement(sequence++, "i");
+                builder.AddAttribute(sequence++, "class", "bi bi-trash");
+                builder.CloseElement();
+                builder.AddContent(sequence++, " Delete");
+                builder.CloseElement();
+            }
+        });
+
+        return columns;
+    }
+
+    private void HandleTableAction(DataTableEventArgs eventArgs)
+    {
+        switch (eventArgs.EventType)
+        {
+            case DataTableEventType.Sort:
+                if (eventArgs.ColumnName != null && eventArgs.Data is SortDirection direction)
+                {
+                    currentSort = new ColumnSort
+                    {
+                        ColumnName = eventArgs.ColumnName,
+                        Direction = direction
+                    };
+                    ApplyFiltersAndSort();
+                }
+                break;
+
+            case DataTableEventType.Filter:
+                if (eventArgs.Data is List<ColumnFilter> filters)
+                {
+                    activeFilters = filters;
+                    ApplyFiltersAndSort();
+                }
+                break;
+        }
     }
 
     private void ShowAddCreditCardModal()
     {
         editingCreditCard = new CreditCardAccount { IsActive = true, PaymentDate = 15, StatementDay = 1 };
         showModal = true;
+        StateHasChanged();
     }
 
     private void ShowImportModal()
@@ -392,6 +651,7 @@
         importResult = "";
         importSuccess = false;
         showImportModal = true;
+        StateHasChanged();
     }
 
     private void HideImportModal()
@@ -418,6 +678,7 @@
             IsActive = creditCard.IsActive
         };
         showModal = true;
+        StateHasChanged();
     }
 
     private void ShowPaymentModal(CreditCardAccount creditCard)
@@ -426,6 +687,14 @@
         paymentAmount = 0;
         selectedAccountId = null;
         showPaymentModal = true;
+        StateHasChanged();
+    }
+
+    private void ShowDeleteCreditCardModal(CreditCardAccount card)
+    {
+        deletingCard = card;
+        showDeleteModal = true;
+        StateHasChanged();
     }
 
     private void HideModal()
@@ -440,6 +709,12 @@
         paymentCard = null;
         paymentAmount = 0;
         selectedAccountId = null;
+    }
+
+    private void HideDeleteModal()
+    {
+        showDeleteModal = false;
+        deletingCard = null;
     }
 
     private async Task SaveCreditCard()
@@ -478,7 +753,6 @@
                 }
                 else
                 {
-                    // Handle payment failure
                     Console.WriteLine("Payment failed");
                 }
             }
@@ -489,19 +763,19 @@
         }
     }
 
-    private async Task DeleteCreditCard(int creditCardId)
+    private async Task DeleteCreditCard()
     {
-        if (confirm("Are you sure you want to delete this credit card?"))
+        if (deletingCard == null) return;
+
+        try
         {
-            try
-            {
-                await CreditCardService.DeleteCreditCardAsync(creditCardId);
-                await LoadData();
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error deleting credit card: {ex.Message}");
-            }
+            await CreditCardService.DeleteCreditCardAsync(deletingCard.Id);
+            await LoadData();
+            HideDeleteModal();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting credit card: {ex.Message}");
         }
     }
 
@@ -512,11 +786,9 @@
             var importedCards = await CreditCardService.BulkImportCreditCardsAsync(importData);
             importSuccess = true;
             importResult = $"Successfully imported {importedCards.Count} credit cards!";
-            
-            // Refresh the data
+
             await LoadData();
-            
-            // Auto-close modal after 2 seconds
+
             await Task.Delay(2000);
             HideImportModal();
         }
@@ -525,10 +797,5 @@
             importSuccess = false;
             importResult = $"Import failed: {ex.Message}";
         }
-    }
-
-    private bool confirm(string message)
-    {
-        return true; // For now, always confirm
     }
 }
