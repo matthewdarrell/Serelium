@@ -634,6 +634,7 @@
             Frequency = ""
         };
         showExpenseModal = true;
+        StateHasChanged();
     }
 
     private void ShowEditExpenseModal(Expense expense)
@@ -653,6 +654,7 @@
             IsActive = expense.IsActive
         };
         showExpenseModal = true;
+        StateHasChanged();
     }
 
     private void HideExpenseModal()
@@ -694,6 +696,7 @@
         paymentNotes = "";
         selectedPaymentAccountId = null;
         showPayModal = true;
+        StateHasChanged();
     }
 
     private void HidePayModal()
@@ -723,6 +726,7 @@
     {
         deletingExpense = expense;
         showDeleteModal = true;
+        StateHasChanged();
     }
 
     private void HideDeleteModal()
@@ -754,6 +758,7 @@
         importMessage = "";
         importSuccess = false;
         showImportModal = true;
+        StateHasChanged();
     }
 
     private void HideImportModal()
@@ -826,6 +831,7 @@
     private void ShowDeleteAllModal()
     {
         showDeleteAllModal = true;
+        StateHasChanged();
     }
 
     private void HideDeleteAllModal()

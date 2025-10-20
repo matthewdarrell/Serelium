@@ -9,7 +9,8 @@
       "Bash(dotnet ef database update:*)",
       "Bash(dir \"BudgetApp.Web\" /a)",
       "Bash(git commit -m \"$(cat <<''EOF''\nInitial commit: BudgetApp .NET 9 Blazor Server application\n\n- Complete BudgetApp solution with Clean Architecture\n- Core domain entities with TPT inheritance\n- Application services layer\n- Infrastructure with EF Core and SQLite\n- Blazor Server Web UI\n- Added .gitignore for .NET projects\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\")",
-      "Bash(git add .)"
+      "Bash(git add .)",
+      "Bash(git commit -m \"$(cat <<''EOF''\nUpdate CLAUDE.md with git version control workflow\n\n- Add Git Version Control commands section\n- Add comprehensive Version Control Workflow guidelines\n- Document when to commit (features, bugs, refactoring, etc.)\n- Add commit message guidelines with examples\n- Include standard commit format with Claude Code attribution\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\")"
     ],
     "deny": [],
     "ask": []

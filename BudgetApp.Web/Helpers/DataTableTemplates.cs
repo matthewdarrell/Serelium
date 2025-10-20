@@ -59,7 +59,7 @@ public static class DataTableTemplates
             // Edit button
             builder.OpenElement(3, "button");
             builder.AddAttribute(4, "class", "btn btn-sm btn-outline-primary");
-            builder.AddAttribute(5, "onclick", EventCallback.Factory.Create(item, () => onEdit(item)));
+            builder.AddAttribute(5, "onclick", () => onEdit(item));
             builder.OpenElement(6, "i");
             builder.AddAttribute(7, "class", "bi bi-pencil");
             builder.CloseElement();
@@ -69,7 +69,7 @@ public static class DataTableTemplates
             // Delete button
             builder.OpenElement(9, "button");
             builder.AddAttribute(10, "class", "btn btn-sm btn-outline-danger");
-            builder.AddAttribute(11, "onclick", EventCallback.Factory.Create(item, () => onDelete(item)));
+            builder.AddAttribute(11, "onclick", () => onDelete(item));
             builder.OpenElement(12, "i");
             builder.AddAttribute(13, "class", "bi bi-trash");
             builder.CloseElement();
