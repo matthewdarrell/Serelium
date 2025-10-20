@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dotnet build:*)",
+      "Bash(dotnet ef migrations add:*)",
+      "Bash(dotnet clean:*)",
+      "Bash(del \"C:\\Users\\Matthew\\Projects\\Budget\\BudgetApp.Web\\Components\\Pages\\Income.razor\")",
+      "mcp__ide__getDiagnostics",
+      "Bash(dotnet ef database update:*)",
+      "Bash(dir \"BudgetApp.Web\" /a)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

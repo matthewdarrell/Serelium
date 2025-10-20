@@ -1,0 +1,850 @@
+@page "/expenses"
+@using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Entities
+@using BudgetApp.Web.Models
+@using BudgetApp.Web.Helpers
+@inject IExpenseService ExpenseService
+@inject IAccountService AccountService
+@inject ICreditCardService CreditCardService
+@rendermode InteractiveServer
+
+<PageTitle>Expenses</PageTitle>
+
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h1>Expenses</h1>
+                <div>
+                    <button class="btn btn-outline-danger me-2" @onclick="ShowDeleteAllModal">
+                        <i class="bi bi-trash"></i> Delete All
+                    </button>
+                    <button class="btn btn-outline-secondary me-2" @onclick="ShowImportModal">
+                        <i class="bi bi-upload"></i> Import
+                    </button>
+                    <button class="btn btn-primary" @onclick="ShowAddExpenseModal">
+                        <i class="bi bi-plus-circle"></i> Add Expense
+                    </button>
+                </div>
+            </div>
+
+            @if (expenses == null)
+            {
+                <div class="text-center">
+                    <div class="spinner-border" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                </div>
+            }
+            else if (!expenses.Any())
+            {
+                <div class="alert alert-info">
+                    <i class="bi bi-info-circle"></i> No expenses found. Add your first expense to get started.
+                </div>
+            }
+            else
+            {
+                <div class="row">
+                    <div class="col-12">
+                        <div class="card">
+                            <div class="card-body">
+                                <DataTable TItem="Expense"
+                                          Items="@filteredExpenses"
+                                          Columns="@GetExpenseColumns()"
+                                          OnTableAction="@HandleTableAction" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Add/Edit Expense Modal -->
+@if (showExpenseModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(editingExpense?.Id > 0 ? "Edit Expense" : "Add New Expense")</h5>
+                    <button type="button" class="btn-close" @onclick="HideExpenseModal"></button>
+                </div>
+                <div class="modal-body">
+                    <form>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Name *</label>
+                                    <input type="text" class="form-control" @bind="editingExpense.Name" required />
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Category</label>
+                                    <input type="text" class="form-control" @bind="editingExpense.Category" />
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Amount *</label>
+                                    <input type="number" step="0.01" class="form-control" @bind="editingExpense.Amount" required />
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Start Date *</label>
+                                    <input type="date" class="form-control" @bind="editingExpense.StartDate" required />
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">End Date</label>
+                                    <input type="date" class="form-control" @bind="editingExpense.EndDate" />
+                                    <div class="form-text">Leave blank for ongoing expenses</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Description</label>
+                                    <textarea class="form-control" rows="2" @bind="editingExpense.Description"></textarea>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Frequency</label>
+                                    <select class="form-select" @bind="editingExpense.Frequency">
+                                        <option value="">One-time</option>
+                                        <option value="Monthly">Monthly</option>
+                                        <option value="Weekly">Weekly</option>
+                                        <option value="Yearly">Yearly</option>
+                                        <option value="Quarterly">Quarterly</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Payment Account</label>
+                                    <select class="form-select" @bind="editingExpense.PaymentAccountId">
+                                        <option value="">Select account (optional)</option>
+                                        @if (accounts != null)
+                                        {
+                                            @foreach (var account in accounts)
+                                            {
+                                                <option value="@account.Id">@account.Name</option>
+                                            }
+                                        }
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="form-check mb-3">
+                                    <input class="form-check-input" type="checkbox" @bind="editingExpense.AutoPay" />
+                                    <label class="form-check-label">Auto Pay</label>
+                                    <div class="form-text">Automatically deducted vs manual payment required</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="form-check mb-3">
+                                    <input class="form-check-input" type="checkbox" @bind="editingExpense.IsActive" />
+                                    <label class="form-check-label">Active</label>
+                                </div>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideExpenseModal">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="SaveExpense">
+                        @(editingExpense?.Id > 0 ? "Update" : "Add") Expense
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Pay Expense Modal -->
+@if (showPayModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Pay Expense: @payingExpense?.Name</h5>
+                    <button type="button" class="btn-close" @onclick="HidePayModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Amount</label>
+                        <input type="number" step="0.01" class="form-control" @bind="paymentAmount" />
+                        <div class="form-text">Expense amount: @payingExpense?.Amount.ToString("C")</div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Payment Account</label>
+                        <select class="form-select" @bind="selectedPaymentAccountId">
+                            <option value="">Select payment account...</option>
+                            @if (accounts != null)
+                            {
+                                @foreach (var account in accounts.Where(a => a.IsActive))
+                                {
+                                    @if (account is CreditCardAccount creditCard)
+                                    {
+                                        <option value="@account.Id">@account.Name (Available: @(creditCard.AvailableCredit.HasValue ? creditCard.AvailableCredit.Value.ToString("C") : "No Limit"))</option>
+                                    }
+                                    else
+                                    {
+                                        <option value="@account.Id">@account.Name (@account.Balance.ToString("C"))</option>
+                                    }
+                                }
+                            }
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Payment Date</label>
+                        <input type="date" class="form-control" @bind="paymentDate" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Notes</label>
+                        <textarea class="form-control" rows="2" @bind="paymentNotes"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HidePayModal">Cancel</button>
+                    <button type="button" class="btn btn-success" @onclick="ProcessPayment" disabled="@(!selectedPaymentAccountId.HasValue)">
+                        Process Payment
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Delete Confirmation Modal -->
+@if (showDeleteModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Delete Expense</h5>
+                    <button type="button" class="btn-close" @onclick="HideDeleteModal"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to delete the expense "<strong>@deletingExpense?.Name</strong>"?</p>
+                    <p class="text-muted">This action cannot be undone.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideDeleteModal">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="DeleteExpense">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Import Expenses Modal -->
+@if (showImportModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Import Expenses</h5>
+                    <button type="button" class="btn-close" @onclick="HideImportModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Paste your tab-separated expense data:</label>
+                        <textarea class="form-control" rows="10" @bind="importData" 
+                                  placeholder="Name	Description	Category	Amount	Due Date	Frequency	First Due	Next Due	Balance	Payoff Date	Interest	Type	Payment Method	AutoPay	Notes"></textarea>
+                        <div class="form-text">
+                            Expected format: Name, Description, Category, Amount, Due Date, Frequency, First Due, Next Due, Balance, Payoff Date, Interest, Type, Payment Method, AutoPay, Notes
+                        </div>
+                    </div>
+                    @if (!string.IsNullOrEmpty(importMessage))
+                    {
+                        <div class="alert @(importSuccess ? "alert-success" : "alert-danger")">
+                            @importMessage
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideImportModal">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="ImportExpenses" disabled="@(string.IsNullOrWhiteSpace(importData))">
+                        Import Expenses
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Delete All Expenses Confirmation Modal -->
+@if (showDeleteAllModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title">Delete All Expenses</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="HideDeleteAllModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-warning">
+                        <i class="bi bi-exclamation-triangle"></i> <strong>Warning!</strong>
+                    </div>
+                    <p>Are you sure you want to delete <strong>ALL</strong> expenses?</p>
+                    <p class="text-danger"><strong>This action cannot be undone and will permanently remove all expense records from the database.</strong></p>
+                    @if (expenses != null)
+                    {
+                        <p>Total expenses to be deleted: <strong>@expenses.Count</strong></p>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideDeleteAllModal">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="DeleteAllExpenses">
+                        <i class="bi bi-trash"></i> Delete All Expenses
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Expense>? expenses;
+    private List<Account>? accounts;
+    private List<Expense> filteredExpenses = new();
+
+    // Modal states
+    private bool showExpenseModal = false;
+    private bool showPayModal = false;
+    private bool showDeleteModal = false;
+    private bool showImportModal = false;
+    private bool showDeleteAllModal = false;
+
+    // Editing states
+    private Expense? editingExpense;
+    private Expense? payingExpense;
+    private Expense? deletingExpense;
+
+    // Payment form
+    private decimal paymentAmount;
+    private int? selectedPaymentAccountId;
+    private DateTime paymentDate = DateTime.Today;
+    private string paymentNotes = "";
+
+    // Import form
+    private string importData = "";
+    private string importMessage = "";
+    private bool importSuccess = false;
+
+    // DataTable state
+    private List<ColumnFilter> activeFilters = new();
+    private ColumnSort? currentSort;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        expenses = (await ExpenseService.GetAllExpensesAsync()).ToList();
+        accounts = (await AccountService.GetAllAccountsAsync()).ToList();
+        ApplyFiltersAndSort();
+    }
+
+    private void ApplyFiltersAndSort()
+    {
+        if (expenses == null)
+        {
+            filteredExpenses = new();
+            return;
+        }
+
+        IEnumerable<Expense> result = expenses;
+
+        // Apply filters
+        foreach (var filter in activeFilters)
+        {
+            result = filter.ColumnName switch
+            {
+                "Name" => result.Where(e => e.Name.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase)),
+                "Category" => ApplyCategoricalFilter(result, filter, e => e.Category ?? ""),
+                "Amount" => ApplyRangeFilter(result, filter, e => e.Amount),
+                "PaymentMethod" => ApplyCategoricalFilter(result, filter, e =>
+                    e.PaymentAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == e.PaymentAccountId.Value)?.Name ?? "" : ""),
+                "StartDate" => ApplyDateRangeFilter(result, filter, e => e.StartDate),
+                "EndDate" => ApplyDateRangeFilter(result, filter, e => e.EndDate ?? DateTime.MaxValue),
+                "NextDueDate" => ApplyDateRangeFilter(result, filter, e => e.NextDueDate),
+                "Frequency" => ApplyCategoricalFilter(result, filter, e => e.Frequency ?? "One-time"),
+                "Status" => ApplyCategoricalFilter(result, filter, e => e.IsActive ? "Active" : "Inactive"),
+                _ => result
+            };
+        }
+
+        // Apply sorting
+        if (currentSort != null)
+        {
+            result = currentSort.ColumnName switch
+            {
+                "Name" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.Name) : result.OrderByDescending(e => e.Name),
+                "Category" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.Category) : result.OrderByDescending(e => e.Category),
+                "Amount" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.Amount) : result.OrderByDescending(e => e.Amount),
+                "PaymentMethod" => currentSort.Direction == SortDirection.Ascending
+                    ? result.OrderBy(e => e.PaymentAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == e.PaymentAccountId.Value)?.Name ?? "" : "")
+                    : result.OrderByDescending(e => e.PaymentAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == e.PaymentAccountId.Value)?.Name ?? "" : ""),
+                "StartDate" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.StartDate) : result.OrderByDescending(e => e.StartDate),
+                "EndDate" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.EndDate ?? DateTime.MaxValue) : result.OrderByDescending(e => e.EndDate ?? DateTime.MaxValue),
+                "NextDueDate" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.NextDueDate) : result.OrderByDescending(e => e.NextDueDate),
+                "Frequency" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.Frequency) : result.OrderByDescending(e => e.Frequency),
+                "Status" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.IsActive) : result.OrderByDescending(e => e.IsActive),
+                _ => result
+            };
+        }
+
+        filteredExpenses = result.ToList();
+    }
+
+    private IEnumerable<Expense> ApplyCategoricalFilter(IEnumerable<Expense> items, ColumnFilter filter, Func<Expense, string> selector)
+    {
+        if (filter.Value is List<string> selectedValues && selectedValues.Any())
+        {
+            return items.Where(e => selectedValues.Contains(selector(e)));
+        }
+        return items;
+    }
+
+    private IEnumerable<Expense> ApplyRangeFilter(IEnumerable<Expense> items, ColumnFilter filter, Func<Expense, decimal> selector)
+    {
+        if (filter.Value != null)
+        {
+            items = items.Where(e => selector(e) >= Convert.ToDecimal(filter.Value));
+        }
+        if (filter.Value2 != null)
+        {
+            items = items.Where(e => selector(e) <= Convert.ToDecimal(filter.Value2));
+        }
+        return items;
+    }
+
+    private IEnumerable<Expense> ApplyDateRangeFilter(IEnumerable<Expense> items, ColumnFilter filter, Func<Expense, DateTime> selector)
+    {
+        if (filter.Value is DateTime minDate)
+        {
+            items = items.Where(e => selector(e) >= minDate);
+        }
+        if (filter.Value2 is DateTime maxDate)
+        {
+            items = items.Where(e => selector(e) <= maxDate);
+        }
+        return items;
+    }
+
+    private List<ColumnDefinition<Expense>> GetExpenseColumns()
+    {
+        var columns = new List<ColumnDefinition<Expense>>();
+
+        // Get dynamic option lists
+        var categories = expenses?.Where(e => !string.IsNullOrEmpty(e.Category))
+            .Select(e => e.Category!).Distinct().OrderBy(c => c).ToList() ?? new List<string>();
+        categories.Insert(0, "");
+
+        var paymentMethods = new List<string> { "" };
+        if (accounts != null)
+        {
+            paymentMethods.AddRange(accounts.Where(a => a.IsActive).Select(a => a.Name).OrderBy(n => n));
+        }
+
+        // Name (with description) - uses custom template
+        columns.Add(new ColumnDefinition<Expense>
+        {
+            Name = "Name",
+            DisplayName = "Name",
+            ValueSelector = e => e.Name,
+            Type = ColumnType.Text,
+            CellTemplate = e => DataTableTemplates.TextWithDescription(e.Name, e.Description)
+        });
+
+        // Category - simple categorical
+        columns.Add(new ColumnDefinition<Expense>
+        {
+            Name = "Category",
+            DisplayName = "Category",
+            ValueSelector = e => e.Category ?? "",
+            Type = ColumnType.Categorical,
+            IsGroupable = true,
+            AvailableOptions = categories
+        });
+
+        // Amount - auto-formatted as currency
+        columns.Add(new ColumnDefinition<Expense>
+        {
+            Name = "Amount",
+            DisplayName = "Amount",
+            ValueSelector = e => e.Amount,
+            Type = ColumnType.Currency
+        });
+
+        // Payment Method - editable dropdown
+        columns.Add(new ColumnDefinition<Expense>
+        {
+            Name = "PaymentMethod",
+            DisplayName = "Payment Method",
+            ValueSelector = e => e.PaymentAccountId.HasValue ?
+                accounts?.FirstOrDefault(a => a.Id == e.PaymentAccountId.Value)?.Name ?? "" : "",
+            Type = ColumnType.Categorical,
+            IsGroupable = true,
+            IsEditable = true,
+            AvailableOptions = paymentMethods,
+            OnValueChanged = EventCallback.Factory.Create<(Expense, object?)>(this, async args =>
+            {
+                var (expense, newValue) = args;
+                var accountName = newValue?.ToString();
+                int? accountId = null;
+                if (!string.IsNullOrEmpty(accountName))
+                {
+                    accountId = accounts?.FirstOrDefault(a => a.Name == accountName)?.Id;
+                }
+                await UpdatePaymentAccount(expense.Id, accountId?.ToString() ?? "");
+            })
+        });
+
+        // Start Date - auto-formatted
+        columns.Add(new ColumnDefinition<Expense>
+        {
+            Name = "StartDate",
+            DisplayName = "Start Date",
+            ValueSelector = e => e.StartDate,
+            Type = ColumnType.Date
+        });
+
+        // End Date - custom template for "Ongoing"
+        columns.Add(new ColumnDefinition<Expense>
+        {
+            Name = "EndDate",
+            DisplayName = "End Date",
+            ValueSelector = e => e.EndDate ?? DateTime.MaxValue,
+            Type = ColumnType.Date,
+            CellTemplate = e => DataTableTemplates.NullableDisplay(e.EndDate, "Ongoing", "text-muted")
+        });
+
+        // Next Due - custom template with badges
+        columns.Add(new ColumnDefinition<Expense>
+        {
+            Name = "NextDueDate",
+            DisplayName = "Next Due",
+            ValueSelector = e => e.NextDueDate,
+            Type = ColumnType.Date,
+            CellTemplate = e => DataTableTemplates.DateWithBadge(
+                e.NextDueDate == DateTime.MaxValue ? null : e.NextDueDate,
+                e.EndDate,
+                showDueBadges: true)
+        });
+
+        // Frequency - badge display
+        columns.Add(new ColumnDefinition<Expense>
+        {
+            Name = "Frequency",
+            DisplayName = "Frequency",
+            ValueSelector = e => e.Frequency ?? "One-time",
+            Type = ColumnType.Categorical,
+            IsGroupable = true,
+            AvailableOptions = new List<string> { "", "Monthly", "Weekly", "Yearly", "Quarterly", "Biweekly" },
+            CellTemplate = e => DataTableTemplates.Badge(
+                string.IsNullOrEmpty(e.Frequency) ? "One-time" : e.Frequency,
+                string.IsNullOrEmpty(e.Frequency) ? "bg-secondary" : "bg-info")
+        });
+
+        // Status - multiple badges
+        columns.Add(new ColumnDefinition<Expense>
+        {
+            Name = "Status",
+            DisplayName = "Status",
+            ValueSelector = e => e.IsActive ? "Active" : "Inactive",
+            Type = ColumnType.Categorical,
+            AvailableOptions = new List<string> { "Active", "Inactive" },
+            CellTemplate = e => DataTableTemplates.Badges(
+                (e.IsActive ? "Active" : "Inactive", e.IsActive ? "bg-success" : "bg-secondary"),
+                (e.AutoPay ? "Auto" : "Manual", e.AutoPay ? "bg-info" : "bg-warning text-dark"))
+        });
+
+        // Actions - edit/delete buttons
+        columns.Add(new ColumnDefinition<Expense>
+        {
+            Name = "Actions",
+            DisplayName = "Actions",
+            ValueSelector = e => "",
+            Type = ColumnType.Action,
+            CellTemplate = DataTableTemplates.ActionButtons<Expense>(
+                onEdit: ShowEditExpenseModal,
+                onDelete: ShowDeleteExpenseModal)
+        });
+
+        return columns;
+    }
+
+    private void HandleTableAction(DataTableEventArgs eventArgs)
+    {
+        switch (eventArgs.EventType)
+        {
+            case DataTableEventType.Sort:
+                if (eventArgs.ColumnName != null && eventArgs.Data is SortDirection direction)
+                {
+                    currentSort = new ColumnSort
+                    {
+                        ColumnName = eventArgs.ColumnName,
+                        Direction = direction
+                    };
+                    ApplyFiltersAndSort();
+                }
+                break;
+
+            case DataTableEventType.Filter:
+                if (eventArgs.Data is List<ColumnFilter> filters)
+                {
+                    activeFilters = filters;
+                    ApplyFiltersAndSort();
+                }
+                break;
+
+            case DataTableEventType.Edit:
+                // Handled via OnValueChanged in column definition
+                break;
+        }
+    }
+
+    private void ShowAddExpenseModal()
+    {
+        editingExpense = new Expense
+        {
+            StartDate = DateTime.Today,
+            IsActive = true,
+            Frequency = ""
+        };
+        showExpenseModal = true;
+    }
+
+    private void ShowEditExpenseModal(Expense expense)
+    {
+        editingExpense = new Expense
+        {
+            Id = expense.Id,
+            Name = expense.Name,
+            Description = expense.Description,
+            Category = expense.Category,
+            Amount = expense.Amount,
+            StartDate = expense.StartDate,
+            EndDate = expense.EndDate,
+            Frequency = expense.Frequency,
+            PaymentAccountId = expense.PaymentAccountId,
+            AutoPay = expense.AutoPay,
+            IsActive = expense.IsActive
+        };
+        showExpenseModal = true;
+    }
+
+    private void HideExpenseModal()
+    {
+        showExpenseModal = false;
+        editingExpense = null;
+    }
+
+    private async Task SaveExpense()
+    {
+        if (editingExpense == null) return;
+
+        try
+        {
+            if (editingExpense.Id > 0)
+            {
+                await ExpenseService.UpdateExpenseAsync(editingExpense);
+            }
+            else
+            {
+                await ExpenseService.CreateExpenseAsync(editingExpense);
+            }
+
+            await LoadData();
+            HideExpenseModal();
+        }
+        catch (Exception ex)
+        {
+            // Handle error - in a real app, you'd show a proper error message
+            Console.WriteLine($"Error saving expense: {ex.Message}");
+        }
+    }
+
+    private void ShowPayExpenseModal(Expense expense)
+    {
+        payingExpense = expense;
+        paymentAmount = expense.Amount;
+        paymentDate = DateTime.Today;
+        paymentNotes = "";
+        selectedPaymentAccountId = null;
+        showPayModal = true;
+    }
+
+    private void HidePayModal()
+    {
+        showPayModal = false;
+        payingExpense = null;
+    }
+
+    private async Task ProcessPayment()
+    {
+        if (payingExpense == null || !selectedPaymentAccountId.HasValue) return;
+
+        try
+        {
+            await ExpenseService.PayExpenseAsync(payingExpense.Id, selectedPaymentAccountId.Value);
+            await LoadData();
+            HidePayModal();
+        }
+        catch (Exception ex)
+        {
+            // Handle error - in a real app, you'd show a proper error message
+            Console.WriteLine($"Error processing payment: {ex.Message}");
+        }
+    }
+
+    private void ShowDeleteExpenseModal(Expense expense)
+    {
+        deletingExpense = expense;
+        showDeleteModal = true;
+    }
+
+    private void HideDeleteModal()
+    {
+        showDeleteModal = false;
+        deletingExpense = null;
+    }
+
+    private async Task DeleteExpense()
+    {
+        if (deletingExpense == null) return;
+
+        try
+        {
+            await ExpenseService.DeleteExpenseAsync(deletingExpense.Id);
+            await LoadData();
+            HideDeleteModal();
+        }
+        catch (Exception ex)
+        {
+            // Handle error - in a real app, you'd show a proper error message
+            Console.WriteLine($"Error deleting expense: {ex.Message}");
+        }
+    }
+
+    private void ShowImportModal()
+    {
+        importData = "";
+        importMessage = "";
+        importSuccess = false;
+        showImportModal = true;
+    }
+
+    private void HideImportModal()
+    {
+        showImportModal = false;
+        importData = "";
+        importMessage = "";
+        importSuccess = false;
+    }
+
+    private async Task ImportExpenses()
+    {
+        if (string.IsNullOrWhiteSpace(importData)) return;
+
+        try
+        {
+            var importedExpenses = await ExpenseService.BulkImportExpensesAsync(importData);
+
+            if (importedExpenses.Count > 0)
+            {
+                importMessage = $"Successfully imported {importedExpenses.Count} expenses.";
+                importSuccess = true;
+                await LoadData();
+
+                // Auto-close modal after 2 seconds
+                await Task.Delay(2000);
+                HideImportModal();
+            }
+            else
+            {
+                importMessage = "No valid expenses found in the provided data.";
+                importSuccess = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            importMessage = $"Error importing expenses: {ex.Message}";
+            importSuccess = false;
+        }
+    }
+
+    private async Task UpdatePaymentAccount(int expenseId, string? accountIdString)
+    {
+        try
+        {
+            var expense = expenses?.FirstOrDefault(e => e.Id == expenseId);
+            if (expense == null) return;
+
+            // Parse the account ID (empty string means "Not set")
+            int? accountId = null;
+            if (!string.IsNullOrEmpty(accountIdString) && int.TryParse(accountIdString, out var parsedId))
+            {
+                accountId = parsedId;
+            }
+
+            // Update the expense's payment account
+            expense.PaymentAccountId = accountId;
+            await ExpenseService.UpdateExpenseAsync(expense);
+
+            // Reload data to refresh the UI
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            // Handle error - in a real app, you'd show a proper error message
+            Console.WriteLine($"Error updating payment account: {ex.Message}");
+        }
+    }
+
+    private void ShowDeleteAllModal()
+    {
+        showDeleteAllModal = true;
+    }
+
+    private void HideDeleteAllModal()
+    {
+        showDeleteAllModal = false;
+    }
+
+    private async Task DeleteAllExpenses()
+    {
+        try
+        {
+            var deletedCount = await ExpenseService.DeleteAllExpensesAsync();
+            await LoadData();
+            HideDeleteAllModal();
+        }
+        catch (Exception ex)
+        {
+            // Handle error - in a real app, you'd show a proper error message
+            Console.WriteLine($"Error deleting all expenses: {ex.Message}");
+        }
+    }
+}

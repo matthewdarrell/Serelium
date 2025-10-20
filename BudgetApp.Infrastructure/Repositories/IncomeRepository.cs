@@ -1,0 +1,59 @@
+using Microsoft.EntityFrameworkCore;
+using BudgetApp.Core.Entities;
+using BudgetApp.Core.Interfaces;
+using BudgetApp.Infrastructure.Data;
+
+namespace BudgetApp.Infrastructure.Repositories;
+
+public class IncomeRepository : Repository<Income>, IIncomeRepository
+{
+    public IncomeRepository(BudgetDbContext context) : base(context)
+    {
+    }
+
+    public async Task<IEnumerable<Income>> GetActiveIncomesAsync()
+    {
+        var incomes = await _dbSet
+            .Where(i => i.IsActive)
+            .ToListAsync();
+
+        // Sort by calculated NextDueDate in memory
+        return incomes.OrderBy(i => i.NextDueDate);
+    }
+
+    public async Task<IEnumerable<Income>> GetUpcomingIncomesAsync(int daysAhead = 30)
+    {
+        var targetDate = DateTime.Today.AddDays(daysAhead);
+
+        var incomes = await _dbSet
+            .Where(i => i.IsActive)
+            .ToListAsync();
+
+        // Filter and sort by calculated NextDueDate in memory
+        return incomes
+            .Where(i => i.NextDueDate <= targetDate)
+            .OrderBy(i => i.NextDueDate);
+    }
+
+    public async Task<IEnumerable<Income>> GetIncomesByCategoryAsync(string category)
+    {
+        return await _dbSet
+            .Where(i => i.IsActive && i.Category == category)
+            .OrderBy(i => i.Name)
+            .ToListAsync();
+    }
+
+    public async Task<decimal> GetTotalMonthlyIncomesAsync()
+    {
+        return await _dbSet
+            .Where(i => i.IsActive && i.Frequency.ToLower() == "monthly")
+            .SumAsync(i => i.Amount);
+    }
+
+    public async Task<Income?> GetIncomeWithTransactionsAsync(int incomeId)
+    {
+        return await _dbSet
+            .Include(i => i.Transactions)
+            .FirstOrDefaultAsync(i => i.Id == incomeId);
+    }
+}

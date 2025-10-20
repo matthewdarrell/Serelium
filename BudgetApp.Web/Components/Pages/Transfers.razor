@@ -1,0 +1,759 @@
+@page "/transfers"
+@using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Entities
+@inject ITransferService TransferService
+@inject IAccountService AccountService
+@rendermode InteractiveServer
+
+<PageTitle>Transfers</PageTitle>
+
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h1>Transfers</h1>
+                <div>
+                    <button class="btn btn-outline-danger me-2" @onclick="ShowDeleteAllModal">
+                        <i class="bi bi-trash"></i> Delete All
+                    </button>
+                    <button class="btn btn-primary" @onclick="ShowAddTransferModal">
+                        <i class="bi bi-plus-circle"></i> Add Transfer
+                    </button>
+                </div>
+            </div>
+
+            @if (transfers == null)
+            {
+                <div class="text-center">
+                    <div class="spinner-border" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                </div>
+            }
+            else if (!transfers.Any())
+            {
+                <div class="alert alert-info">
+                    <i class="bi bi-info-circle"></i> No transfers found. Add your first transfer to get started.
+                </div>
+            }
+            else
+            {
+                <div class="row mb-3">
+                    <div class="col-12">
+                        <div class="card">
+                            <div class="card-body">
+                                <div class="row align-items-center">
+                                    <div class="col-auto">
+                                        <label class="form-label mb-0 me-2">Group By:</label>
+                                    </div>
+                                    <div class="col-auto">
+                                        <select class="form-select form-select-sm" @bind="groupBy">
+                                            <option value="None">No Grouping</option>
+                                            <option value="FromAccount">From Account</option>
+                                            <option value="ToAccount">To Account</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-12">
+                        <div class="card">
+                            <div class="card-body">
+                                <div class="table-responsive">
+                                    <table class="table table-hover">
+                                        <thead>
+                                            <tr>
+                                                <th @onclick='() => SortBy("Name")' style="cursor: pointer;">
+                                                    Name <i class="bi @GetSortIcon("Name")"></i>
+                                                </th>
+                                                <th @onclick='() => SortBy("Amount")' style="cursor: pointer;">
+                                                    Amount <i class="bi @GetSortIcon("Amount")"></i>
+                                                </th>
+                                                <th @onclick='() => SortBy("FromAccount")' style="cursor: pointer;">
+                                                    From Account <i class="bi @GetSortIcon("FromAccount")"></i>
+                                                </th>
+                                                <th @onclick='() => SortBy("ToAccount")' style="cursor: pointer;">
+                                                    To Account <i class="bi @GetSortIcon("ToAccount")"></i>
+                                                </th>
+                                                <th @onclick='() => SortBy("StartDate")' style="cursor: pointer;">
+                                                    Start Date <i class="bi @GetSortIcon("StartDate")"></i>
+                                                </th>
+                                                <th @onclick='() => SortBy("EndDate")' style="cursor: pointer;">
+                                                    End Date <i class="bi @GetSortIcon("EndDate")"></i>
+                                                </th>
+                                                <th @onclick='() => SortBy("NextDueDate")' style="cursor: pointer;">
+                                                    Next Due <i class="bi @GetSortIcon("NextDueDate")"></i>
+                                                </th>
+                                                <th @onclick='() => SortBy("Frequency")' style="cursor: pointer;">
+                                                    Frequency <i class="bi @GetSortIcon("Frequency")"></i>
+                                                </th>
+                                                <th @onclick='() => SortBy("Status")' style="cursor: pointer;">
+                                                    Status <i class="bi @GetSortIcon("Status")"></i>
+                                                </th>
+                                                <th>Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @{
+                                                var sortedTransfers = GetSortedAndGroupedTransfers().ToList();
+                                            }
+                                            @foreach (var transfer in sortedTransfers)
+                                            {
+                                                @if (IsFirstInGroup(transfer, sortedTransfers))
+                                                {
+                                                    <tr class="table-secondary">
+                                                        <td colspan="10">
+                                                            <strong>
+                                                                @if (groupBy == "FromAccount")
+                                                                {
+                                                                    @(transfer.FromAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == transfer.FromAccountId.Value)?.Name ?? "Not set" : "Not set")
+                                                                }
+                                                                else if (groupBy == "ToAccount")
+                                                                {
+                                                                    @(transfer.ToAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == transfer.ToAccountId.Value)?.Name ?? "Not set" : "Not set")
+                                                                }
+                                                            </strong>
+                                                        </td>
+                                                    </tr>
+                                                }
+                                                <tr class="@((!transfer.IsAutoPay && transfer.NextDueDate <= DateTime.Today.AddDays(7)) ? "table-warning" : "")">
+                                                    <td>
+                                                        <strong>@transfer.Name</strong>
+                                                        @if (!string.IsNullOrEmpty(transfer.Description))
+                                                        {
+                                                            <br><small class="text-muted">@transfer.Description</small>
+                                                        }
+                                                    </td>
+                                                    <td>
+                                                        @if (transfer.UseDynamicAmount)
+                                                        {
+                                                            var displayType = transfer.DynamicAmountType == "StatementBalance" ? "Statement Balance" : "Current Balance";
+                                                            <span class="badge bg-warning text-dark">@displayType</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            @transfer.Amount.ToString("C")
+                                                        }
+                                                    </td>
+                                                    <td>
+                                                        <select class="form-select form-select-sm"
+                                                                value="@(transfer.FromAccountId?.ToString() ?? "")"
+                                                                @onchange="@(e => UpdateFromAccount(transfer.Id, e.Value?.ToString()))">
+                                                            <option value="">Not set</option>
+                                                            @if (accounts != null)
+                                                            {
+                                                                @foreach (var account in accounts.Where(a => a.IsActive))
+                                                                {
+                                                                    <option value="@account.Id">@account.Name</option>
+                                                                }
+                                                            }
+                                                        </select>
+                                                    </td>
+                                                    <td>
+                                                        <select class="form-select form-select-sm"
+                                                                value="@(transfer.ToAccountId?.ToString() ?? "")"
+                                                                @onchange="@(e => UpdateToAccount(transfer.Id, e.Value?.ToString()))">
+                                                            <option value="">Not set</option>
+                                                            @if (accounts != null)
+                                                            {
+                                                                @foreach (var account in accounts.Where(a => a.IsActive))
+                                                                {
+                                                                    <option value="@account.Id">@account.Name</option>
+                                                                }
+                                                            }
+                                                        </select>
+                                                    </td>
+                                                    <td>@transfer.StartDate.ToString("MM/dd/yyyy")</td>
+                                                    <td>
+                                                        @if (transfer.EndDate.HasValue)
+                                                        {
+                                                            @transfer.EndDate.Value.ToString("MM/dd/yyyy")
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="text-muted">Ongoing</span>
+                                                        }
+                                                    </td>
+                                                    <td>
+                                                        @if (transfer.NextDueDate == DateTime.MaxValue)
+                                                        {
+                                                            <span class="text-muted">Ended</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            @transfer.NextDueDate.ToString("MM/dd/yyyy")
+                                                            @if (transfer.NextDueDate == DateTime.Today)
+                                                            {
+                                                                <span class="badge bg-primary ms-1">Due Today</span>
+                                                            }
+                                                            else if (transfer.NextDueDate > DateTime.Today && transfer.NextDueDate <= DateTime.Today.AddDays(7))
+                                                            {
+                                                                <span class="badge bg-info ms-1">Due Soon</span>
+                                                            }
+                                                        }
+                                                    </td>
+                                                    <td>
+                                                        @if (!string.IsNullOrEmpty(transfer.Frequency))
+                                                        {
+                                                            <span class="badge bg-info">@transfer.Frequency</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="badge bg-secondary">One-time</span>
+                                                        }
+                                                    </td>
+                                                    <td>
+                                                        <span class="badge @(transfer.IsActive ? "bg-success" : "bg-secondary")">
+                                                            @(transfer.IsActive ? "Active" : "Inactive")
+                                                        </span>
+                                                        @if (transfer.IsAutoPay)
+                                                        {
+                                                            <span class="badge bg-info ms-1">Auto</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="badge bg-warning text-dark ms-1">Manual</span>
+                                                        }
+                                                    </td>
+                                                    <td>
+                                                        <div class="btn-group" role="group">
+                                                            <button class="btn btn-sm btn-outline-primary" @onclick="() => ShowEditTransferModal(transfer)">
+                                                                <i class="bi bi-pencil"></i> Edit
+                                                            </button>
+                                                            <button class="btn btn-sm btn-outline-danger" @onclick="() => ShowDeleteTransferModal(transfer)">
+                                                                <i class="bi bi-trash"></i> Delete
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Add/Edit Transfer Modal -->
+@if (showTransferModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(editingTransfer?.Id > 0 ? "Edit Transfer" : "Add New Transfer")</h5>
+                    <button type="button" class="btn-close" @onclick="HideTransferModal"></button>
+                </div>
+                <div class="modal-body">
+                    <form>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Name *</label>
+                                    <input type="text" class="form-control" @bind="editingTransfer.Name" required />
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Amount *</label>
+                                    <input type="number" step="0.01" class="form-control" @bind="editingTransfer.Amount" required />
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">From Account</label>
+                                    <select class="form-select" @bind="editingTransfer.FromAccountId">
+                                        <option value="">Select source account (optional)</option>
+                                        @if (accounts != null)
+                                        {
+                                            @foreach (var account in accounts)
+                                            {
+                                                <option value="@account.Id">@account.Name</option>
+                                            }
+                                        }
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">To Account</label>
+                                    <select class="form-select" @bind="editingTransfer.ToAccountId">
+                                        <option value="">Select destination account (optional)</option>
+                                        @if (accounts != null)
+                                        {
+                                            @foreach (var account in accounts)
+                                            {
+                                                <option value="@account.Id">@account.Name</option>
+                                            }
+                                        }
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Start Date *</label>
+                                    <input type="date" class="form-control" @bind="editingTransfer.StartDate" required />
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">End Date</label>
+                                    <input type="date" class="form-control" @bind="editingTransfer.EndDate" />
+                                    <div class="form-text">Leave blank for ongoing transfers</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Frequency</label>
+                                    <select class="form-select" @bind="editingTransfer.Frequency">
+                                        <option value="">One-time</option>
+                                        <option value="Monthly">Monthly</option>
+                                        <option value="Weekly">Weekly</option>
+                                        <option value="Biweekly">Biweekly</option>
+                                        <option value="Yearly">Yearly</option>
+                                        <option value="Quarterly">Quarterly</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Description</label>
+                                    <textarea class="form-control" rows="2" @bind="editingTransfer.Description"></textarea>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="form-check mb-3">
+                                    <input class="form-check-input" type="checkbox" @bind="editingTransfer.IsAutoPay" />
+                                    <label class="form-check-label">Auto Pay</label>
+                                    <div class="form-text">Automatically deducted/deposited vs manual action required</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="form-check mb-3">
+                                    <input class="form-check-input" type="checkbox" @bind="editingTransfer.IsActive" />
+                                    <label class="form-check-label">Active</label>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-12">
+                                <div class="card bg-light mb-3">
+                                    <div class="card-body">
+                                        <div class="form-check mb-3">
+                                            <input class="form-check-input" type="checkbox" @bind="editingTransfer.UseDynamicAmount" />
+                                            <label class="form-check-label">
+                                                <strong>Use Dynamic Amount</strong>
+                                            </label>
+                                            <div class="form-text">Calculate transfer amount based on account balance (e.g., pay off credit card balance)</div>
+                                        </div>
+                                        @if (editingTransfer.UseDynamicAmount)
+                                        {
+                                            <div class="mb-3">
+                                                <label class="form-label">Balance Type</label>
+                                                <div class="form-check">
+                                                    <input class="form-check-input" type="radio" name="dynamicAmountType"
+                                                           checked="@(editingTransfer.DynamicAmountType == "StatementBalance")"
+                                                           @onchange='() => editingTransfer.DynamicAmountType = "StatementBalance"' />
+                                                    <label class="form-check-label">
+                                                        Statement Balance
+                                                    </label>
+                                                    <div class="form-text">Pay balance from most recent statement close (typical autopay)</div>
+                                                </div>
+                                                <div class="form-check">
+                                                    <input class="form-check-input" type="radio" name="dynamicAmountType"
+                                                           checked="@(editingTransfer.DynamicAmountType == "CurrentBalance")"
+                                                           @onchange='() => editingTransfer.DynamicAmountType = "CurrentBalance"' />
+                                                    <label class="form-check-label">
+                                                        Current Balance
+                                                    </label>
+                                                    <div class="form-text">Pay full current balance (manual payoff)</div>
+                                                </div>
+                                            </div>
+                                            <div class="alert alert-info mb-0">
+                                                <small>
+                                                    <i class="bi bi-info-circle"></i>
+                                                    The amount will be calculated automatically based on the To Account's projected balance at the transfer date.
+                                                    The static amount field above will be ignored.
+                                                </small>
+                                            </div>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideTransferModal">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="SaveTransfer">
+                        @(editingTransfer?.Id > 0 ? "Update" : "Add") Transfer
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Delete Confirmation Modal -->
+@if (showDeleteModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Delete Transfer</h5>
+                    <button type="button" class="btn-close" @onclick="HideDeleteModal"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to delete the transfer "<strong>@deletingTransfer?.Name</strong>"?</p>
+                    <p class="text-muted">This action cannot be undone.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideDeleteModal">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="DeleteTransfer">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Delete All Transfers Confirmation Modal -->
+@if (showDeleteAllModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title">Delete All Transfers</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="HideDeleteAllModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-warning">
+                        <i class="bi bi-exclamation-triangle"></i> <strong>Warning!</strong>
+                    </div>
+                    <p>Are you sure you want to delete <strong>ALL</strong> transfers?</p>
+                    <p class="text-danger"><strong>This action cannot be undone and will permanently remove all transfer records from the database.</strong></p>
+                    @if (transfers != null)
+                    {
+                        <p>Total transfers to be deleted: <strong>@transfers.Count</strong></p>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideDeleteAllModal">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="DeleteAllTransfers">
+                        <i class="bi bi-trash"></i> Delete All Transfers
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Transfer>? transfers;
+    private List<Account>? accounts;
+
+    // Modal states
+    private bool showTransferModal = false;
+    private bool showDeleteModal = false;
+    private bool showDeleteAllModal = false;
+
+    // Editing states
+    private Transfer? editingTransfer;
+    private Transfer? deletingTransfer;
+
+    // Sorting and grouping
+    private string sortColumn = "NextDueDate";
+    private bool sortAscending = true;
+    private string groupBy = "None"; // None, FromAccount, ToAccount
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        transfers = (await TransferService.GetAllTransfersAsync()).ToList();
+        accounts = (await AccountService.GetAllAccountsAsync()).ToList();
+    }
+
+    private void ShowAddTransferModal()
+    {
+        editingTransfer = new Transfer
+        {
+            StartDate = DateTime.Today,
+            IsActive = true,
+            Frequency = "",
+            DynamicAmountType = "StatementBalance" // Default to StatementBalance
+        };
+        showTransferModal = true;
+    }
+
+    private void ShowEditTransferModal(Transfer transfer)
+    {
+        editingTransfer = new Transfer
+        {
+            Id = transfer.Id,
+            Name = transfer.Name,
+            Description = transfer.Description,
+            Amount = transfer.Amount,
+            FromAccountId = transfer.FromAccountId,
+            ToAccountId = transfer.ToAccountId,
+            StartDate = transfer.StartDate,
+            EndDate = transfer.EndDate,
+            Frequency = transfer.Frequency,
+            IsAutoPay = transfer.IsAutoPay,
+            UseDynamicAmount = transfer.UseDynamicAmount,
+            DynamicAmountType = string.IsNullOrEmpty(transfer.DynamicAmountType) ? "StatementBalance" : transfer.DynamicAmountType,
+            IsActive = transfer.IsActive
+        };
+        showTransferModal = true;
+    }
+
+    private void HideTransferModal()
+    {
+        showTransferModal = false;
+        editingTransfer = null;
+    }
+
+    private async Task SaveTransfer()
+    {
+        if (editingTransfer == null) return;
+
+        try
+        {
+            if (editingTransfer.Id > 0)
+            {
+                await TransferService.UpdateTransferAsync(editingTransfer);
+            }
+            else
+            {
+                await TransferService.CreateTransferAsync(editingTransfer);
+            }
+
+            await LoadData();
+            HideTransferModal();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error saving transfer: {ex.Message}");
+        }
+    }
+
+    private void ShowDeleteTransferModal(Transfer transfer)
+    {
+        deletingTransfer = transfer;
+        showDeleteModal = true;
+    }
+
+    private void HideDeleteModal()
+    {
+        showDeleteModal = false;
+        deletingTransfer = null;
+    }
+
+    private async Task DeleteTransfer()
+    {
+        if (deletingTransfer == null) return;
+
+        try
+        {
+            await TransferService.DeleteTransferAsync(deletingTransfer.Id);
+            await LoadData();
+            HideDeleteModal();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting transfer: {ex.Message}");
+        }
+    }
+
+    private async Task UpdateFromAccount(int transferId, string? accountIdString)
+    {
+        try
+        {
+            var transfer = transfers?.FirstOrDefault(t => t.Id == transferId);
+            if (transfer == null) return;
+
+            int? accountId = null;
+            if (!string.IsNullOrEmpty(accountIdString) && int.TryParse(accountIdString, out var parsedId))
+            {
+                accountId = parsedId;
+            }
+
+            transfer.FromAccountId = accountId;
+            await TransferService.UpdateTransferAsync(transfer);
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error updating from account: {ex.Message}");
+        }
+    }
+
+    private async Task UpdateToAccount(int transferId, string? accountIdString)
+    {
+        try
+        {
+            var transfer = transfers?.FirstOrDefault(t => t.Id == transferId);
+            if (transfer == null) return;
+
+            int? accountId = null;
+            if (!string.IsNullOrEmpty(accountIdString) && int.TryParse(accountIdString, out var parsedId))
+            {
+                accountId = parsedId;
+            }
+
+            transfer.ToAccountId = accountId;
+            await TransferService.UpdateTransferAsync(transfer);
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error updating to account: {ex.Message}");
+        }
+    }
+
+    private void SortBy(string column)
+    {
+        if (sortColumn == column)
+        {
+            sortAscending = !sortAscending;
+        }
+        else
+        {
+            sortColumn = column;
+            sortAscending = true;
+        }
+    }
+
+    private IEnumerable<Transfer> GetSortedAndGroupedTransfers()
+    {
+        if (transfers == null) return Enumerable.Empty<Transfer>();
+
+        IEnumerable<Transfer> result = transfers;
+
+        // Apply sorting
+        result = sortColumn switch
+        {
+            "Name" => sortAscending ? result.OrderBy(t => t.Name) : result.OrderByDescending(t => t.Name),
+            "Amount" => sortAscending ? result.OrderBy(t => t.Amount) : result.OrderByDescending(t => t.Amount),
+            "FromAccount" => sortAscending
+                ? result.OrderBy(t => t.FromAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == t.FromAccountId.Value)?.Name ?? "" : "")
+                : result.OrderByDescending(t => t.FromAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == t.FromAccountId.Value)?.Name ?? "" : ""),
+            "ToAccount" => sortAscending
+                ? result.OrderBy(t => t.ToAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == t.ToAccountId.Value)?.Name ?? "" : "")
+                : result.OrderByDescending(t => t.ToAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == t.ToAccountId.Value)?.Name ?? "" : ""),
+            "StartDate" => sortAscending ? result.OrderBy(t => t.StartDate) : result.OrderByDescending(t => t.StartDate),
+            "EndDate" => sortAscending ? result.OrderBy(t => t.EndDate ?? DateTime.MaxValue) : result.OrderByDescending(t => t.EndDate ?? DateTime.MaxValue),
+            "NextDueDate" => sortAscending ? result.OrderBy(t => t.NextDueDate) : result.OrderByDescending(t => t.NextDueDate),
+            "Frequency" => sortAscending ? result.OrderBy(t => t.Frequency) : result.OrderByDescending(t => t.Frequency),
+            "Status" => sortAscending ? result.OrderBy(t => t.IsActive) : result.OrderByDescending(t => t.IsActive),
+            _ => result.OrderBy(t => t.NextDueDate)
+        };
+
+        // Apply grouping
+        if (groupBy == "FromAccount")
+        {
+            result = result.OrderBy(t => t.FromAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == t.FromAccountId.Value)?.Name ?? "Not set" : "Not set")
+                           .ThenBy(t => GetSortValue(t));
+        }
+        else if (groupBy == "ToAccount")
+        {
+            result = result.OrderBy(t => t.ToAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == t.ToAccountId.Value)?.Name ?? "Not set" : "Not set")
+                           .ThenBy(t => GetSortValue(t));
+        }
+
+        return result;
+    }
+
+    private object GetSortValue(Transfer transfer)
+    {
+        return sortColumn switch
+        {
+            "Name" => transfer.Name,
+            "Amount" => transfer.Amount,
+            "FromAccount" => transfer.FromAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == transfer.FromAccountId.Value)?.Name ?? "" : "",
+            "ToAccount" => transfer.ToAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == transfer.ToAccountId.Value)?.Name ?? "" : "",
+            "StartDate" => transfer.StartDate,
+            "EndDate" => transfer.EndDate ?? DateTime.MaxValue,
+            "NextDueDate" => transfer.NextDueDate,
+            "Frequency" => transfer.Frequency,
+            "Status" => transfer.IsActive,
+            _ => transfer.NextDueDate
+        };
+    }
+
+    private bool IsFirstInGroup(Transfer transfer, IEnumerable<Transfer> sortedTransfers)
+    {
+        if (groupBy == "None") return false;
+
+        if (groupBy == "FromAccount")
+        {
+            var currentFrom = transfer.FromAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == transfer.FromAccountId.Value)?.Name ?? "Not set" : "Not set";
+            return sortedTransfers.FirstOrDefault(t =>
+            {
+                var from = t.FromAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == t.FromAccountId.Value)?.Name ?? "Not set" : "Not set";
+                return from == currentFrom;
+            })?.Id == transfer.Id;
+        }
+        else if (groupBy == "ToAccount")
+        {
+            var currentTo = transfer.ToAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == transfer.ToAccountId.Value)?.Name ?? "Not set" : "Not set";
+            return sortedTransfers.FirstOrDefault(t =>
+            {
+                var to = t.ToAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == t.ToAccountId.Value)?.Name ?? "Not set" : "Not set";
+                return to == currentTo;
+            })?.Id == transfer.Id;
+        }
+
+        return false;
+    }
+
+    private string GetSortIcon(string column)
+    {
+        if (sortColumn != column) return "bi-arrow-down-up";
+        return sortAscending ? "bi-arrow-up" : "bi-arrow-down";
+    }
+
+    private void ShowDeleteAllModal()
+    {
+        showDeleteAllModal = true;
+    }
+
+    private void HideDeleteAllModal()
+    {
+        showDeleteAllModal = false;
+    }
+
+    private async Task DeleteAllTransfers()
+    {
+        try
+        {
+            var deletedCount = await TransferService.DeleteAllTransfersAsync();
+            await LoadData();
+            HideDeleteAllModal();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting all transfers: {ex.Message}");
+        }
+    }
+}

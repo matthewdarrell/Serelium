@@ -1,0 +1,247 @@
+@typeparam TItem
+@using BudgetApp.Web.Models
+
+<div class="data-table-container">
+    @if (GroupByColumn != null)
+    {
+        @* Grouped view *@
+        @foreach (var group in GetGroupedItems())
+        {
+            <div class="card mb-3">
+                <div class="card-header" style="cursor: pointer;" @onclick="() => ToggleGroup(group.Key)">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <i class="bi @(IsGroupExpanded(group.Key) ? "bi-chevron-down" : "bi-chevron-right")"></i>
+                            <strong>@GroupByColumn.DisplayName:</strong> @group.Key
+                            <span class="badge bg-secondary ms-2">@group.Count()</span>
+                        </div>
+                        <button class="btn btn-sm btn-outline-secondary" @onclick:stopPropagation="true" @onclick="ClearGrouping">
+                            <i class="bi bi-x"></i> Ungroup
+                        </button>
+                    </div>
+                </div>
+                @if (IsGroupExpanded(group.Key))
+                {
+                    <div class="card-body p-0">
+                        @RenderTable(group.ToList())
+                    </div>
+                }
+            </div>
+        }
+    }
+    else
+    {
+        @* Normal table view *@
+        @RenderTable(Items)
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public List<TItem> Items { get; set; } = new();
+
+    [Parameter, EditorRequired]
+    public List<ColumnDefinition<TItem>> Columns { get; set; } = new();
+
+    [Parameter]
+    public EventCallback<DataTableEventArgs> OnTableAction { get; set; }
+
+    // State
+    private string? sortColumnName;
+    private SortDirection sortDirection = SortDirection.None;
+    private Dictionary<string, ColumnFilter> activeFilters = new();
+    private ColumnDefinition<TItem>? GroupByColumn;
+    private HashSet<string> expandedGroups = new();
+    private Dictionary<string, bool> columnMenuOpen = new();
+
+    private RenderFragment RenderTable(List<TItem> items) => __builder =>
+    {
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        @foreach (var column in Columns)
+                        {
+                            <th style="@(column.Width != null ? $"width: {column.Width}" : "")">
+                                <div class="d-flex align-items-center justify-content-between">
+                                    <span>@column.DisplayName</span>
+                                    @if (column.Type != ColumnType.Action && (column.IsSortable || column.IsFilterable || column.IsGroupable))
+                                    {
+                                        <div class="dropdown" @onclick:stopPropagation="true">
+                                            <button class="btn btn-sm btn-link p-0 ms-1" type="button"
+                                                    @onclick="() => ToggleColumnMenu(column.Name)"
+                                                    aria-expanded="@IsColumnMenuOpen(column.Name)">
+                                                <i class="bi bi-funnel @(HasActiveFilter(column.Name) ? "text-primary" : "text-muted")"></i>
+                                            </button>
+                                            @if (IsColumnMenuOpen(column.Name))
+                                            {
+                                                <div class="dropdown-menu dropdown-menu-end show p-2" style="min-width: 250px;" @onclick:stopPropagation="true">
+                                                    @RenderColumnMenu(column)
+                                                </div>
+                                            }
+                                        </div>
+                                    }
+                                    @if (sortColumnName == column.Name && sortDirection != SortDirection.None)
+                                    {
+                                        <i class="bi bi-@(sortDirection == SortDirection.Ascending ? "arrow-up" : "arrow-down") ms-1"></i>
+                                    }
+                                </div>
+                            </th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!items.Any())
+                    {
+                        <tr>
+                            <td colspan="@Columns.Count" class="text-center text-muted">
+                                No data available
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var item in items)
+                        {
+                            <tr>
+                                @foreach (var column in Columns)
+                                {
+                                    <td class="@column.CssClass">
+                                        @if (column.CellTemplate != null)
+                                        {
+                                            @column.CellTemplate(item)
+                                        }
+                                        else
+                                        {
+                                            var cellValue = column.ValueSelector(item);
+                                            @if (column.IsEditable && column.Type == ColumnType.Categorical)
+                                            {
+                                                <select class="form-select form-select-sm"
+                                                        value="@cellValue?.ToString()"
+                                                        @onchange="e => HandleValueChange(item, column, e.Value?.ToString())">
+                                                    <option value="">-- Select --</option>
+                                                    @foreach (var option in column.AvailableOptions)
+                                                    {
+                                                        <option value="@option">@option</option>
+                                                    }
+                                                </select>
+                                            }
+                                            else
+                                            {
+                                                @FormatValue(cellValue, column)
+                                            }
+                                        }
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    };
+
+    private RenderFragment RenderColumnMenu(ColumnDefinition<TItem> column) => __builder =>
+    {
+        @if (column.IsSortable)
+        {
+            <button class="dropdown-item" @onclick="() => ApplySort(column.Name, SortDirection.Ascending)">
+                <i class="bi bi-sort-alpha-down"></i> Sort Ascending
+            </button>
+            <button class="dropdown-item" @onclick="() => ApplySort(column.Name, SortDirection.Descending)">
+                <i class="bi bi-sort-alpha-up"></i> Sort Descending
+            </button>
+            @if (column.IsFilterable || column.IsGroupable)
+            {
+                <hr class="dropdown-divider" />
+            }
+        }
+
+        @if (column.IsFilterable)
+        {
+            <div class="px-2 py-2">
+                @RenderFilterUI(column)
+            </div>
+            @if (column.IsGroupable)
+            {
+                <hr class="dropdown-divider" />
+            }
+        }
+
+        @if (column.IsGroupable)
+        {
+            <button class="dropdown-item" @onclick="() => ApplyGrouping(column)">
+                <i class="bi bi-collection"></i> Group By
+            </button>
+        }
+
+        @if (HasActiveFilter(column.Name))
+        {
+            <hr class="dropdown-divider" />
+            <button class="dropdown-item text-danger" @onclick="() => ClearColumnFilter(column.Name)">
+                <i class="bi bi-x-circle"></i> Clear Filter
+            </button>
+        }
+    };
+
+    private RenderFragment RenderFilterUI(ColumnDefinition<TItem> column) => __builder =>
+    {
+        <div @onclick:stopPropagation="true">
+            @switch (column.Type)
+            {
+                case ColumnType.Text:
+                    <input type="text" class="form-control form-control-sm" placeholder="Search..."
+                           value="@GetFilterValue(column.Name)"
+                           @oninput="e => UpdateTextFilter(column.Name, e.Value?.ToString())" />
+                    break;
+
+                case ColumnType.Categorical:
+                    <div style="max-height: 200px; overflow-y: auto;">
+                        @foreach (var option in column.AvailableOptions)
+                        {
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox"
+                                       checked="@IsOptionSelected(column.Name, option)"
+                                       @onchange="e => ToggleCategoricalOption(column.Name, option, (bool)(e.Value ?? false))" />
+                                <label class="form-check-label">@option</label>
+                            </div>
+                        }
+                    </div>
+                    break;
+
+                case ColumnType.Numeric:
+                case ColumnType.Currency:
+                    <div class="row g-2">
+                        <div class="col-6">
+                            <input type="number" class="form-control form-control-sm" placeholder="Min"
+                                   value="@GetRangeMin(column.Name)"
+                                   @oninput="e => UpdateRangeFilter(column.Name, e.Value?.ToString(), null)" />
+                        </div>
+                        <div class="col-6">
+                            <input type="number" class="form-control form-control-sm" placeholder="Max"
+                                   value="@GetRangeMax(column.Name)"
+                                   @oninput="e => UpdateRangeFilter(column.Name, null, e.Value?.ToString())" />
+                        </div>
+                    </div>
+                    break;
+
+                case ColumnType.Date:
+                    <div class="row g-2">
+                        <div class="col-12">
+                            <label class="form-label small">From:</label>
+                            <input type="date" class="form-control form-control-sm"
+                                   value="@GetDateRangeMin(column.Name)"
+                                   @oninput="e => UpdateDateRangeFilter(column.Name, e.Value?.ToString(), null)" />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small">To:</label>
+                            <input type="date" class="form-control form-control-sm"
+                                   value="@GetDateRangeMax(column.Name)"
+                                   @oninput="e => UpdateDateRangeFilter(column.Name, null, e.Value?.ToString())" />
+                        </div>
+                    </div>
+                    break;
+            }
+        </div>
+    };
+}

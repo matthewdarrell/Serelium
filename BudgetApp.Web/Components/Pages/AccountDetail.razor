@@ -1,0 +1,778 @@
+@page "/accounts/{Id:int}"
+@using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Entities
+@inject IAccountService AccountService
+@inject ITransactionService TransactionService
+@inject IProjectionService ProjectionService
+@inject ILoanService LoanService
+@inject NavigationManager Navigation
+@rendermode InteractiveServer
+
+<PageTitle>@(account?.Name ?? "Account Details")</PageTitle>
+
+<div class="container-fluid">
+    @if (account == null)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+        </div>
+    }
+    else
+    {
+        <!-- Header -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <button class="btn btn-outline-secondary" @onclick="NavigateBack">
+                            <i class="bi bi-arrow-left"></i> Back to Accounts
+                        </button>
+                    </div>
+                    <h1 class="display-5 mb-0">@account.Name</h1>
+                    <div>
+                        <span class="badge @(account is CreditCardAccount ? "bg-warning text-dark" : "bg-primary") fs-6">
+                            @GetAccountTypeName(account)
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Account Info Cards -->
+        <div class="row mb-4">
+            @if (account is CreditCardAccount creditCard)
+            {
+                <div class="col-md-3">
+                    <div class="card">
+                        <div class="card-body">
+                            <h6 class="card-subtitle mb-2 text-muted">Credit Limit</h6>
+                            <h4 class="card-title">@(creditCard.CreditLimit.HasValue ? creditCard.CreditLimit.Value.ToString("C") : "No Limit")</h4>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card" style="cursor: pointer;" @onclick="ShowEditCreditCardModal">
+                        <div class="card-body">
+                            <h6 class="card-subtitle mb-2 text-muted">Current Balance (Debt) <i class="bi bi-pencil-square small"></i></h6>
+                            <h4 class="card-title text-warning">@creditCard.CurrentBalance.ToString("C")</h4>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card" style="cursor: pointer;" @onclick="ShowEditCreditCardModal">
+                        <div class="card-body">
+                            <h6 class="card-subtitle mb-2 text-muted">Available Credit <i class="bi bi-pencil-square small"></i></h6>
+                            <h4 class="card-title @(creditCard.AvailableCredit.HasValue && creditCard.AvailableCredit.Value < 0 ? "text-danger" : "text-success")">
+                                @(creditCard.AvailableCredit.HasValue ? creditCard.AvailableCredit.Value.ToString("C") : "No Limit")
+                            </h4>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card">
+                        <div class="card-body">
+                            <h6 class="card-subtitle mb-2 text-muted">
+                                Projection
+                                <select class="form-select form-select-sm d-inline-block w-auto ms-2" @bind="selectedTimeframe" @bind:after="OnTimeframeChanged">
+                                    <option value="30">30 Days</option>
+                                    <option value="90">90 Days</option>
+                                    <option value="365">1 Year</option>
+                                </select>
+                            </h6>
+                            <h4 class="card-title @(GetSelectedProjectedBalance() < 0 ? "text-danger" : "text-success")">
+                                @GetSelectedProjectedBalance().ToString("C")
+                            </h4>
+                        </div>
+                    </div>
+                </div>
+            }
+            else if (account is LoanAccount loanAccount)
+            {
+                <div class="col-md-3">
+                    <div class="card">
+                        <div class="card-body">
+                            <h6 class="card-subtitle mb-2 text-muted">Loan Balance</h6>
+                            <h4 class="card-title text-danger">@loanAccount.LoanBalance.ToString("C")</h4>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card">
+                        <div class="card-body">
+                            <h6 class="card-subtitle mb-2 text-muted">Monthly Payment</h6>
+                            <h4 class="card-title">@loanAccount.MonthlyPayment.ToString("C")</h4>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card">
+                        <div class="card-body">
+                            <h6 class="card-subtitle mb-2 text-muted">Interest Rate</h6>
+                            <h4 class="card-title">@loanAccount.InterestRate.ToString("F2")% APR</h4>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card">
+                        <div class="card-body">
+                            <h6 class="card-subtitle mb-2 text-muted">Next Payment</h6>
+                            <h4 class="card-title">
+                                @if (loanAccount.DaysUntilPayment <= 7)
+                                {
+                                    <span class="text-warning">@loanAccount.DaysUntilPayment days</span>
+                                }
+                                else
+                                {
+                                    <span>@loanAccount.DaysUntilPayment days</span>
+                                }
+                            </h4>
+                        </div>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="col-md-4">
+                    <div class="card" style="cursor: pointer;" @onclick="ShowEditBalanceModal">
+                        <div class="card-body">
+                            <h6 class="card-subtitle mb-2 text-muted">Current Balance <i class="bi bi-pencil-square small"></i></h6>
+                            <h4 class="card-title @(account.Balance < 0 ? "text-danger" : "text-success")">
+                                @account.Balance.ToString("C")
+                            </h4>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card">
+                        <div class="card-body">
+                            <h6 class="card-subtitle mb-2 text-muted">
+                                Projection
+                                <select class="form-select form-select-sm d-inline-block w-auto ms-2" @bind="selectedTimeframe" @bind:after="OnTimeframeChanged">
+                                    <option value="30">30 Days</option>
+                                    <option value="90">90 Days</option>
+                                    <option value="365">1 Year</option>
+                                </select>
+                            </h6>
+                            <h4 class="card-title @(GetSelectedProjectedBalance() < 0 ? "text-danger" : "text-success")">
+                                @GetSelectedProjectedBalance().ToString("C")
+                            </h4>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        @if (account is LoanAccount && loanPayoffDate.HasValue)
+        {
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="card bg-light">
+                        <div class="card-body">
+                            <div class="row align-items-center">
+                                <div class="col-md-3">
+                                    <h6 class="text-muted mb-1">Payoff Date</h6>
+                                    <h5 class="mb-0">@loanPayoffDate.Value.ToString("MMMM dd, yyyy")</h5>
+                                </div>
+                                <div class="col-md-3">
+                                    <h6 class="text-muted mb-1">Remaining Payments</h6>
+                                    <h5 class="mb-0">@loanNumberOfPayments</h5>
+                                </div>
+                                <div class="col-md-3">
+                                    <h6 class="text-muted mb-1">Total Interest</h6>
+                                    <h5 class="mb-0 text-danger">@loanTotalInterest.ToString("C")</h5>
+                                </div>
+                                <div class="col-md-3 text-end">
+                                    <button class="btn btn-primary" @onclick="ShowLoanAmortizationModal">
+                                        <i class="bi bi-table"></i> View Amortization Schedule
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @if (willOverdraft)
+        {
+            <div class="row mb-3">
+                <div class="col-12">
+                    <div class="alert alert-danger">
+                        <i class="bi bi-exclamation-triangle"></i>
+                        <strong>Warning!</strong>
+                        @if (account is CreditCardAccount)
+                        {
+                            <span>This account will exceed its credit limit within the next 30 days.</span>
+                        }
+                        else
+                        {
+                            <span>This account will go into overdraft within the next 30 days.</span>
+                        }
+                        @if (nextOverdraftDate.HasValue)
+                        {
+                            <span> Expected date: <strong>@nextOverdraftDate.Value.ToString("MM/dd/yyyy")</strong></span>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        <!-- Balance Projection & Transactions -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <h4 class="mb-0">Balance Projection & Transactions</h4>
+                            <div class="d-flex align-items-center gap-2">
+                                <label class="mb-0 me-2">Show:</label>
+                                <select class="form-select form-select-sm" style="width: auto;" @bind="pageSize" @bind:after="OnPageSizeChanged">
+                                    <option value="50">50 per page</option>
+                                    <option value="100">100 per page</option>
+                                    <option value="1000">1000 per page</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        @if (transactions.Any())
+                        {
+                            <div class="table-responsive">
+                                <table class="table table-hover">
+                                    <thead>
+                                        <tr>
+                                            <th>Date</th>
+                                            <th>Description</th>
+                                            <th>Category</th>
+                                            <th>Amount</th>
+                                            @if (account is CreditCardAccount)
+                                            {
+                                                <th>Balance (Debt)</th>
+                                                <th>Available Credit</th>
+                                            }
+                                            else
+                                            {
+                                                <th>Balance</th>
+                                            }
+                                            <th>Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var item in GetPagedTransactionsWithBalance())
+                                        {
+                                            @if (account is CreditCardAccount ccAccount)
+                                            {
+                                                var availableCredit = item.RunningBalance;
+                                                var debt = ccAccount.CreditLimit.HasValue ? ccAccount.CreditLimit.Value - availableCredit : 0;
+                                                var isOverLimit = ccAccount.CreditLimit.HasValue && availableCredit < 0;
+
+                                                <tr class="@(isOverLimit ? "table-danger" : "")">
+                                                    <td>@item.Transaction.TransactionDate.ToString("MM/dd/yyyy")</td>
+                                                    <td>@item.Transaction.Description</td>
+                                                    <td>
+                                                        @if (!string.IsNullOrEmpty(item.Transaction.Category))
+                                                        {
+                                                            <span class="badge bg-secondary">@item.Transaction.Category</span>
+                                                        }
+                                                    </td>
+                                                    <td class="@(item.Transaction.Amount < 0 ? "text-danger" : "text-success")">
+                                                        @item.Transaction.Amount.ToString("C")
+                                                    </td>
+                                                    <td class="@(debt > 0 ? "text-warning" : "text-success")">
+                                                        <strong>@debt.ToString("C")</strong>
+                                                    </td>
+                                                    <td class="@(isOverLimit ? "text-danger" : "text-success")">
+                                                        <strong>@(ccAccount.CreditLimit.HasValue ? availableCredit.ToString("C") : "No Limit")</strong>
+                                                    </td>
+                                                    <td>
+                                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteTransaction(item.Transaction.Id)">
+                                                            <i class="bi bi-trash"></i> Delete
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            }
+                                            else
+                                            {
+                                                <tr class="@(item.RunningBalance < 0 ? "table-danger" : "")">
+                                                    <td>@item.Transaction.TransactionDate.ToString("MM/dd/yyyy")</td>
+                                                    <td>@item.Transaction.Description</td>
+                                                    <td>
+                                                        @if (!string.IsNullOrEmpty(item.Transaction.Category))
+                                                        {
+                                                            <span class="badge bg-secondary">@item.Transaction.Category</span>
+                                                        }
+                                                    </td>
+                                                    <td class="@(item.Transaction.Amount < 0 ? "text-danger" : "text-success")">
+                                                        @item.Transaction.Amount.ToString("C")
+                                                    </td>
+                                                    <td class="@(item.RunningBalance < 0 ? "text-danger" : "text-success")">
+                                                        <strong>@item.RunningBalance.ToString("C")</strong>
+                                                    </td>
+                                                    <td>
+                                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteTransaction(item.Transaction.Id)">
+                                                            <i class="bi bi-trash"></i> Delete
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            }
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <!-- Pagination Control -->
+                            <PaginationControl CurrentPage="@currentPage"
+                                             PageSize="@pageSize"
+                                             TotalItems="@transactions.Count"
+                                             OnPageChange="@OnPageChange" />
+                        }
+                        else
+                        {
+                            <p class="text-muted">No projected transactions found. Click "Refresh Projections" on the Accounts page to generate them.</p>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+<!-- Edit Balance Modal (for regular accounts) -->
+@if (showEditBalanceModal && account != null && account is not CreditCardAccount)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Update Balance - @account.Name</h5>
+                    <button type="button" class="btn-close" @onclick="HideEditBalanceModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Current Balance</label>
+                        <input type="number" step="0.01" class="form-control" @bind="editBalance" />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideEditBalanceModal">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="SaveBalance">
+                        Save Balance
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Edit Credit Card Balance Modal -->
+@if (showEditCreditCardModal && account is CreditCardAccount editCreditCard)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Update Credit Card Balance - @account.Name</h5>
+                    <button type="button" class="btn-close" @onclick="HideEditCreditCardModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Credit Limit</label>
+                        <input type="text" class="form-control" value="@(editCreditCard.CreditLimit.HasValue ? editCreditCard.CreditLimit.Value.ToString("C") : "No Limit")" readonly disabled />
+                        <small class="form-text text-muted">Edit in Account Settings</small>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Current Balance (Debt)</label>
+                        <input type="number" step="0.01" class="form-control" @bind="editCurrentBalance"
+                               @oninput="OnCurrentBalanceChanged" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Available Credit</label>
+                        <input type="number" step="0.01" class="form-control" @bind="editAvailableCredit"
+                               @oninput="OnAvailableCreditChanged" />
+                    </div>
+                    <div class="alert alert-info">
+                        <small>
+                            <strong>Formula:</strong> Available Credit = Credit Limit - Current Balance<br/>
+                            Edit either Current Balance or Available Credit, and the other will update automatically.
+                        </small>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideEditCreditCardModal">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="SaveCreditCardBalance">
+                        Save Balance
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Loan Amortization Schedule Modal -->
+@if (showLoanAmortizationModal && account is LoanAccount)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-xl">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Amortization Schedule - @account.Name</h5>
+                    <button type="button" class="btn-close" @onclick="HideLoanAmortizationModal"></button>
+                </div>
+                <div class="modal-body" style="max-height: 600px; overflow-y: auto;">
+                    @if (loanAmortizationSchedule == null)
+                    {
+                        <div class="text-center">
+                            <div class="spinner-border" role="status">
+                                <span class="visually-hidden">Loading...</span>
+                            </div>
+                        </div>
+                    }
+                    else if (!loanAmortizationSchedule.Any())
+                    {
+                        <div class="alert alert-warning">
+                            No payment schedule available. This may occur if the monthly payment is less than the monthly interest.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="alert alert-info">
+                            <strong>Loan Summary:</strong><br>
+                            Starting Balance: @((account as LoanAccount)!.LoanBalance.ToString("C"))<br>
+                            Monthly Payment: @((account as LoanAccount)!.MonthlyPayment.ToString("C"))<br>
+                            Interest Rate: @((account as LoanAccount)!.InterestRate.ToString("F2"))% APR<br>
+                            Total Payments: @loanAmortizationSchedule.Count<br>
+                            Total Interest: @loanAmortizationSchedule.Sum(p => p.InterestPortion).ToString("C")<br>
+                            @if (loanAmortizationSchedule.Any())
+                            {
+                                <text>Payoff Date: @loanAmortizationSchedule.Last().PaymentDate.ToString("MMMM dd, yyyy")</text>
+                            }
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-striped">
+                                <thead>
+                                    <tr>
+                                        <th>#</th>
+                                        <th>Date</th>
+                                        <th>Payment</th>
+                                        <th>Interest</th>
+                                        <th>Principal</th>
+                                        <th>Remaining Balance</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var payment in loanAmortizationSchedule)
+                                    {
+                                        <tr class="@(payment.RemainingBalance == 0 ? "table-success" : "")">
+                                            <td>@payment.PaymentNumber</td>
+                                            <td>@payment.PaymentDate.ToString("MM/dd/yyyy")</td>
+                                            <td>@payment.PaymentAmount.ToString("C")</td>
+                                            <td class="text-danger">@payment.InterestPortion.ToString("C")</td>
+                                            <td class="text-success">@payment.PrincipalPortion.ToString("C")</td>
+                                            <td><strong>@payment.RemainingBalance.ToString("C")</strong></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideLoanAmortizationModal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private Account? account;
+    private List<Transaction> transactions = new();
+    private decimal projectedBalance30 = 0;
+    private decimal projectedBalance90 = 0;
+    private decimal projectedBalance365 = 0;
+    private bool willOverdraft = false;
+    private DateTime? nextOverdraftDate = null;
+
+    // Pagination for transaction timeline
+    private int currentPage = 1;
+    private int pageSize = 50;
+
+    // Timeframe selection for projections
+    private string selectedTimeframe = "30"; // 30, 90, or 365
+
+    // Helper class to combine transaction with running balance
+    private class TransactionWithBalance
+    {
+        public Transaction Transaction { get; set; } = null!;
+        public decimal RunningBalance { get; set; }
+    }
+
+    // Balance editing
+    private bool showEditBalanceModal = false;
+    private bool showEditCreditCardModal = false;
+    private decimal editBalance = 0;
+    private decimal editCurrentBalance = 0;
+    private decimal editAvailableCredit = 0;
+
+    // Loan amortization
+    private bool showLoanAmortizationModal = false;
+    private DateTime? loanPayoffDate = null;
+    private int loanNumberOfPayments = 0;
+    private decimal loanTotalInterest = 0;
+    private List<LoanPayment>? loanAmortizationSchedule;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        account = await AccountService.GetAccountByIdAsync(Id);
+
+        if (account == null)
+        {
+            Navigation.NavigateTo("/accounts");
+            return;
+        }
+
+        // Load transactions
+        var allTransactions = await TransactionService.GetProjectedTransactionsForAccountAsync(Id);
+        transactions = allTransactions.OrderBy(t => t.TransactionDate).ToList();
+
+        // Load projected balances for all timeframes
+        projectedBalance30 = await ProjectionService.GetProjectedBalanceAsync(Id, DateTime.Today.AddDays(30));
+        projectedBalance90 = await ProjectionService.GetProjectedBalanceAsync(Id, DateTime.Today.AddDays(90));
+        projectedBalance365 = await ProjectionService.GetProjectedBalanceAsync(Id, DateTime.Today.AddDays(365));
+
+        // Load warnings for all timeframes
+        willOverdraft = await ProjectionService.WillAccountOverdraftAsync(Id, 365);
+        nextOverdraftDate = await ProjectionService.GetNextOverdraftDateAsync(Id, 365);
+
+        // Load loan information
+        if (account is LoanAccount)
+        {
+            try
+            {
+                loanPayoffDate = await LoanService.CalculatePayoffDateAsync(Id);
+                loanNumberOfPayments = await LoanService.CalculateNumberOfPaymentsAsync(Id);
+                loanTotalInterest = await LoanService.CalculateTotalInterestAsync(Id);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error loading loan info: {ex.Message}");
+            }
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task DeleteTransaction(int transactionId)
+    {
+        try
+        {
+            await TransactionService.DeleteTransactionAsync(transactionId);
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting transaction: {ex.Message}");
+        }
+    }
+
+    private void NavigateBack()
+    {
+        Navigation.NavigateTo("/accounts");
+    }
+
+    private string GetAccountTypeName(Account account)
+    {
+        return account switch
+        {
+            CreditCardAccount => "Credit Card",
+            SavingsAccount => "Savings",
+            LoanAccount => "Loan",
+            CheckingAccount => "Checking",
+            _ => "Unknown"
+        };
+    }
+
+    private void ShowEditBalanceModal()
+    {
+        if (account != null && account is not CreditCardAccount)
+        {
+            editBalance = account.Balance;
+            showEditBalanceModal = true;
+        }
+    }
+
+    private void HideEditBalanceModal()
+    {
+        showEditBalanceModal = false;
+    }
+
+    private async Task SaveBalance()
+    {
+        if (account == null) return;
+
+        try
+        {
+            account.Balance = editBalance;
+            await AccountService.UpdateAccountAsync(account);
+            await LoadData();
+            HideEditBalanceModal();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error saving balance: {ex.Message}");
+        }
+    }
+
+    private void ShowEditCreditCardModal()
+    {
+        if (account is CreditCardAccount creditCard)
+        {
+            editCurrentBalance = creditCard.CurrentBalance;
+            editAvailableCredit = creditCard.AvailableCredit ?? 0;
+            showEditCreditCardModal = true;
+        }
+    }
+
+    private void HideEditCreditCardModal()
+    {
+        showEditCreditCardModal = false;
+    }
+
+    private void OnCurrentBalanceChanged(ChangeEventArgs e)
+    {
+        if (account is CreditCardAccount creditCard && decimal.TryParse(e.Value?.ToString(), out var currentBalance))
+        {
+            editCurrentBalance = currentBalance;
+            if (creditCard.CreditLimit.HasValue)
+            {
+                editAvailableCredit = creditCard.CreditLimit.Value - editCurrentBalance;
+            }
+        }
+    }
+
+    private void OnAvailableCreditChanged(ChangeEventArgs e)
+    {
+        if (account is CreditCardAccount creditCard && decimal.TryParse(e.Value?.ToString(), out var availableCredit))
+        {
+            editAvailableCredit = availableCredit;
+            if (creditCard.CreditLimit.HasValue)
+            {
+                editCurrentBalance = creditCard.CreditLimit.Value - editAvailableCredit;
+            }
+        }
+    }
+
+    private async Task SaveCreditCardBalance()
+    {
+        if (account is not CreditCardAccount creditCard) return;
+
+        try
+        {
+            creditCard.CurrentBalance = editCurrentBalance;
+            creditCard.Balance = creditCard.AvailableCredit ?? 0; // Update balance to reflect available credit
+            await AccountService.UpdateAccountAsync(creditCard);
+            await LoadData();
+            HideEditCreditCardModal();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error saving credit card balance: {ex.Message}");
+        }
+    }
+
+    private async Task ShowLoanAmortizationModal()
+    {
+        showLoanAmortizationModal = true;
+        loanAmortizationSchedule = null;
+
+        try
+        {
+            loanAmortizationSchedule = (await LoanService.GetAmortizationScheduleAsync(Id)).ToList();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading amortization schedule: {ex.Message}");
+            loanAmortizationSchedule = new List<LoanPayment>();
+        }
+    }
+
+    private void HideLoanAmortizationModal()
+    {
+        showLoanAmortizationModal = false;
+        loanAmortizationSchedule = null;
+    }
+
+    private decimal GetSelectedProjectedBalance()
+    {
+        return selectedTimeframe switch
+        {
+            "30" => projectedBalance30,
+            "90" => projectedBalance90,
+            "365" => projectedBalance365,
+            _ => projectedBalance30
+        };
+    }
+
+    private void OnTimeframeChanged()
+    {
+        // Reset to first page when timeframe changes
+        currentPage = 1;
+        StateHasChanged();
+    }
+
+    private void OnPageSizeChanged()
+    {
+        // Reset to first page when page size changes
+        currentPage = 1;
+        StateHasChanged();
+    }
+
+    private IEnumerable<TransactionWithBalance> GetPagedTransactionsWithBalance()
+    {
+        if (account == null || !transactions.Any())
+            return Enumerable.Empty<TransactionWithBalance>();
+
+        // Calculate running balance for all transactions
+        var transactionsWithBalance = new List<TransactionWithBalance>();
+        decimal runningBalance = account.Balance;
+
+        foreach (var transaction in transactions)
+        {
+            // For credit cards, balance represents available credit
+            // For regular accounts, balance is the account balance
+            runningBalance += transaction.Amount;
+
+            transactionsWithBalance.Add(new TransactionWithBalance
+            {
+                Transaction = transaction,
+                RunningBalance = runningBalance
+            });
+        }
+
+        // Return paginated results
+        return transactionsWithBalance
+            .Skip((currentPage - 1) * pageSize)
+            .Take(pageSize);
+    }
+
+    private async Task OnPageChange(int newPage)
+    {
+        currentPage = newPage;
+        await InvokeAsync(StateHasChanged);
+    }
+}

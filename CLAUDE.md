@@ -1,0 +1,181 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project Overview
+
+BudgetApp is a personal finance management application built with .NET 9 and Blazor Server. It tracks accounts, credit cards, expenses, income, transfers, and transactions with support for balance projections and automated transaction generation from recurring items.
+
+## Architecture
+
+The solution follows Clean Architecture with 4 projects:
+
+- **BudgetApp.Core**: Domain entities and repository interfaces (no dependencies)
+- **BudgetApp.Application**: Business logic services and service interfaces (depends on Core)
+- **BudgetApp.Infrastructure**: EF Core implementation with SQLite (depends on Core)
+- **BudgetApp.Web**: Blazor Server UI (depends on all three)
+
+### Dependency Flow
+```
+Core (entities, interfaces)
+  ↑
+  Infrastructure (EF Core, repos) + Application (services)
+  ↑
+  Web (Blazor UI)
+```
+
+### Key Patterns
+
+**Repository Pattern**: All data access goes through repositories implementing `IRepository<T>` and specialized interfaces (`IAccountRepository`, `ICreditCardRepository`, etc.)
+
+**Unit of Work**: `IUnitOfWork` coordinates repositories and provides transaction management. Access repositories via `UnitOfWork.Accounts`, `UnitOfWork.CreditCards`, etc.
+
+**Service Layer**: Application services (`IAccountService`, `ICreditCardService`, `IExpenseService`, `IIncomeService`, `ITransferService`, `ITransactionService`, `IProjectionService`) contain business logic and use repositories through the Unit of Work pattern.
+
+## Database
+
+- **Provider**: SQLite via Entity Framework Core 9
+- **Connection String**: "Data Source=budget.db" (configured in Program.cs)
+- **Context**: `BudgetDbContext` in BudgetApp.Infrastructure/Data
+- **Initialization**: Database auto-created on startup via `EnsureCreated()` in Program.cs
+
+### Entity Relationships (TPT with SetNull)
+
+All relationships use `DeleteBehavior.SetNull` for referential integrity:
+- Accounts (base) have many Transactions
+- Expenses have one PaymentAccount (nullable FK to Account)
+- Expenses have many Transactions
+- Incomes have one DepositAccount (nullable FK to Account)
+- Incomes have many Transactions
+- Transfers have FromAccount and ToAccount (both nullable FKs to Account)
+- Transfers have many Transactions
+- Transactions reference Account, Expense, Income, and Transfer (all nullable FKs)
+- Transactions have TransferPairedId (reference only, NO navigation property, NO cascade delete)
+
+## Domain Entities (TPT Inheritance)
+
+**Account** (abstract base class): Common properties for all account types
+- Properties: Id, Name, Balance, Description, IsActive, CreatedDate, UpdatedDate, Transactions
+- Type is determined by the concrete class, not a property
+
+**CreditCardAccount : Account**: Credit cards with payment tracking
+- Additional: CreditLimit, CurrentBalance, PaymentDate, StatementDay, AutoPay, FixedRemaining, FlexibleRemaining, PaymentsPending, ProjectedBalance
+- Calculated properties: AvailableCredit, DaysUntilPayment, DaysUntilStatement
+
+**CheckingAccount : Account**: Standard checking accounts (placeholder for future properties)
+
+**SavingsAccount : Account**: Savings accounts (placeholder for future interest rate properties)
+
+**LoanAccount : Account**: Loan accounts (placeholder for future loan/interest properties)
+
+**Expense**: Recurring expenses with frequency and account linkage
+- Linked to payment account via `PaymentAccountId` (nullable FK to Account)
+- Frequency: Monthly/Weekly/Yearly/Quarterly/Biweekly
+- Auto-calculated next due dates via `CalculateNextDueDate()`
+
+**Income**: Recurring income sources with frequency and account linkage
+- Linked to deposit account via `DepositAccountId` (nullable FK to Account)
+- Frequency: Monthly/Weekly/Yearly/Quarterly/Biweekly
+- Auto-calculated next due dates via `CalculateNextDueDate()`
+
+**Transfer**: Recurring transfers between accounts
+- Has `FromAccountId` and `ToAccountId` (both nullable FKs to Account)
+- Used for credit card payments, savings transfers, etc.
+- Frequency: Monthly/Weekly/Yearly/Quarterly/Biweekly
+- Auto-calculated next due dates via `CalculateNextDueDate()`
+- Generates TWO independent transactions (one debit, one credit) linked via `TransferPairedId`
+
+**Transaction**: Financial transactions linked to accounts and recurring items
+- Single `AccountId` FK handles all account types (checking, savings, credit cards, loans)
+- Links to one of: Expense, Income, or Transfer via nullable FKs (`ExpenseId`, `IncomeId`, `TransferId`)
+- `TransferPairedId` links the two sides of a transfer transaction (reference only, no cascade delete)
+- This allows independent deletion of each side of a transfer for handling pending transactions
+
+## Common Development Commands
+
+### Build and Run
+```bash
+dotnet build BudgetApp.sln
+dotnet run --project BudgetApp.Web
+```
+
+### Entity Framework Migrations
+```bash
+# Create migration
+dotnet ef migrations add MigrationName --project BudgetApp.Infrastructure --startup-project BudgetApp.Web
+
+# Update database
+dotnet ef database update --project BudgetApp.Infrastructure --startup-project BudgetApp.Web
+
+# Remove last migration
+dotnet ef migrations remove --project BudgetApp.Infrastructure --startup-project BudgetApp.Web
+```
+
+### Watch Mode (Development)
+```bash
+dotnet watch --project BudgetApp.Web
+```
+
+## Adding New Features
+
+### Adding a New Entity
+
+1. Create entity class in `BudgetApp.Core/Entities`
+2. Add DbSet to `BudgetDbContext`
+3. Configure entity in `BudgetDbContext.OnModelCreating`
+4. Create repository interface in `BudgetApp.Core/Interfaces`
+5. Implement repository in `BudgetApp.Infrastructure/Repositories`
+6. Add repository property to `IUnitOfWork` and `UnitOfWork`
+7. Create service interface in `BudgetApp.Application/Interfaces`
+8. Implement service in `BudgetApp.Application/Services`
+9. Register both in `Program.cs` dependency injection
+10. Create migration and update database
+
+### Adding a New Service Method
+
+1. Add method signature to service interface in `BudgetApp.Application/Interfaces`
+2. Implement in corresponding service class using Unit of Work pattern
+3. Use `await _unitOfWork.SaveChangesAsync()` for persistence
+4. Wrap multi-step operations in `BeginTransactionAsync()`/`CommitTransactionAsync()` blocks
+
+## Important Notes
+
+### TPT (Table Per Type) Inheritance
+- Account is abstract - never instantiate directly
+- Use `OfType<T>()` to filter by account type: `context.Accounts.OfType<CreditCardAccount>()`
+- Type is implicit in the class - no AccountType enum property
+- UI uses a local enum for selecting which concrete type to create
+- Pattern matching to determine type: `account is CreditCardAccount`
+- To add new account types: create new class inheriting Account, add DbSet to context, create migration
+
+### Projected Transactions and Balance Projections
+- **TransactionService.GenerateProjectedTransactionsAsync()** creates future transactions from three sources:
+  - Expenses (negative amounts to payment accounts)
+  - Incomes (positive amounts to deposit accounts)
+  - Transfers (creates TWO transactions - one negative from FromAccount, one positive to ToAccount)
+- Projected transactions are checked for duplicates before creation (by date and source ID)
+- Transfer transactions are linked via `TransferPairedId` but can be deleted independently
+- **ProjectionService.GetAccountProjectionAsync()** calculates future account balances based on projected transactions
+- The Accounts page shows 30-day balance projections with overdraft warnings
+- The AccountDetail page allows bulk deletion of completed transactions
+
+### UI Pages and Routes
+- **/accounts** - Accounts page with grouping by type, balance projections, quick edit balance
+- **/expenses** - Expenses page with sorting, grouping, bulk import, payment account assignment
+- **/incomes** - Income page with sorting, grouping, deposit account assignment
+- **/transfers** - Transfers page with sorting, grouping, from/to account assignment
+- **/creditcards** - Credit cards page with payment tracking and projections
+- **/projection** - Cash flow projection page
+- **Note**: Income page uses route `/incomes` (plural) to avoid naming conflict with Income entity class
+
+### General
+- All entities have `IsActive` flag for soft deletes
+- Use nullable foreign keys and `SetNull` on delete to maintain referential integrity
+- Decimal properties use `decimal(18,2)` column type
+- Date/time uses UTC (`DateTime.UtcNow`)
+- CreditCardAccount has calculated properties (AvailableCredit, DaysUntilPayment, DaysUntilStatement) that are not persisted
+- Expenses link to payment account via `PaymentAccountId` (not string-based PaymentMethod)
+- Incomes link to deposit account via `DepositAccountId`
+- Transfers link to both FromAccount and ToAccount
+- Transfer transactions are created in pairs but can be deleted independently (important for handling pending credit card transactions)
+- Always update this CLAUDE.md file with new information after implementing changes 

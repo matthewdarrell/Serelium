@@ -1,0 +1,652 @@
+@page "/incomes"
+@using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Entities
+@inject IIncomeService IncomeService
+@inject IAccountService AccountService
+@rendermode InteractiveServer
+
+<PageTitle>Income</PageTitle>
+
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h1>Income</h1>
+                <div>
+                    <button class="btn btn-outline-danger me-2" @onclick="ShowDeleteAllModal">
+                        <i class="bi bi-trash"></i> Delete All
+                    </button>
+                    <button class="btn btn-primary" @onclick="ShowAddIncomeModal">
+                        <i class="bi bi-plus-circle"></i> Add Income
+                    </button>
+                </div>
+            </div>
+
+            @if (incomes == null)
+            {
+                <div class="text-center">
+                    <div class="spinner-border" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                </div>
+            }
+            else if (!incomes.Any())
+            {
+                <div class="alert alert-info">
+                    <i class="bi bi-info-circle"></i> No income sources found. Add your first income to get started.
+                </div>
+            }
+            else
+            {
+                <div class="row mb-3">
+                    <div class="col-12">
+                        <div class="card">
+                            <div class="card-body">
+                                <div class="row align-items-center">
+                                    <div class="col-auto">
+                                        <label class="form-label mb-0 me-2">Group By:</label>
+                                    </div>
+                                    <div class="col-auto">
+                                        <select class="form-select form-select-sm" @bind="groupBy">
+                                            <option value="None">No Grouping</option>
+                                            <option value="Category">Category</option>
+                                            <option value="DepositAccount">Deposit Account</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-12">
+                        <div class="card">
+                            <div class="card-body">
+                                <div class="table-responsive">
+                                    <table class="table table-hover">
+                                        <thead>
+                                            <tr>
+                                                <th @onclick='() => SortBy("Name")' style="cursor: pointer;">
+                                                    Name <i class="bi @GetSortIcon("Name")"></i>
+                                                </th>
+                                                <th @onclick='() => SortBy("Category")' style="cursor: pointer;">
+                                                    Category <i class="bi @GetSortIcon("Category")"></i>
+                                                </th>
+                                                <th @onclick='() => SortBy("Amount")' style="cursor: pointer;">
+                                                    Amount <i class="bi @GetSortIcon("Amount")"></i>
+                                                </th>
+                                                <th @onclick='() => SortBy("DepositAccount")' style="cursor: pointer;">
+                                                    Deposit Account <i class="bi @GetSortIcon("DepositAccount")"></i>
+                                                </th>
+                                                <th @onclick='() => SortBy("StartDate")' style="cursor: pointer;">
+                                                    Start Date <i class="bi @GetSortIcon("StartDate")"></i>
+                                                </th>
+                                                <th @onclick='() => SortBy("EndDate")' style="cursor: pointer;">
+                                                    End Date <i class="bi @GetSortIcon("EndDate")"></i>
+                                                </th>
+                                                <th @onclick='() => SortBy("NextDueDate")' style="cursor: pointer;">
+                                                    Next Due <i class="bi @GetSortIcon("NextDueDate")"></i>
+                                                </th>
+                                                <th @onclick='() => SortBy("Frequency")' style="cursor: pointer;">
+                                                    Frequency <i class="bi @GetSortIcon("Frequency")"></i>
+                                                </th>
+                                                <th @onclick='() => SortBy("Status")' style="cursor: pointer;">
+                                                    Status <i class="bi @GetSortIcon("Status")"></i>
+                                                </th>
+                                                <th>Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @{
+                                                var sortedIncomes = GetSortedAndGroupedIncomes().ToList();
+                                            }
+                                            @foreach (var income in sortedIncomes)
+                                            {
+                                                @if (IsFirstInGroup(income, sortedIncomes))
+                                                {
+                                                    <tr class="table-secondary">
+                                                        <td colspan="10">
+                                                            <strong>
+                                                                @if (groupBy == "Category")
+                                                                {
+                                                                    @(income.Category ?? "Uncategorized")
+                                                                }
+                                                                else if (groupBy == "DepositAccount")
+                                                                {
+                                                                    @(income.DepositAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == income.DepositAccountId.Value)?.Name ?? "Not set" : "Not set")
+                                                                }
+                                                            </strong>
+                                                        </td>
+                                                    </tr>
+                                                }
+                                                <tr class="@((!income.IsAutoPay && income.NextDueDate <= DateTime.Today.AddDays(7)) ? "table-warning" : income.NextDueDate <= DateTime.Today.AddDays(7) ? "table-success" : "")">
+                                                    <td>
+                                                        <strong>@income.Name</strong>
+                                                        @if (!string.IsNullOrEmpty(income.Description))
+                                                        {
+                                                            <br><small class="text-muted">@income.Description</small>
+                                                        }
+                                                    </td>
+                                                    <td>@income.Category</td>
+                                                    <td>@income.Amount.ToString("C")</td>
+                                                    <td>
+                                                        <select class="form-select form-select-sm"
+                                                                value="@(income.DepositAccountId?.ToString() ?? "")"
+                                                                @onchange="@(e => UpdateDepositAccount(income.Id, e.Value?.ToString()))">
+                                                            <option value="">Not set</option>
+                                                            @if (accounts != null)
+                                                            {
+                                                                @foreach (var account in accounts.Where(a => a.IsActive))
+                                                                {
+                                                                    <option value="@account.Id">@account.Name</option>
+                                                                }
+                                                            }
+                                                        </select>
+                                                    </td>
+                                                    <td>@income.StartDate.ToString("MM/dd/yyyy")</td>
+                                                    <td>
+                                                        @if (income.EndDate.HasValue)
+                                                        {
+                                                            @income.EndDate.Value.ToString("MM/dd/yyyy")
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="text-muted">Ongoing</span>
+                                                        }
+                                                    </td>
+                                                    <td>
+                                                        @if (income.NextDueDate == DateTime.MaxValue)
+                                                        {
+                                                            <span class="text-muted">Ended</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            @income.NextDueDate.ToString("MM/dd/yyyy")
+                                                            @if (income.NextDueDate == DateTime.Today)
+                                                            {
+                                                                <span class="badge bg-success ms-1">Due Today</span>
+                                                            }
+                                                            else if (income.NextDueDate > DateTime.Today && income.NextDueDate <= DateTime.Today.AddDays(7))
+                                                            {
+                                                                <span class="badge bg-info ms-1">Due Soon</span>
+                                                            }
+                                                        }
+                                                    </td>
+                                                    <td>
+                                                        @if (!string.IsNullOrEmpty(income.Frequency))
+                                                        {
+                                                            <span class="badge bg-info">@income.Frequency</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="badge bg-secondary">One-time</span>
+                                                        }
+                                                    </td>
+                                                    <td>
+                                                        <span class="badge @(income.IsActive ? "bg-success" : "bg-secondary")">
+                                                            @(income.IsActive ? "Active" : "Inactive")
+                                                        </span>
+                                                        @if (income.IsAutoPay)
+                                                        {
+                                                            <span class="badge bg-info ms-1">Auto</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="badge bg-warning text-dark ms-1">Manual</span>
+                                                        }
+                                                    </td>
+                                                    <td>
+                                                        <div class="btn-group" role="group">
+                                                            <button class="btn btn-sm btn-outline-primary" @onclick="() => ShowEditIncomeModal(income)">
+                                                                <i class="bi bi-pencil"></i> Edit
+                                                            </button>
+                                                            <button class="btn btn-sm btn-outline-danger" @onclick="() => ShowDeleteIncomeModal(income)">
+                                                                <i class="bi bi-trash"></i> Delete
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Add/Edit Income Modal -->
+@if (showIncomeModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(editingIncome?.Id > 0 ? "Edit Income" : "Add New Income")</h5>
+                    <button type="button" class="btn-close" @onclick="HideIncomeModal"></button>
+                </div>
+                <div class="modal-body">
+                    <form>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Name *</label>
+                                    <input type="text" class="form-control" @bind="editingIncome.Name" required />
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Category</label>
+                                    <input type="text" class="form-control" @bind="editingIncome.Category" />
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Amount *</label>
+                                    <input type="number" step="0.01" class="form-control" @bind="editingIncome.Amount" required />
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Start Date *</label>
+                                    <input type="date" class="form-control" @bind="editingIncome.StartDate" required />
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">End Date</label>
+                                    <input type="date" class="form-control" @bind="editingIncome.EndDate" />
+                                    <div class="form-text">Leave blank for ongoing income</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Description</label>
+                                    <textarea class="form-control" rows="2" @bind="editingIncome.Description"></textarea>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Frequency</label>
+                                    <select class="form-select" @bind="editingIncome.Frequency">
+                                        <option value="">One-time</option>
+                                        <option value="Monthly">Monthly</option>
+                                        <option value="Weekly">Weekly</option>
+                                        <option value="Biweekly">Biweekly</option>
+                                        <option value="Yearly">Yearly</option>
+                                        <option value="Quarterly">Quarterly</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Deposit Account</label>
+                                    <select class="form-select" @bind="editingIncome.DepositAccountId">
+                                        <option value="">Select account (optional)</option>
+                                        @if (accounts != null)
+                                        {
+                                            @foreach (var account in accounts)
+                                            {
+                                                <option value="@account.Id">@account.Name</option>
+                                            }
+                                        }
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="form-check mb-3">
+                                    <input class="form-check-input" type="checkbox" @bind="editingIncome.IsAutoPay" />
+                                    <label class="form-check-label">Auto Pay</label>
+                                    <div class="form-text">Automatically deposited vs manual payment required</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="form-check mb-3">
+                                    <input class="form-check-input" type="checkbox" @bind="editingIncome.IsActive" />
+                                    <label class="form-check-label">Active</label>
+                                </div>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideIncomeModal">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="SaveIncome">
+                        @(editingIncome?.Id > 0 ? "Update" : "Add") Income
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Delete Confirmation Modal -->
+@if (showDeleteModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Delete Income</h5>
+                    <button type="button" class="btn-close" @onclick="HideDeleteModal"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to delete the income "<strong>@deletingIncome?.Name</strong>"?</p>
+                    <p class="text-muted">This action cannot be undone.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideDeleteModal">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="DeleteIncome">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Delete All Income Confirmation Modal -->
+@if (showDeleteAllModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title">Delete All Income</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="HideDeleteAllModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-warning">
+                        <i class="bi bi-exclamation-triangle"></i> <strong>Warning!</strong>
+                    </div>
+                    <p>Are you sure you want to delete <strong>ALL</strong> income sources?</p>
+                    <p class="text-danger"><strong>This action cannot be undone and will permanently remove all income records from the database.</strong></p>
+                    @if (incomes != null)
+                    {
+                        <p>Total income sources to be deleted: <strong>@incomes.Count</strong></p>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideDeleteAllModal">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="DeleteAllIncomes">
+                        <i class="bi bi-trash"></i> Delete All Income
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<BudgetApp.Core.Entities.Income>? incomes;
+    private List<Account>? accounts;
+
+    // Modal states
+    private bool showIncomeModal = false;
+    private bool showDeleteModal = false;
+    private bool showDeleteAllModal = false;
+
+    // Editing states
+    private BudgetApp.Core.Entities.Income? editingIncome;
+    private BudgetApp.Core.Entities.Income? deletingIncome;
+
+    // Sorting and grouping
+    private string sortColumn = "NextDueDate";
+    private bool sortAscending = true;
+    private string groupBy = "None"; // None, Category, DepositAccount
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        incomes = (await IncomeService.GetAllIncomesAsync()).ToList();
+        accounts = (await AccountService.GetAllAccountsAsync()).ToList();
+    }
+
+    private void ShowAddIncomeModal()
+    {
+        editingIncome = new BudgetApp.Core.Entities.Income
+        {
+            StartDate = DateTime.Today,
+            IsActive = true,
+            Frequency = ""
+        };
+        showIncomeModal = true;
+    }
+
+    private void ShowEditIncomeModal(BudgetApp.Core.Entities.Income income)
+    {
+        editingIncome = new BudgetApp.Core.Entities.Income
+        {
+            Id = income.Id,
+            Name = income.Name,
+            Description = income.Description,
+            Category = income.Category,
+            Amount = income.Amount,
+            StartDate = income.StartDate,
+            EndDate = income.EndDate,
+            Frequency = income.Frequency,
+            DepositAccountId = income.DepositAccountId,
+            IsAutoPay = income.IsAutoPay,
+            IsActive = income.IsActive
+        };
+        showIncomeModal = true;
+    }
+
+    private void HideIncomeModal()
+    {
+        showIncomeModal = false;
+        editingIncome = null;
+    }
+
+    private async Task SaveIncome()
+    {
+        if (editingIncome == null) return;
+
+        try
+        {
+            if (editingIncome.Id > 0)
+            {
+                await IncomeService.UpdateIncomeAsync(editingIncome);
+            }
+            else
+            {
+                await IncomeService.CreateIncomeAsync(editingIncome);
+            }
+
+            await LoadData();
+            HideIncomeModal();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error saving income: {ex.Message}");
+        }
+    }
+
+    private void ShowDeleteIncomeModal(BudgetApp.Core.Entities.Income income)
+    {
+        deletingIncome = income;
+        showDeleteModal = true;
+    }
+
+    private void HideDeleteModal()
+    {
+        showDeleteModal = false;
+        deletingIncome = null;
+    }
+
+    private async Task DeleteIncome()
+    {
+        if (deletingIncome == null) return;
+
+        try
+        {
+            await IncomeService.DeleteIncomeAsync(deletingIncome.Id);
+            await LoadData();
+            HideDeleteModal();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting income: {ex.Message}");
+        }
+    }
+
+    private async Task UpdateDepositAccount(int incomeId, string? accountIdString)
+    {
+        try
+        {
+            var income = incomes?.FirstOrDefault(e => e.Id == incomeId);
+            if (income == null) return;
+
+            // Parse the account ID (empty string means "Not set")
+            int? accountId = null;
+            if (!string.IsNullOrEmpty(accountIdString) && int.TryParse(accountIdString, out var parsedId))
+            {
+                accountId = parsedId;
+            }
+
+            // Update the income's deposit account
+            income.DepositAccountId = accountId;
+            await IncomeService.UpdateIncomeAsync(income);
+
+            // Reload data to refresh the UI
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error updating deposit account: {ex.Message}");
+        }
+    }
+
+    private void SortBy(string column)
+    {
+        if (sortColumn == column)
+        {
+            sortAscending = !sortAscending;
+        }
+        else
+        {
+            sortColumn = column;
+            sortAscending = true;
+        }
+    }
+
+    private IEnumerable<BudgetApp.Core.Entities.Income> GetSortedAndGroupedIncomes()
+    {
+        if (incomes == null) return Enumerable.Empty<BudgetApp.Core.Entities.Income>();
+
+        IEnumerable<BudgetApp.Core.Entities.Income> result = incomes;
+
+        // Apply sorting
+        result = sortColumn switch
+        {
+            "Name" => sortAscending ? result.OrderBy(e => e.Name) : result.OrderByDescending(e => e.Name),
+            "Category" => sortAscending ? result.OrderBy(e => e.Category) : result.OrderByDescending(e => e.Category),
+            "Amount" => sortAscending ? result.OrderBy(e => e.Amount) : result.OrderByDescending(e => e.Amount),
+            "DepositAccount" => sortAscending
+                ? result.OrderBy(e => e.DepositAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == e.DepositAccountId.Value)?.Name ?? "" : "")
+                : result.OrderByDescending(e => e.DepositAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == e.DepositAccountId.Value)?.Name ?? "" : ""),
+            "StartDate" => sortAscending ? result.OrderBy(e => e.StartDate) : result.OrderByDescending(e => e.StartDate),
+            "EndDate" => sortAscending ? result.OrderBy(e => e.EndDate ?? DateTime.MaxValue) : result.OrderByDescending(e => e.EndDate ?? DateTime.MaxValue),
+            "NextDueDate" => sortAscending ? result.OrderBy(e => e.NextDueDate) : result.OrderByDescending(e => e.NextDueDate),
+            "Frequency" => sortAscending ? result.OrderBy(e => e.Frequency) : result.OrderByDescending(e => e.Frequency),
+            "Status" => sortAscending ? result.OrderBy(e => e.IsActive) : result.OrderByDescending(e => e.IsActive),
+            _ => result.OrderBy(e => e.NextDueDate)
+        };
+
+        // Apply grouping
+        if (groupBy == "Category")
+        {
+            result = result.OrderBy(e => e.Category ?? "Uncategorized").ThenBy(e => GetSortValue(e));
+        }
+        else if (groupBy == "DepositAccount")
+        {
+            result = result.OrderBy(e => e.DepositAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == e.DepositAccountId.Value)?.Name ?? "Not set" : "Not set")
+                           .ThenBy(e => GetSortValue(e));
+        }
+
+        return result;
+    }
+
+    private object GetSortValue(BudgetApp.Core.Entities.Income income)
+    {
+        return sortColumn switch
+        {
+            "Name" => income.Name,
+            "Category" => income.Category,
+            "Amount" => income.Amount,
+            "DepositAccount" => income.DepositAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == income.DepositAccountId.Value)?.Name ?? "" : "",
+            "StartDate" => income.StartDate,
+            "EndDate" => income.EndDate ?? DateTime.MaxValue,
+            "NextDueDate" => income.NextDueDate,
+            "Frequency" => income.Frequency,
+            "Status" => income.IsActive,
+            _ => income.NextDueDate
+        };
+    }
+
+    private bool IsFirstInGroup(BudgetApp.Core.Entities.Income income, IEnumerable<BudgetApp.Core.Entities.Income> sortedIncomes)
+    {
+        if (groupBy == "None") return false;
+
+        if (groupBy == "Category")
+        {
+            var currentCategory = income.Category ?? "Uncategorized";
+            return sortedIncomes.FirstOrDefault(e => (e.Category ?? "Uncategorized") == currentCategory)?.Id == income.Id;
+        }
+        else if (groupBy == "DepositAccount")
+        {
+            var currentDeposit = income.DepositAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == income.DepositAccountId.Value)?.Name ?? "Not set" : "Not set";
+            return sortedIncomes.FirstOrDefault(e =>
+            {
+                var deposit = e.DepositAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == e.DepositAccountId.Value)?.Name ?? "Not set" : "Not set";
+                return deposit == currentDeposit;
+            })?.Id == income.Id;
+        }
+
+        return false;
+    }
+
+    private string GetSortIcon(string column)
+    {
+        if (sortColumn != column) return "bi-arrow-down-up";
+        return sortAscending ? "bi-arrow-up" : "bi-arrow-down";
+    }
+
+    private void ShowDeleteAllModal()
+    {
+        showDeleteAllModal = true;
+    }
+
+    private void HideDeleteAllModal()
+    {
+        showDeleteAllModal = false;
+    }
+
+    private async Task DeleteAllIncomes()
+    {
+        try
+        {
+            var deletedCount = await IncomeService.DeleteAllIncomesAsync();
+            await LoadData();
+            HideDeleteAllModal();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting all incomes: {ex.Message}");
+        }
+    }
+}

@@ -1,0 +1,142 @@
+@page "/"
+@using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Entities
+@inject IAccountService AccountService
+@rendermode InteractiveServer
+
+<PageTitle>Budget Dashboard</PageTitle>
+
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-12">
+            <h1 class="display-4 mb-4">Budget Dashboard</h1>
+        </div>
+    </div>
+
+    <div class="row mb-4">
+        <div class="col-md-4">
+            <div class="card bg-primary text-white">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between">
+                        <div>
+                            <h4 class="card-title">Total Balance</h4>
+                            <h2 class="mb-0">@totalBalance.ToString("C")</h2>
+                        </div>
+                        <div class="align-self-center">
+                            <i class="fas fa-wallet fa-2x"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card bg-success text-white">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between">
+                        <div>
+                            <h4 class="card-title">Active Accounts</h4>
+                            <h2 class="mb-0">@accounts.Count()</h2>
+                        </div>
+                        <div class="align-self-center">
+                            <i class="fas fa-university fa-2x"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card bg-info text-white">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between">
+                        <div>
+                            <h4 class="card-title">Quick Actions</h4>
+                            <p class="mb-0 text-light">Manage your budget</p>
+                        </div>
+                        <div class="align-self-center">
+                            <i class="fas fa-chart-line fa-2x"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title mb-0">Accounts Overview</h3>
+                </div>
+                <div class="card-body">
+                    @if (accounts.Any())
+                    {
+                        <div class="table-responsive">
+                            <table class="table">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Account Name</th>
+                                        <th>Type</th>
+                                        <th>Balance</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var account in accounts)
+                                    {
+                                        <tr>
+                                            <td>@account.Name</td>
+                                            <td>@GetAccountTypeName(account)</td>
+                                            <td class="@(account.Balance < 0 ? "text-danger" : "text-success")">
+                                                @account.Balance.ToString("C")
+                                            </td>
+                                            <td>
+                                                <span class="badge @(account.IsActive ? "bg-success" : "bg-secondary")">
+                                                    @(account.IsActive ? "Active" : "Inactive")
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="text-center py-4">
+                            <p class="text-muted">No accounts found. Create your first account to get started.</p>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private IEnumerable<Account> accounts = new List<Account>();
+    private decimal totalBalance = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        accounts = await AccountService.GetActiveAccountsAsync();
+        totalBalance = await AccountService.GetTotalBalanceAsync();
+        StateHasChanged();
+    }
+
+    private string GetAccountTypeName(Account account)
+    {
+        return account switch
+        {
+            CreditCardAccount => "Credit Card",
+            SavingsAccount => "Savings",
+            LoanAccount => "Loan",
+            CheckingAccount => "Checking",
+            _ => "Unknown"
+        };
+    }
+}

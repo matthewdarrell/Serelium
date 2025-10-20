@@ -1,0 +1,187 @@
+using Microsoft.EntityFrameworkCore;
+using BudgetApp.Core.Entities;
+
+namespace BudgetApp.Infrastructure.Data;
+
+public class BudgetDbContext : DbContext
+{
+    public BudgetDbContext(DbContextOptions<BudgetDbContext> options) : base(options)
+    {
+    }
+
+    public DbSet<Account> Accounts { get; set; }
+    public DbSet<CreditCardAccount> CreditCardAccounts { get; set; }
+    public DbSet<CheckingAccount> CheckingAccounts { get; set; }
+    public DbSet<SavingsAccount> SavingsAccounts { get; set; }
+    public DbSet<LoanAccount> LoanAccounts { get; set; }
+    public DbSet<Expense> Expenses { get; set; }
+    public DbSet<Income> Incomes { get; set; }
+    public DbSet<Transfer> Transfers { get; set; }
+    public DbSet<Transaction> Transactions { get; set; }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        // Configure TPT (Table Per Type) inheritance
+        modelBuilder.Entity<Account>()
+            .UseTptMappingStrategy();
+
+        // Account base configuration
+        modelBuilder.Entity<Account>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Balance).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.Description).HasMaxLength(500);
+
+            entity.HasMany(e => e.Transactions)
+                  .WithOne(e => e.Account)
+                  .HasForeignKey(e => e.AccountId)
+                  .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // CreditCardAccount configuration
+        modelBuilder.Entity<CreditCardAccount>(entity =>
+        {
+            entity.Property(e => e.CreditLimit).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.CurrentBalance).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.StatementBalance).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.FixedRemaining).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.FlexibleRemaining).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.PaymentsPending).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.ProjectedBalance).HasColumnType("decimal(18,2)");
+        });
+
+        // LoanAccount configuration
+        modelBuilder.Entity<LoanAccount>(entity =>
+        {
+            entity.Property(e => e.LoanBalance).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.MonthlyPayment).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.InterestRate).HasColumnType("decimal(5,2)");
+
+            entity.HasOne(e => e.PaymentAccount)
+                  .WithMany()
+                  .HasForeignKey(e => e.PaymentAccountId)
+                  .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // Expense configuration
+        modelBuilder.Entity<Expense>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Description).HasMaxLength(500);
+            entity.Property(e => e.Category).HasMaxLength(50);
+            entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.StartDate).IsRequired();
+            entity.Property(e => e.EndDate);
+            entity.Property(e => e.Frequency).HasMaxLength(20);
+            entity.Property(e => e.ExpenseType).HasMaxLength(20);
+
+            // NextDueDate is a computed property - ignore in EF Core
+            entity.Ignore(e => e.NextDueDate);
+
+            entity.HasOne(e => e.PaymentAccount)
+                  .WithMany()
+                  .HasForeignKey(e => e.PaymentAccountId)
+                  .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasMany(e => e.Transactions)
+                  .WithOne(e => e.Expense)
+                  .HasForeignKey(e => e.ExpenseId)
+                  .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // Income configuration
+        modelBuilder.Entity<Income>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Description).HasMaxLength(500);
+            entity.Property(e => e.Category).HasMaxLength(50);
+            entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.StartDate).IsRequired();
+            entity.Property(e => e.EndDate);
+            entity.Property(e => e.Frequency).HasMaxLength(20);
+
+            // NextDueDate is a computed property - ignore in EF Core
+            entity.Ignore(e => e.NextDueDate);
+
+            entity.HasOne(e => e.DepositAccount)
+                  .WithMany()
+                  .HasForeignKey(e => e.DepositAccountId)
+                  .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasMany(e => e.Transactions)
+                  .WithOne(e => e.Income)
+                  .HasForeignKey(e => e.IncomeId)
+                  .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // Transfer configuration
+        modelBuilder.Entity<Transfer>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Description).HasMaxLength(500);
+            entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.StartDate).IsRequired();
+            entity.Property(e => e.EndDate);
+            entity.Property(e => e.Frequency).HasMaxLength(20);
+            entity.Property(e => e.Notes).HasMaxLength(500);
+
+            // NextDueDate is a computed property - ignore in EF Core
+            entity.Ignore(e => e.NextDueDate);
+
+            entity.HasOne(e => e.FromAccount)
+                  .WithMany()
+                  .HasForeignKey(e => e.FromAccountId)
+                  .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(e => e.ToAccount)
+                  .WithMany()
+                  .HasForeignKey(e => e.ToAccountId)
+                  .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasMany(e => e.Transactions)
+                  .WithOne(e => e.Transfer)
+                  .HasForeignKey(e => e.TransferId)
+                  .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // Transaction configuration
+        modelBuilder.Entity<Transaction>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.Description).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.Category).IsRequired().HasMaxLength(50);
+            entity.Property(e => e.TransactionType).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.PaymentMethod).HasMaxLength(50);
+
+            entity.HasOne(e => e.Account)
+                  .WithMany(e => e.Transactions)
+                  .HasForeignKey(e => e.AccountId)
+                  .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(e => e.Expense)
+                  .WithMany(e => e.Transactions)
+                  .HasForeignKey(e => e.ExpenseId)
+                  .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(e => e.Income)
+                  .WithMany(e => e.Transactions)
+                  .HasForeignKey(e => e.IncomeId)
+                  .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(e => e.Transfer)
+                  .WithMany(e => e.Transactions)
+                  .HasForeignKey(e => e.TransferId)
+                  .OnDelete(DeleteBehavior.SetNull);
+
+            // TransferPairedId is just a reference - NO cascade delete, no navigation property
+            // This allows independent deletion of each side of a transfer
+        });
+    }
+}

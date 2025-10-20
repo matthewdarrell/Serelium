@@ -1,0 +1,105 @@
+@* Reusable pagination control component *@
+
+@if (TotalPages > 1)
+{
+    <nav aria-label="Pagination">
+        <ul class="pagination justify-content-center mb-0">
+            <li class="page-item @(CurrentPage == 1 ? "disabled" : "")">
+                <button class="page-link" @onclick="() => OnPageChanged(1)" disabled="@(CurrentPage == 1)">
+                    <i class="bi bi-chevron-double-left"></i> First
+                </button>
+            </li>
+            <li class="page-item @(CurrentPage == 1 ? "disabled" : "")">
+                <button class="page-link" @onclick="() => OnPageChanged(CurrentPage - 1)" disabled="@(CurrentPage == 1)">
+                    <i class="bi bi-chevron-left"></i> Previous
+                </button>
+            </li>
+
+            @foreach (var pageNum in GetPageNumbers())
+            {
+                <li class="page-item @(pageNum == CurrentPage ? "active" : "")">
+                    <button class="page-link" @onclick="() => OnPageChanged(pageNum)">
+                        @pageNum
+                    </button>
+                </li>
+            }
+
+            <li class="page-item @(CurrentPage == TotalPages ? "disabled" : "")">
+                <button class="page-link" @onclick="() => OnPageChanged(CurrentPage + 1)" disabled="@(CurrentPage == TotalPages)">
+                    Next <i class="bi bi-chevron-right"></i>
+                </button>
+            </li>
+            <li class="page-item @(CurrentPage == TotalPages ? "disabled" : "")">
+                <button class="page-link" @onclick="() => OnPageChanged(TotalPages)" disabled="@(CurrentPage == TotalPages)">
+                    Last <i class="bi bi-chevron-double-right"></i>
+                </button>
+            </li>
+        </ul>
+    </nav>
+
+    <div class="text-center text-muted small mt-2">
+        Page @CurrentPage of @TotalPages (@TotalItems total items)
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int CurrentPage { get; set; } = 1;
+
+    [Parameter]
+    public int PageSize { get; set; } = 50;
+
+    [Parameter]
+    public int TotalItems { get; set; }
+
+    [Parameter]
+    public EventCallback<int> OnPageChange { get; set; }
+
+    private int TotalPages => (int)Math.Ceiling((double)TotalItems / PageSize);
+
+    private async Task OnPageChanged(int newPage)
+    {
+        if (newPage >= 1 && newPage <= TotalPages && newPage != CurrentPage)
+        {
+            await OnPageChange.InvokeAsync(newPage);
+        }
+    }
+
+    private IEnumerable<int> GetPageNumbers()
+    {
+        const int maxPagesToShow = 5;
+        var pages = new List<int>();
+
+        if (TotalPages <= maxPagesToShow)
+        {
+            // Show all pages
+            for (int i = 1; i <= TotalPages; i++)
+            {
+                pages.Add(i);
+            }
+        }
+        else
+        {
+            // Show current page and 2 pages on each side
+            int start = Math.Max(1, CurrentPage - 2);
+            int end = Math.Min(TotalPages, CurrentPage + 2);
+
+            // Adjust if we're near the beginning or end
+            if (CurrentPage <= 3)
+            {
+                end = Math.Min(maxPagesToShow, TotalPages);
+            }
+            else if (CurrentPage >= TotalPages - 2)
+            {
+                start = Math.Max(1, TotalPages - maxPagesToShow + 1);
+            }
+
+            for (int i = start; i <= end; i++)
+            {
+                pages.Add(i);
+            }
+        }
+
+        return pages;
+    }
+}
