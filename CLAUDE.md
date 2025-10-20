@@ -116,6 +116,70 @@ dotnet ef migrations remove --project BudgetApp.Infrastructure --startup-project
 dotnet watch --project BudgetApp.Web
 ```
 
+### Git Version Control
+```bash
+# Check status
+git status
+
+# Stage changes
+git add .
+
+# Commit with message
+git commit -m "Description of changes"
+
+# View history
+git log --oneline
+```
+
+## Version Control Workflow
+
+**IMPORTANT**: This project uses git for version control. After completing any significant change or feature, you MUST:
+
+1. **Stage your changes**: `git add .` (or specific files)
+2. **Create a descriptive commit**: Use clear commit messages that explain what changed and why
+3. **Commit format**: All commits should end with:
+   ```
+   🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+   Co-Authored-By: Claude <noreply@anthropic.com>
+   ```
+
+### When to Commit
+
+Commit after:
+- Adding a new feature or component
+- Fixing a bug
+- Refactoring code
+- Adding or modifying entities
+- Creating or updating migrations
+- Making significant configuration changes
+- Updating documentation (including this CLAUDE.md file)
+
+### Commit Message Guidelines
+
+- Use present tense: "Add feature" not "Added feature"
+- Be descriptive: "Add CreditCard payment tracking" not "Update files"
+- Include context: List key changes in bullet points for larger commits
+- Reference what changed: "Update TransactionService to handle transfers"
+
+### Example Commit
+```bash
+git add .
+git commit -m "$(cat <<'EOF'
+Add balance projection feature to Accounts page
+
+- Implement ProjectionService.GetAccountProjectionAsync()
+- Add 30-day balance projection display
+- Include overdraft warnings for negative balances
+- Update CLAUDE.md with projection documentation
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+EOF
+)"
+```
+
 ## Adding New Features
 
 ### Adding a New Entity
