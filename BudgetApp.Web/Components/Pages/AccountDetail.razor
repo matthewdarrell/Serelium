@@ -324,7 +324,8 @@
                                             <th>Amount</th>
                                             @if (account is CreditCardAccount)
                                             {
-                                                <th>Balance (Debt)</th>
+                                                <th>Current Balance (Debt)</th>
+                                                <th>Statement Balance</th>
                                                 <th>Available Credit</th>
                                             }
                                             else
@@ -339,12 +340,16 @@
                                         {
                                             @if (account is CreditCardAccount ccAccount)
                                             {
-                                                var availableCredit = item.RunningBalance;
-                                                var debt = ccAccount.CreditLimit.HasValue ? ccAccount.CreditLimit.Value - availableCredit : 0;
-                                                var isOverLimit = ccAccount.CreditLimit.HasValue && availableCredit < 0;
+                                                var isOverLimit = ccAccount.CreditLimit.HasValue && item.RunningBalance < 0;
 
-                                                <tr class="@(isOverLimit ? "table-danger" : "")">
-                                                    <td>@item.Transaction.TransactionDate.ToString("MM/dd/yyyy")</td>
+                                                <tr class="@(isOverLimit ? "table-danger" : (item.IsStatementClosingDay ? "table-info" : ""))">
+                                                    <td>
+                                                        @item.Transaction.TransactionDate.ToString("MM/dd/yyyy")
+                                                        @if (item.IsStatementClosingDay)
+                                                        {
+                                                            <span class="badge bg-info ms-2">📅 Statement Closes</span>
+                                                        }
+                                                    </td>
                                                     <td>@item.Transaction.Description</td>
                                                     <td>
                                                         @if (!string.IsNullOrEmpty(item.Transaction.Category))
@@ -355,11 +360,14 @@
                                                     <td class="@(item.Transaction.Amount < 0 ? "text-danger" : "text-success")">
                                                         @item.Transaction.Amount.ToString("C")
                                                     </td>
-                                                    <td class="@(debt > 0 ? "text-warning" : "text-success")">
-                                                        <strong>@debt.ToString("C")</strong>
+                                                    <td class="@(item.CurrentDebt > 0 ? "text-warning" : "text-success")">
+                                                        <strong>@item.CurrentDebt.ToString("C")</strong>
+                                                    </td>
+                                                    <td class="@(item.StatementBalance > 0 ? "text-warning" : "text-success")">
+                                                        <strong>@item.StatementBalance.ToString("C")</strong>
                                                     </td>
                                                     <td class="@(isOverLimit ? "text-danger" : "text-success")">
-                                                        <strong>@(ccAccount.CreditLimit.HasValue ? availableCredit.ToString("C") : "No Limit")</strong>
+                                                        <strong>@(ccAccount.CreditLimit.HasValue ? item.RunningBalance.ToString("C") : "No Limit")</strong>
                                                     </td>
                                                     <td>
                                                         <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteTransaction(item.Transaction.Id)">
@@ -758,7 +766,10 @@
     private class TransactionWithBalance
     {
         public Transaction Transaction { get; set; } = null!;
-        public decimal RunningBalance { get; set; }
+        public decimal RunningBalance { get; set; }  // For regular accounts OR available credit for CC
+        public decimal CurrentDebt { get; set; }      // For CC: running debt
+        public decimal StatementBalance { get; set; } // For CC: static statement balance
+        public bool IsStatementClosingDay { get; set; } // True if this transaction date is Statement Day
     }
 
     // Balance editing
@@ -1015,26 +1026,100 @@
         StateHasChanged();
     }
 
+    private bool IsStatementDay(DateTime date, int statementDay)
+    {
+        // Check if this date is the statement day, accounting for months with fewer days
+        var daysInMonth = DateTime.DaysInMonth(date.Year, date.Month);
+        var actualStatementDay = Math.Min(statementDay, daysInMonth);
+        return date.Day == actualStatementDay;
+    }
+
     private IEnumerable<TransactionWithBalance> GetPagedTransactionsWithBalance()
     {
         if (account == null || !transactions.Any())
             return Enumerable.Empty<TransactionWithBalance>();
 
-        // Calculate running balance for all transactions
         var transactionsWithBalance = new List<TransactionWithBalance>();
-        decimal runningBalance = account.Balance;
 
-        foreach (var transaction in transactions)
+        if (account is CreditCardAccount creditCard)
         {
-            // For credit cards, balance represents available credit
-            // For regular accounts, balance is the account balance
-            runningBalance += transaction.Amount;
+            // For credit cards, track debt and statement balance separately
+            decimal runningDebt = creditCard.CurrentBalance;
+            decimal runningStatementBalance = creditCard.StatementBalance;
+            DateTime? lastTransactionDate = null;
 
-            transactionsWithBalance.Add(new TransactionWithBalance
+            foreach (var transaction in transactions)
             {
-                Transaction = transaction,
-                RunningBalance = runningBalance
-            });
+                // Check if we crossed a statement day since last transaction
+                bool isStatementClosing = false;
+                if (lastTransactionDate.HasValue)
+                {
+                    // Check all days between last transaction and current transaction
+                    var checkDate = lastTransactionDate.Value.AddDays(1);
+                    while (checkDate <= transaction.TransactionDate)
+                    {
+                        if (IsStatementDay(checkDate, creditCard.StatementDay) && checkDate != transaction.TransactionDate)
+                        {
+                            // Statement closed on a day between transactions
+                            runningStatementBalance = runningDebt;
+                        }
+                        checkDate = checkDate.AddDays(1);
+                    }
+                }
+
+                // Check if THIS transaction date is statement day
+                isStatementClosing = IsStatementDay(transaction.TransactionDate, creditCard.StatementDay);
+                if (isStatementClosing)
+                {
+                    // Statement closes today - snapshot the debt BEFORE this transaction
+                    runningStatementBalance = runningDebt;
+                }
+
+                // Apply transaction to debt (negative = charge increases debt, positive = payment decreases debt)
+                runningDebt -= transaction.Amount;
+
+                // Payments reduce statement balance (but never below 0)
+                if (transaction.Amount > 0)
+                {
+                    runningStatementBalance -= transaction.Amount;
+                    runningStatementBalance = Math.Max(0, runningStatementBalance);
+                }
+
+                // Calculate available credit
+                decimal availableCredit = creditCard.CreditLimit.HasValue
+                    ? creditCard.CreditLimit.Value - runningDebt
+                    : 0; // For no-limit cards, we'll show "No Limit" in the UI
+
+                transactionsWithBalance.Add(new TransactionWithBalance
+                {
+                    Transaction = transaction,
+                    RunningBalance = availableCredit,
+                    CurrentDebt = runningDebt,
+                    StatementBalance = runningStatementBalance,
+                    IsStatementClosingDay = isStatementClosing
+                });
+
+                lastTransactionDate = transaction.TransactionDate;
+            }
+        }
+        else
+        {
+            // For regular accounts, just track running balance
+            decimal runningBalance = account.Balance;
+
+            foreach (var transaction in transactions)
+            {
+                runningBalance += transaction.Amount;
+
+                transactionsWithBalance.Add(new TransactionWithBalance
+                {
+                    Transaction = transaction,
+                    RunningBalance = runningBalance,
+                    CurrentDebt = 0,
+                    StatementBalance = 0,
+                    IsStatementClosingDay = false
+                });
+            }
         }
 
         // Return paginated results

@@ -70,34 +70,70 @@ public class ProjectionService : IProjectionService
         var projectionItems = new List<ProjectionItem>();
         var runningBalance = account.Balance;
 
-        // For credit cards, track current balance (debt) separately
+        // For credit cards, track debt and statement balance separately
         decimal runningDebt = 0;
+        decimal runningStatementBalance = 0;
+        DateTime? lastTransactionDate = null;
+
         if (account is CreditCardAccount creditCard)
         {
             runningDebt = creditCard.CurrentBalance;
+            runningStatementBalance = creditCard.StatementBalance;
         }
 
         foreach (var transaction in futureTransactions)
         {
             if (account is CreditCardAccount cc)
             {
-                // For credit cards: negative amounts (charges) increase debt, positive amounts (payments) decrease debt
+                // Check if we crossed a statement day since last transaction
+                if (lastTransactionDate.HasValue)
+                {
+                    var checkDate = lastTransactionDate.Value.AddDays(1);
+                    while (checkDate <= transaction.TransactionDate)
+                    {
+                        if (IsStatementDay(checkDate, cc.StatementDay) && checkDate != transaction.TransactionDate)
+                        {
+                            // Statement closed on a day between transactions
+                            runningStatementBalance = runningDebt;
+                        }
+                        checkDate = checkDate.AddDays(1);
+                    }
+                }
+
+                // Check if THIS transaction date is statement day
+                bool isStatementClosing = IsStatementDay(transaction.TransactionDate, cc.StatementDay);
+                if (isStatementClosing)
+                {
+                    // Statement closes today - snapshot the debt BEFORE this transaction
+                    runningStatementBalance = runningDebt;
+                }
+
+                // Apply transaction to debt (negative = charge increases debt, positive = payment decreases debt)
                 runningDebt -= transaction.Amount;
 
-                // If card has a limit, calculate available credit. Otherwise, just show negative balance (debt)
+                // Payments reduce statement balance (but never below 0)
+                if (transaction.Amount > 0)
+                {
+                    runningStatementBalance -= transaction.Amount;
+                    runningStatementBalance = Math.Max(0, runningStatementBalance);
+                }
+
+                // Calculate available credit
                 runningBalance = cc.CreditLimit.HasValue
                     ? cc.CreditLimit.Value - runningDebt
-                    : -runningDebt;
+                    : 0; // For no-limit cards
 
                 projectionItems.Add(new ProjectionItem
                 {
                     Date = transaction.TransactionDate,
                     Description = transaction.Description,
                     Amount = transaction.Amount,
-                    RunningBalance = runningBalance, // Available credit (or negative balance for no-limit cards)
+                    RunningBalance = runningBalance, // Available credit
                     Type = transaction.TransactionType,
                     AccountName = account.Name
                 });
+
+                lastTransactionDate = transaction.TransactionDate;
             }
             else
             {
@@ -119,6 +155,14 @@ public class ProjectionService : IProjectionService
         return projectionItems;
     }
 
+    private bool IsStatementDay(DateTime date, int statementDay)
+    {
+        // Check if this date is the statement day, accounting for months with fewer days
+        var daysInMonth = DateTime.DaysInMonth(date.Year, date.Month);
+        var actualStatementDay = Math.Min(statementDay, daysInMonth);
+        return date.Day == actualStatementDay;
+    }
+
     public async Task<decimal> GetProjectedBalanceAsync(int accountId, DateTime targetDate)
     {
         var account = await _unitOfWork.Accounts.GetByIdAsync(accountId);
@@ -137,7 +181,7 @@ public class ProjectionService : IProjectionService
 
         if (account is CreditCardAccount creditCard)
         {
-            // For credit cards, calculate available credit
+            // For credit cards, start with current balance (debt) and calculate available credit
             var projectedDebt = creditCard.CurrentBalance;
 
             foreach (var transaction in relevantTransactions)
@@ -146,10 +190,10 @@ public class ProjectionService : IProjectionService
                 projectedDebt -= transaction.Amount;
             }
 
-            // If card has a limit, calculate available credit. Otherwise, show negative balance (debt)
+            // If card has a limit, calculate available credit. Otherwise, return 0 for no-limit cards
             projectedBalance = creditCard.CreditLimit.HasValue
                 ? creditCard.CreditLimit.Value - projectedDebt
-                : -projectedDebt;
+                : 0;
         }
         else
         {
