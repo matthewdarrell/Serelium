@@ -61,6 +61,77 @@
         </div>
     </div>
 
+    <!-- Credit Card Summary -->
+    @if (creditCards.Any())
+    {
+        <div class="row mb-4">
+            <div class="col-12">
+                <h4 class="mb-3">Credit Card Summary</h4>
+            </div>
+            <div class="col-md-3">
+                <div class="card bg-warning text-dark">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between">
+                            <div>
+                                <h6 class="card-subtitle mb-2">Total Available Credit</h6>
+                                <h3 class="mb-0">@totalAvailableCredit.ToString("C")</h3>
+                            </div>
+                            <div class="align-self-center">
+                                <i class="bi bi-credit-card fa-2x"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card bg-danger text-white">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between">
+                            <div>
+                                <h6 class="card-subtitle mb-2">Total Balance (Debt)</h6>
+                                <h3 class="mb-0">@totalCreditCardDebt.ToString("C")</h3>
+                            </div>
+                            <div class="align-self-center">
+                                <i class="bi bi-exclamation-triangle fa-2x"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card @(paymentsDueSoon > 0 ? "bg-danger" : "bg-secondary") text-white">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between">
+                            <div>
+                                <h6 class="card-subtitle mb-2">Payments Due Soon</h6>
+                                <h3 class="mb-0">@paymentsDueSoon</h3>
+                                <small>Within 7 days</small>
+                            </div>
+                            <div class="align-self-center">
+                                <i class="bi bi-calendar-check fa-2x"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card bg-info text-white">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between">
+                            <div>
+                                <h6 class="card-subtitle mb-2">Active Credit Cards</h6>
+                                <h3 class="mb-0">@creditCards.Count()</h3>
+                            </div>
+                            <div class="align-self-center">
+                                <i class="bi bi-credit-card-2-front fa-2x"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
     <div class="row">
         <div class="col-12">
             <div class="card">
@@ -114,7 +185,11 @@
 
 @code {
     private IEnumerable<Account> accounts = new List<Account>();
+    private IEnumerable<CreditCardAccount> creditCards = new List<CreditCardAccount>();
     private decimal totalBalance = 0;
+    private decimal totalAvailableCredit = 0;
+    private decimal totalCreditCardDebt = 0;
+    private int paymentsDueSoon = 0;
 
     protected override async Task OnInitializedAsync()
     {
@@ -125,6 +200,24 @@
     {
         accounts = await AccountService.GetActiveAccountsAsync();
         totalBalance = await AccountService.GetTotalBalanceAsync();
+
+        // Get credit cards and calculate summary metrics
+        creditCards = accounts.OfType<CreditCardAccount>().ToList();
+
+        if (creditCards.Any())
+        {
+            // Calculate total available credit (sum of all available credit across cards)
+            totalAvailableCredit = creditCards
+                .Where(cc => cc.AvailableCredit.HasValue)
+                .Sum(cc => cc.AvailableCredit!.Value);
+
+            // Calculate total debt (sum of current balances)
+            totalCreditCardDebt = creditCards.Sum(cc => cc.CurrentBalance);
+
+            // Count payments due within 7 days
+            paymentsDueSoon = creditCards.Count(cc => cc.DaysUntilPayment <= 7);
+        }
+
         StateHasChanged();
     }
 

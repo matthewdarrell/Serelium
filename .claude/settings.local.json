@@ -1,7 +1,7 @@
 {
   "permissions": {
     "allow": [
-      "Bash(git commit -m \"$(cat <<''EOF''\nFix IsAutoPay not saving in Income and Transfer update operations\n\n## Root Cause:\nIncomeService.UpdateIncomeAsync() and TransferService.UpdateTransferAsync()\nwere missing property assignments when updating existing entities.\n\n## Changes:\n\n### IncomeService.cs (line 65)\n- Add: existingIncome.IsAutoPay = income.IsAutoPay;\n- Ensures autopay checkbox changes in Income edit modal are persisted\n\n### TransferService.cs (lines 65-67)\n- Add: existingTransfer.IsAutoPay = transfer.IsAutoPay;\n- Add: existingTransfer.UseDynamicAmount = transfer.UseDynamicAmount;\n- Add: existingTransfer.DynamicAmountType = transfer.DynamicAmountType;\n- Ensures autopay checkbox and dynamic amount settings in Transfer edit\n  modal are persisted\n\n## Testing:\n- ✅ Solution builds successfully with 0 errors\n- ✅ All modified properties now properly saved to database\n- ✅ Edit modals on both pages will persist changes correctly\n\n## Impact:\nUsers can now successfully update the AutoPay checkbox on Income and\nTransfer records, and Transfer dynamic amount settings will also save\ncorrectly.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\")"
+      "Bash(git add -A)"
     ],
     "deny": [],
     "ask": []
