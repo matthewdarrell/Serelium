@@ -5,6 +5,7 @@
 @inject ITransactionService TransactionService
 @inject IProjectionService ProjectionService
 @inject ILoanService LoanService
+@inject ICreditCardService CreditCardService
 @inject NavigationManager Navigation
 @rendermode InteractiveServer
 
@@ -32,6 +33,18 @@
                     </div>
                     <h1 class="display-5 mb-0">@account.Name</h1>
                     <div>
+                        @if (account is CreditCardAccount)
+                        {
+                            <button class="btn btn-success me-2" @onclick="ShowPaymentModal">
+                                <i class="bi bi-credit-card"></i> Make Payment
+                            </button>
+                        }
+                        <button class="btn btn-outline-primary me-2" @onclick="ShowEditAccountModal">
+                            <i class="bi bi-pencil"></i> Edit Account
+                        </button>
+                        <button class="btn btn-outline-danger me-2" @onclick="ShowDeleteConfirmModal">
+                            <i class="bi bi-trash"></i> Delete
+                        </button>
                         <span class="badge @(account is CreditCardAccount ? "bg-warning text-dark" : "bg-primary") fs-6">
                             @GetAccountTypeName(account)
                         </span>
@@ -163,6 +176,68 @@
                 </div>
             }
         </div>
+
+        <!-- Credit Card Payment Information -->
+        @if (account is CreditCardAccount ccInfo)
+        {
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="card bg-light">
+                        <div class="card-body">
+                            <h5 class="card-title mb-3">
+                                <i class="bi bi-calendar-check"></i> Payment Information
+                            </h5>
+                            <div class="row">
+                                <div class="col-md-3">
+                                    <h6 class="text-muted mb-1">Payment Date</h6>
+                                    <h5 class="mb-0">
+                                        Day @ccInfo.PaymentDate of each month
+                                        @if (ccInfo.DaysUntilPayment <= 7)
+                                        {
+                                            <span class="badge bg-danger ms-2">Due Soon!</span>
+                                        }
+                                        else if (ccInfo.DaysUntilPayment <= 14)
+                                        {
+                                            <span class="badge bg-warning text-dark ms-2">Upcoming</span>
+                                        }
+                                    </h5>
+                                    <small class="text-muted">@ccInfo.DaysUntilPayment days until payment</small>
+                                </div>
+                                <div class="col-md-3">
+                                    <h6 class="text-muted mb-1">Statement Day</h6>
+                                    <h5 class="mb-0">Day @ccInfo.StatementDay of each month</h5>
+                                    <small class="text-muted">@ccInfo.DaysUntilStatement days until statement</small>
+                                </div>
+                                <div class="col-md-3">
+                                    <h6 class="text-muted mb-1">Statement Balance</h6>
+                                    <h5 class="mb-0 @(ccInfo.StatementBalance > 0 ? "text-warning" : "text-success")">
+                                        @ccInfo.StatementBalance.ToString("C")
+                                    </h5>
+                                    @if (ccInfo.LastStatementDate.HasValue)
+                                    {
+                                        <small class="text-muted">As of @ccInfo.LastStatementDate.Value.ToString("MM/dd/yyyy")</small>
+                                    }
+                                </div>
+                                <div class="col-md-3">
+                                    <h6 class="text-muted mb-1">Auto Pay</h6>
+                                    <h5 class="mb-0">
+                                        @if (ccInfo.AutoPay)
+                                        {
+                                            <span class="badge bg-success fs-6">Enabled</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-secondary fs-6">Disabled</span>
+                                        }
+                                    </h5>
+                                    <small class="text-muted">Automatic payment status</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
 
         @if (account is LoanAccount && loanPayoffDate.HasValue)
         {
@@ -486,6 +561,180 @@
     </div>
 }
 
+<!-- Payment Modal -->
+@if (showPaymentModal && account is CreditCardAccount paymentCard)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Make Payment - @account.Name</h5>
+                    <button type="button" class="btn-close" @onclick="HidePaymentModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Payment Amount</label>
+                        <input type="number" class="form-control" @bind="paymentAmount" placeholder="0.00" step="0.01" />
+                        <div class="form-text">Current Balance: @paymentCard.CurrentBalance.ToString("C")</div>
+                        <div class="form-text">Statement Balance: @paymentCard.StatementBalance.ToString("C")</div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Pay From Account (Optional)</label>
+                        <select class="form-select" @bind="selectedPaymentAccountId">
+                            <option value="">Select account (optional)</option>
+                            @foreach (var acct in allAccounts)
+                            {
+                                <option value="@acct.Id">@acct.Name - @acct.Balance.ToString("C")</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" @onclick="HidePaymentModal">Cancel</button>
+                        <button type="button" class="btn btn-success" @onclick="ProcessPayment">
+                            Make Payment
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Edit Account Modal -->
+@if (showEditAccountModal && account != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Edit Account - @account.Name</h5>
+                    <button type="button" class="btn-close" @onclick="HideEditAccountModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label class="form-label">Account Name *</label>
+                                <input type="text" class="form-control" @bind="editAccountName" required />
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label class="form-label">Description</label>
+                                <input type="text" class="form-control" @bind="editAccountDescription" />
+                            </div>
+                        </div>
+                    </div>
+
+                    @if (account is CreditCardAccount ccEdit)
+                    {
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Credit Limit</label>
+                                    <input type="number" step="0.01" class="form-control" @bind="editCreditLimit" />
+                                    <div class="form-text">Leave empty for no preset limit</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Statement Balance</label>
+                                    <input type="number" step="0.01" class="form-control" @bind="editStatementBalance" />
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-4">
+                                <div class="mb-3">
+                                    <label class="form-label">Payment Date (Day of Month)</label>
+                                    <input type="number" min="1" max="31" class="form-control" @bind="editPaymentDate" />
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="mb-3">
+                                    <label class="form-label">Statement Day (Day of Month)</label>
+                                    <input type="number" min="1" max="31" class="form-control" @bind="editStatementDay" />
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="mb-3">
+                                    <label class="form-label">Last Statement Date</label>
+                                    <input type="date" class="form-control" @bind="editLastStatementDate" />
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="form-check mb-3">
+                                    <input class="form-check-input" type="checkbox" @bind="editAutoPay" />
+                                    <label class="form-check-label">Auto Pay Enabled</label>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="form-check mb-3">
+                                    <input class="form-check-input" type="checkbox" @bind="editIsActive" />
+                                    <label class="form-check-label">Active Account</label>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="form-check mb-3">
+                            <input class="form-check-input" type="checkbox" @bind="editIsActive" />
+                            <label class="form-check-label">Active Account</label>
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideEditAccountModal">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="SaveAccountChanges">
+                        Save Changes
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Delete Confirmation Modal -->
+@if (showDeleteConfirmModal && account != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title">Delete Account</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="HideDeleteConfirmModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-warning">
+                        <i class="bi bi-exclamation-triangle"></i> <strong>Warning!</strong>
+                    </div>
+                    <p>Are you sure you want to delete the account "<strong>@account.Name</strong>"?</p>
+                    <p class="text-danger"><strong>This action cannot be undone.</strong></p>
+                    @if (account is CreditCardAccount ccDel)
+                    {
+                        <p>Current Balance: <strong>@ccDel.CurrentBalance.ToString("C")</strong></p>
+                    }
+                    else
+                    {
+                        <p>Current Balance: <strong>@account.Balance.ToString("C")</strong></p>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideDeleteConfirmModal">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="DeleteAccount">
+                        <i class="bi bi-trash"></i> Delete Account
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     [Parameter]
     public int Id { get; set; }
@@ -526,6 +775,27 @@
     private decimal loanTotalInterest = 0;
     private List<LoanPayment>? loanAmortizationSchedule;
 
+    // Payment modal
+    private bool showPaymentModal = false;
+    private decimal paymentAmount = 0;
+    private int? selectedPaymentAccountId = null;
+    private List<Account> allAccounts = new();
+
+    // Edit Account modal
+    private bool showEditAccountModal = false;
+    private string editAccountName = "";
+    private string editAccountDescription = "";
+    private decimal? editCreditLimit = null;
+    private decimal editStatementBalance = 0;
+    private int editPaymentDate = 15;
+    private int editStatementDay = 1;
+    private DateTime? editLastStatementDate = null;
+    private bool editAutoPay = false;
+    private bool editIsActive = true;
+
+    // Delete confirmation modal
+    private bool showDeleteConfirmModal = false;
+
     protected override async Task OnInitializedAsync()
     {
         await LoadData();
@@ -545,6 +815,9 @@
             Navigation.NavigateTo("/accounts");
             return;
         }
+
+        // Load all accounts for payment source dropdown
+        allAccounts = (await AccountService.GetAllAccountsAsync()).ToList();
 
         // Load transactions
         var allTransactions = await TransactionService.GetProjectedTransactionsForAccountAsync(Id);
@@ -774,5 +1047,136 @@
     {
         currentPage = newPage;
         await InvokeAsync(StateHasChanged);
+    }
+
+    private void ShowPaymentModal()
+    {
+        if (account is CreditCardAccount)
+        {
+            paymentAmount = 0;
+            selectedPaymentAccountId = null;
+            showPaymentModal = true;
+            StateHasChanged();
+        }
+    }
+
+    private void HidePaymentModal()
+    {
+        showPaymentModal = false;
+        paymentAmount = 0;
+        selectedPaymentAccountId = null;
+    }
+
+    private async Task ProcessPayment()
+    {
+        if (account is not CreditCardAccount creditCard || paymentAmount <= 0)
+            return;
+
+        try
+        {
+            var success = await CreditCardService.MakePaymentAsync(creditCard.Id, paymentAmount, selectedPaymentAccountId);
+            if (success)
+            {
+                await LoadData();
+                HidePaymentModal();
+            }
+            else
+            {
+                Console.WriteLine("Payment failed");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error processing payment: {ex.Message}");
+        }
+    }
+
+    private void ShowEditAccountModal()
+    {
+        if (account == null) return;
+
+        // Populate edit fields with current account data
+        editAccountName = account.Name ?? "";
+        editAccountDescription = account.Description ?? "";
+        editIsActive = account.IsActive;
+
+        // If credit card, populate additional fields
+        if (account is CreditCardAccount creditCard)
+        {
+            editCreditLimit = creditCard.CreditLimit;
+            editStatementBalance = creditCard.StatementBalance;
+            editPaymentDate = creditCard.PaymentDate;
+            editStatementDay = creditCard.StatementDay;
+            editLastStatementDate = creditCard.LastStatementDate;
+            editAutoPay = creditCard.AutoPay;
+        }
+
+        showEditAccountModal = true;
+        StateHasChanged();
+    }
+
+    private void HideEditAccountModal()
+    {
+        showEditAccountModal = false;
+    }
+
+    private async Task SaveAccountChanges()
+    {
+        if (account == null || string.IsNullOrWhiteSpace(editAccountName))
+            return;
+
+        try
+        {
+            // Update common properties
+            account.Name = editAccountName;
+            account.Description = editAccountDescription;
+            account.IsActive = editIsActive;
+
+            // If credit card, update credit card specific properties
+            if (account is CreditCardAccount creditCard)
+            {
+                creditCard.CreditLimit = editCreditLimit;
+                creditCard.StatementBalance = editStatementBalance;
+                creditCard.PaymentDate = editPaymentDate;
+                creditCard.StatementDay = editStatementDay;
+                creditCard.LastStatementDate = editLastStatementDate;
+                creditCard.AutoPay = editAutoPay;
+            }
+
+            await AccountService.UpdateAccountAsync(account);
+            await LoadData();
+            HideEditAccountModal();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error saving account changes: {ex.Message}");
+        }
+    }
+
+    private void ShowDeleteConfirmModal()
+    {
+        showDeleteConfirmModal = true;
+        StateHasChanged();
+    }
+
+    private void HideDeleteConfirmModal()
+    {
+        showDeleteConfirmModal = false;
+    }
+
+    private async Task DeleteAccount()
+    {
+        if (account == null) return;
+
+        try
+        {
+            await AccountService.DeleteAccountAsync(account.Id);
+            Navigation.NavigateTo("/accounts");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting account: {ex.Message}");
+            HideDeleteConfirmModal();
+        }
     }
 }
