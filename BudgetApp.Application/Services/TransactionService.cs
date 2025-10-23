@@ -413,51 +413,67 @@ public class TransactionService : ITransactionService
         DateTime transferDate,
         List<Transaction> transactions)
     {
-        // Find the most recent statement date before the transfer date
-        var today = DateTime.Today;
-        var statementDay = creditCard.StatementDay;
+        // Start with manually entered statement balance and current debt
+        decimal runningStatementBalance = creditCard.StatementBalance;
+        decimal runningDebt = creditCard.CurrentBalance;
+        DateTime currentDate = DateTime.Today;
 
-        // Build list of statement dates leading up to the transfer date
-        var statementDate = new DateTime(today.Year, today.Month, Math.Min(statementDay, DateTime.DaysInMonth(today.Year, today.Month)));
-
-        // Move to the correct statement date before the transfer
-        while (statementDate < transferDate.AddMonths(-1))
+        // Track all statement days between now and transfer date
+        var statementDates = new List<DateTime>();
+        var checkDate = currentDate;
+        while (checkDate <= transferDate)
         {
-            statementDate = statementDate.AddMonths(1);
-            statementDate = new DateTime(statementDate.Year, statementDate.Month,
-                Math.Min(statementDay, DateTime.DaysInMonth(statementDate.Year, statementDate.Month)));
+            if (IsStatementDay(checkDate, creditCard.StatementDay))
+            {
+                statementDates.Add(checkDate);
+            }
+            checkDate = checkDate.AddDays(1);
         }
 
-        // Make sure we don't go past the transfer date
-        while (statementDate >= transferDate)
+        // Apply transactions chronologically up to transfer date
+        var sortedTransactions = transactions
+            .Where(t => t.TransactionDate >= currentDate && t.TransactionDate < transferDate)
+            .OrderBy(t => t.TransactionDate)
+            .ToList();
+
+        foreach (var transaction in sortedTransactions)
         {
-            statementDate = statementDate.AddMonths(-1);
-            statementDate = new DateTime(statementDate.Year, statementDate.Month,
-                Math.Min(statementDay, DateTime.DaysInMonth(statementDate.Year, statementDate.Month)));
+            // Check if we crossed a statement day before this transaction
+            if (statementDates.Any(sd => sd >= currentDate && sd < transaction.TransactionDate))
+            {
+                // Statement closed - snapshot the current debt
+                runningStatementBalance = runningDebt;
+            }
+
+            // Apply transaction to debt
+            runningDebt -= transaction.Amount;
+
+            // Payments reduce statement balance (but never below 0)
+            if (transaction.Amount > 0)
+            {
+                runningStatementBalance -= transaction.Amount;
+                runningStatementBalance = Math.Max(0, runningStatementBalance);
+            }
+
+            currentDate = transaction.TransactionDate;
         }
 
-        // Check if we have a manual statement balance that matches this statement date
-        if (creditCard.StatementBalance > 0 &&
-            creditCard.LastStatementDate.HasValue &&
-            creditCard.LastStatementDate.Value.Date == statementDate.Date)
+        // Check if there's a statement day between last transaction and transfer date
+        if (statementDates.Any(sd => sd >= currentDate && sd < transferDate))
         {
-            // Use the manually-set statement balance as the starting point
-            // This is the actual balance from the credit card statement
-            return creditCard.StatementBalance;
+            // Statement closes before transfer - snapshot the debt
+            runningStatementBalance = runningDebt;
         }
 
-        // Calculate projected debt at statement date
-        // Start with current debt
-        var projectedDebtAtStatement = creditCard.CurrentBalance;
+        return runningStatementBalance;
+    }
 
-        // Apply all projected transactions between today and the statement date
-        foreach (var transaction in transactions.Where(t => t.TransactionDate >= today && t.TransactionDate <= statementDate))
-        {
-            // Negative amounts (charges) increase debt, positive amounts (payments) decrease debt
-            projectedDebtAtStatement -= transaction.Amount;
-        }
-
-        return projectedDebtAtStatement;
+    private bool IsStatementDay(DateTime date, int statementDay)
+    {
+        // Check if this date is the statement day, accounting for months with fewer days
+        var daysInMonth = DateTime.DaysInMonth(date.Year, date.Month);
+        var actualStatementDay = Math.Min(statementDay, daysInMonth);
+        return date.Day == actualStatementDay;
     }
 
     private DateTime CalculateNextOccurrence(DateTime current, string frequency)
