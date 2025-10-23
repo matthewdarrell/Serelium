@@ -107,21 +107,7 @@ public class CreditCardService : ICreditCardService
             creditCard.UpdatedDate = DateTime.UtcNow;
             await _unitOfWork.Accounts.UpdateAsync(creditCard);
 
-            // Create transaction record
-            var transaction = new Transaction
-            {
-                AccountId = creditCardId,
-                Amount = amount, // Positive because balance is increasing
-                Description = "Credit card payment",
-                Category = "Payment",
-                TransactionType = "Payment",
-                TransactionDate = DateTime.UtcNow,
-                CreatedDate = DateTime.UtcNow
-            };
-
-            await _unitOfWork.Transactions.AddAsync(transaction);
-
-            // If paying from an account, update account balance and create transaction
+            // If paying from an account, create a Transfer object for persistence
             if (fromAccountId.HasValue)
             {
                 var fromAccount = await _unitOfWork.Accounts.GetByIdAsync(fromAccountId.Value);
@@ -131,19 +117,77 @@ public class CreditCardService : ICreditCardService
                     fromAccount.UpdatedDate = DateTime.UtcNow;
                     await _unitOfWork.Accounts.UpdateAsync(fromAccount);
 
-                    var accountTransaction = new Transaction
+                    // Create a one-time Transfer object to persist this payment
+                    var transfer = new Transfer
+                    {
+                        Name = $"Payment to {creditCard.Name}",
+                        Description = "Credit card payment",
+                        Amount = amount,
+                        FromAccountId = fromAccountId.Value,
+                        ToAccountId = creditCardId,
+                        StartDate = DateTime.Today,
+                        EndDate = DateTime.Today, // One-time transfer
+                        Frequency = string.Empty, // Empty string means one-time
+                        IsAutoPay = false,
+                        IsActive = true,
+                        CreatedDate = DateTime.UtcNow
+                    };
+
+                    var createdTransfer = await _unitOfWork.Transfers.AddAsync(transfer);
+                    await _unitOfWork.SaveChangesAsync(); // Save to get transfer ID
+
+                    // Create the two paired transactions
+                    var creditCardTransaction = new Transaction
+                    {
+                        AccountId = creditCardId,
+                        Amount = amount, // Positive because balance is increasing
+                        Description = $"Payment from {fromAccount.Name}",
+                        Category = "Payment",
+                        TransactionType = "Transfer",
+                        TransactionDate = DateTime.Today,
+                        TransferId = createdTransfer.Id,
+                        CreatedDate = DateTime.UtcNow
+                    };
+
+                    var fromAccountTransaction = new Transaction
                     {
                         AccountId = fromAccountId.Value,
                         Amount = -amount,
                         Description = $"Payment to {creditCard.Name}",
                         Category = "Payment",
-                        TransactionType = "Payment",
-                        TransactionDate = DateTime.UtcNow,
+                        TransactionType = "Transfer",
+                        TransactionDate = DateTime.Today,
+                        TransferId = createdTransfer.Id,
                         CreatedDate = DateTime.UtcNow
                     };
 
-                    await _unitOfWork.Transactions.AddAsync(accountTransaction);
+                    // Save transactions and link them via TransferPairedId
+                    var ccTrans = await _unitOfWork.Transactions.AddAsync(creditCardTransaction);
+                    var fromTrans = await _unitOfWork.Transactions.AddAsync(fromAccountTransaction);
+                    await _unitOfWork.SaveChangesAsync(); // Save to get transaction IDs
+
+                    // Link the transactions
+                    ccTrans.TransferPairedId = fromTrans.Id;
+                    fromTrans.TransferPairedId = ccTrans.Id;
+                    await _unitOfWork.Transactions.UpdateAsync(ccTrans);
+                    await _unitOfWork.Transactions.UpdateAsync(fromTrans);
                 }
+            }
+            else
+            {
+                // No source account specified, just create a simple transaction
+                var transaction = new Transaction
+                {
+                    AccountId = creditCardId,
+                    Amount = amount, // Positive because balance is increasing
+                    Description = "Credit card payment",
+                    Category = "Payment",
+                    TransactionType = "Payment",
+                    TransactionDate = DateTime.Today,
+                    CreatedDate = DateTime.UtcNow
+                };
+
+                await _unitOfWork.Transactions.AddAsync(transaction);
             }
 
             await _unitOfWork.SaveChangesAsync();
