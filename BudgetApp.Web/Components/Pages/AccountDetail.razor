@@ -347,18 +347,18 @@
                                                         @item.Transaction.TransactionDate.ToString("MM/dd/yyyy")
                                                         @if (item.IsStatementClosingDay)
                                                         {
-                                                            <span class="badge bg-info ms-2">📅 Statement Closes</span>
+                                                            <span class="badge bg-info ms-2">📅</span>
                                                         }
                                                     </td>
-                                                    <td>@item.Transaction.Description</td>
+                                                    <td><strong>@item.Transaction.Description</strong></td>
                                                     <td>
                                                         @if (!string.IsNullOrEmpty(item.Transaction.Category))
                                                         {
                                                             <span class="badge bg-secondary">@item.Transaction.Category</span>
                                                         }
                                                     </td>
-                                                    <td class="@(item.Transaction.Amount < 0 ? "text-danger" : "text-success")">
-                                                        @item.Transaction.Amount.ToString("C")
+                                                    <td class="@(item.Transaction.Amount < 0 ? "text-danger" : (item.Transaction.Amount > 0 ? "text-success" : ""))">
+                                                        @(item.Transaction.Amount != 0 ? item.Transaction.Amount.ToString("C") : "")
                                                     </td>
                                                     <td class="@(item.CurrentDebt > 0 ? "text-warning" : "text-success")">
                                                         <strong>@item.CurrentDebt.ToString("C")</strong>
@@ -370,9 +370,12 @@
                                                         <strong>@(ccAccount.CreditLimit.HasValue ? item.RunningBalance.ToString("C") : "No Limit")</strong>
                                                     </td>
                                                     <td>
-                                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteTransaction(item.Transaction.Id)">
-                                                            <i class="bi bi-trash"></i> Delete
-                                                        </button>
+                                                        @if (!item.IsStatementClosingDay)
+                                                        {
+                                                            <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteTransaction(item.Transaction.Id)">
+                                                                <i class="bi bi-trash"></i> Delete
+                                                            </button>
+                                                        }
                                                     </td>
                                                 </tr>
                                             }
@@ -1034,6 +1037,19 @@
         return date.Day == actualStatementDay;
     }
 
+    private List<DateTime> GetStatementDaysInRange(DateTime start, DateTime end, int statementDay)
+    {
+        var result = new List<DateTime>();
+        var checkDate = start;
+        while (checkDate <= end)
+        {
+            if (IsStatementDay(checkDate, statementDay))
+                result.Add(checkDate);
+            checkDate = checkDate.AddDays(1);
+        }
+        return result;
+    }
+
     private IEnumerable<TransactionWithBalance> GetPagedTransactionsWithBalance()
     {
         if (account == null || !transactions.Any())
@@ -1046,43 +1062,54 @@
             // For credit cards, track debt and statement balance separately
             decimal runningDebt = creditCard.CurrentBalance;
             decimal runningStatementBalance = creditCard.StatementBalance;
-            DateTime? lastTransactionDate = null;
 
-            foreach (var transaction in transactions)
+            // Find all statement days in transaction range
+            var firstDate = transactions.Min(t => t.TransactionDate.Date);
+            var lastDate = transactions.Max(t => t.TransactionDate.Date);
+            var statementDays = GetStatementDaysInRange(firstDate, lastDate, creditCard.StatementDay);
+
+            // Create list combining real transactions and synthetic statement close events
+            var allItems = new List<(Transaction trans, bool isSynthetic)>();
+
+            // Add all real transactions
+            foreach (var t in transactions)
+                allItems.Add((t, false));
+
+            // Add synthetic "Statement Closes" events
+            foreach (var statementDay in statementDays)
             {
-                // Check if we crossed a statement day since last transaction
-                bool isStatementClosing = false;
-                if (lastTransactionDate.HasValue)
+                allItems.Add((new Transaction
                 {
-                    // Check all days between last transaction and current transaction
-                    var checkDate = lastTransactionDate.Value.AddDays(1);
-                    while (checkDate <= transaction.TransactionDate)
-                    {
-                        if (IsStatementDay(checkDate, creditCard.StatementDay) && checkDate != transaction.TransactionDate)
-                        {
-                            // Statement closed on a day between transactions
-                            runningStatementBalance = runningDebt;
-                        }
-                        checkDate = checkDate.AddDays(1);
-                    }
-                }
+                    TransactionDate = statementDay,
+                    Description = "Statement Closes",
+                    Amount = 0,
+                    Category = "Statement",
+                    TransactionType = "Statement"
+                }, true));
+            }
 
-                // Check if THIS transaction date is statement day
-                isStatementClosing = IsStatementDay(transaction.TransactionDate, creditCard.StatementDay);
-                if (isStatementClosing)
+            // Sort all items chronologically
+            allItems = allItems.OrderBy(x => x.trans.TransactionDate).ThenBy(x => x.isSynthetic ? 0 : 1).ToList();
+
+            // Process all items chronologically
+            foreach (var (trans, isSynthetic) in allItems)
+            {
+                if (isSynthetic)
                 {
-                    // Statement closes today - snapshot the debt BEFORE this transaction
+                    // Statement closes - snapshot debt as statement balance
                     runningStatementBalance = runningDebt;
                 }
-
-                // Apply transaction to debt (negative = charge increases debt, positive = payment decreases debt)
-                runningDebt -= transaction.Amount;
-
-                // Payments reduce statement balance (but never below 0)
-                if (transaction.Amount > 0)
+                else
                 {
-                    runningStatementBalance -= transaction.Amount;
-                    runningStatementBalance = Math.Max(0, runningStatementBalance);
+                    // Normal transaction - apply to debt
+                    runningDebt -= trans.Amount;
+
+                    // Payments reduce statement balance (but never below 0)
+                    if (trans.Amount > 0)
+                    {
+                        runningStatementBalance -= trans.Amount;
+                        runningStatementBalance = Math.Max(0, runningStatementBalance);
+                    }
                 }
 
                 // Calculate available credit
@@ -1092,14 +1119,12 @@
 
                 transactionsWithBalance.Add(new TransactionWithBalance
                 {
-                    Transaction = transaction,
+                    Transaction = trans,
                     RunningBalance = availableCredit,
                     CurrentDebt = runningDebt,
                     StatementBalance = runningStatementBalance,
-                    IsStatementClosingDay = isStatementClosing
+                    IsStatementClosingDay = isSynthetic
                 });
-
-                lastTransactionDate = transaction.TransactionDate;
             }
         }
         else

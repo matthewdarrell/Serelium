@@ -416,53 +416,51 @@ public class TransactionService : ITransactionService
         // Start with manually entered statement balance and current debt
         decimal runningStatementBalance = creditCard.StatementBalance;
         decimal runningDebt = creditCard.CurrentBalance;
-        DateTime currentDate = DateTime.Today;
 
-        // Track all statement days between now and transfer date
-        var statementDates = new List<DateTime>();
-        var checkDate = currentDate;
-        while (checkDate <= transferDate)
+        // Get all statement days between today and transfer date
+        var statementDays = new List<DateTime>();
+        var checkDate = DateTime.Today;
+        while (checkDate < transferDate)
         {
             if (IsStatementDay(checkDate, creditCard.StatementDay))
-            {
-                statementDates.Add(checkDate);
-            }
+                statementDays.Add(checkDate);
             checkDate = checkDate.AddDays(1);
         }
 
-        // Apply transactions chronologically up to transfer date
-        var sortedTransactions = transactions
-            .Where(t => t.TransactionDate >= currentDate && t.TransactionDate < transferDate)
-            .OrderBy(t => t.TransactionDate)
-            .ToList();
+        // Create list combining real transactions and synthetic statement close events
+        var allItems = new List<(DateTime date, Transaction? trans, bool isStatementClose)>();
 
-        foreach (var transaction in sortedTransactions)
+        // Add all real transactions before transfer date
+        foreach (var t in transactions.Where(t => t.TransactionDate >= DateTime.Today && t.TransactionDate < transferDate))
+            allItems.Add((t.TransactionDate, t, false));
+
+        // Add synthetic statement close events
+        foreach (var statementDay in statementDays)
+            allItems.Add((statementDay, null, true));
+
+        // Sort chronologically (statement closes should come before transactions on same day)
+        allItems = allItems.OrderBy(x => x.date).ThenBy(x => x.isStatementClose ? 0 : 1).ToList();
+
+        // Process all items chronologically
+        foreach (var (date, trans, isStatementClose) in allItems)
         {
-            // Check if we crossed a statement day before this transaction
-            if (statementDates.Any(sd => sd >= currentDate && sd < transaction.TransactionDate))
+            if (isStatementClose)
             {
-                // Statement closed - snapshot the current debt
+                // Statement closes - snapshot debt as statement balance
                 runningStatementBalance = runningDebt;
             }
-
-            // Apply transaction to debt
-            runningDebt -= transaction.Amount;
-
-            // Payments reduce statement balance (but never below 0)
-            if (transaction.Amount > 0)
+            else if (trans != null)
             {
-                runningStatementBalance -= transaction.Amount;
-                runningStatementBalance = Math.Max(0, runningStatementBalance);
+                // Normal transaction - apply to debt
+                runningDebt -= trans.Amount;
+
+                // Payments reduce statement balance (but never below 0)
+                if (trans.Amount > 0)
+                {
+                    runningStatementBalance -= trans.Amount;
+                    runningStatementBalance = Math.Max(0, runningStatementBalance);
+                }
             }
-
-            currentDate = transaction.TransactionDate;
-        }
-
-        // Check if there's a statement day between last transaction and transfer date
-        if (statementDates.Any(sd => sd >= currentDate && sd < transferDate))
-        {
-            // Statement closes before transfer - snapshot the debt
-            runningStatementBalance = runningDebt;
         }
 
         return runningStatementBalance;
