@@ -30,7 +30,7 @@ Core (entities, interfaces)
 
 **Unit of Work**: `IUnitOfWork` coordinates repositories and provides transaction management. Access repositories via `UnitOfWork.Accounts`, `UnitOfWork.CreditCards`, etc.
 
-**Service Layer**: Application services (`IAccountService`, `ICreditCardService`, `IExpenseService`, `IIncomeService`, `ITransferService`, `ITransactionService`, `IProjectionService`) contain business logic and use repositories through the Unit of Work pattern.
+**Service Layer**: Application services (`IAccountService`, `ICreditCardService`, `IExpenseService`, `IIncomeService`, `ITransferService`, `ITransactionService`, `IProjectionService`, `IImportExportService`) contain business logic and use repositories through the Unit of Work pattern.
 
 ## Database
 
@@ -131,6 +131,18 @@ git commit -m "Description of changes"
 git log --oneline
 ```
 
+## Development Workflow
+
+**IMPORTANT**: When implementing changes to this codebase:
+
+1. **Update CLAUDE.md**: After implementing any new feature, pattern, or significant change, you MUST update this CLAUDE.md file with:
+   - New entities or services in the appropriate sections
+   - New UI pages/routes in the UI Pages and Routes section
+   - New patterns or important implementation details
+   - Any breaking changes or migration notes
+
+2. **Commit Changes**: After completing the implementation AND updating CLAUDE.md, create a git commit following the guidelines below
+
 ## Version Control Workflow
 
 **IMPORTANT**: This project uses git for version control. After completing any significant change or feature, you MUST:
@@ -224,6 +236,7 @@ EOF
 - The AccountDetail page allows bulk deletion of completed transactions
 
 ### UI Pages and Routes
+- **/** - Dashboard page with summary statistics, Import/Export functionality
 - **/accounts** - Accounts page with grouping by type, balance projections, quick edit balance
 - **/expenses** - Expenses page with sorting, grouping, bulk import, payment account assignment
 - **/incomes** - Income page with sorting, grouping, deposit account assignment
@@ -231,6 +244,23 @@ EOF
 - **/creditcards** - Credit cards page with payment tracking and projections
 - **/projection** - Cash flow projection page
 - **Note**: Income page uses route `/incomes` (plural) to avoid naming conflict with Income entity class
+
+### Import/Export Feature
+- **Export**: Exports all core data (Accounts, Expenses, Incomes, Transfers) to JSON file
+  - Transactions are NOT exported (they're generated from recurring items)
+  - Uses polymorphic JSON serialization for Account TPT inheritance
+  - Filename format: `budget-backup-{date}-{time}.json`
+  - Triggered from "Export Data" button on Dashboard
+- **Import**: Replaces all existing data with imported JSON
+  - Shows preview of data to be imported (entity counts)
+  - Requires confirmation checkbox before import
+  - Clears all existing data first (destructive operation)
+  - Automatically regenerates projected transactions after import
+  - Supports drag-and-drop and file upload
+  - Located in modal on Dashboard page
+- **Service**: `ImportExportService` handles serialization/deserialization and data management
+- **DTO**: `BudgetDataExport` contains all exportable entities plus metadata (export date, version, summary counts)
+- **JavaScript**: `downloadFile()` function in `wwwroot/app.js` triggers browser download
 
 ### General
 - All entities have `IsActive` flag for soft deletes

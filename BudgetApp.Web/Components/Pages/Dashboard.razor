@@ -1,15 +1,26 @@
 @page "/"
 @using BudgetApp.Application.Interfaces
 @using BudgetApp.Core.Entities
+@using Microsoft.JSInterop
 @inject IAccountService AccountService
+@inject IImportExportService ImportExportService
+@inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
 
 <PageTitle>Budget Dashboard</PageTitle>
 
 <div class="container-fluid">
     <div class="row">
-        <div class="col-12">
-            <h1 class="display-4 mb-4">Budget Dashboard</h1>
+        <div class="col-12 d-flex justify-content-between align-items-center mb-4">
+            <h1 class="display-4 mb-0">Budget Dashboard</h1>
+            <div>
+                <button class="btn btn-outline-primary me-2" @onclick="ShowImportModal">
+                    <i class="bi bi-upload"></i> Import Data
+                </button>
+                <button class="btn btn-primary" @onclick="ExportData">
+                    <i class="bi bi-download"></i> Export Data
+                </button>
+            </div>
         </div>
     </div>
 
@@ -183,6 +194,113 @@
     </div>
 </div>
 
+<!-- Import Modal -->
+@if (showImportModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Import Budget Data</h5>
+                    <button type="button" class="btn-close" @onclick="HideImportModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(importErrorMessage))
+                    {
+                        <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                            @importErrorMessage
+                            <button type="button" class="btn-close" @onclick="() => importErrorMessage = string.Empty"></button>
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrEmpty(importSuccessMessage))
+                    {
+                        <div class="alert alert-success alert-dismissible fade show" role="alert">
+                            @importSuccessMessage
+                            <button type="button" class="btn-close" @onclick="() => importSuccessMessage = string.Empty"></button>
+                        </div>
+                    }
+
+                    @if (!importInProgress && string.IsNullOrEmpty(importSuccessMessage))
+                    {
+                        <!-- File Upload / Drag & Drop Zone -->
+                        <div class="mb-4">
+                            <div class="border border-2 border-dashed rounded p-5 text-center @(isDragging ? "bg-light border-primary" : "")"
+                                 @ondrop="HandleFileDrop"
+                                 @ondragover="HandleDragOver"
+                                 @ondragenter="() => isDragging = true"
+                                 @ondragleave="() => isDragging = false">
+                                <i class="bi bi-cloud-upload" style="font-size: 3rem; color: #6c757d;"></i>
+                                <p class="mt-3 mb-2 fw-bold">Drag and drop your JSON file here</p>
+                                <p class="text-muted mb-3">or</p>
+                                <label for="fileInput" class="btn btn-outline-primary">
+                                    Choose File
+                                </label>
+                                <InputFile id="fileInput" OnChange="HandleFileSelected" accept=".json" class="d-none" />
+
+                                @if (!string.IsNullOrEmpty(selectedFileName))
+                                {
+                                    <p class="mt-3 mb-0 text-success">
+                                        <i class="bi bi-file-earmark-check"></i> @selectedFileName
+                                    </p>
+                                }
+                            </div>
+                        </div>
+
+                        <!-- Data Preview -->
+                        @if (importPreviewData != null)
+                        {
+                            <div class="alert alert-info">
+                                <h6 class="alert-heading">Import Preview</h6>
+                                <ul class="mb-0">
+                                    <li>Accounts: @importPreviewData.Summary.AccountCount</li>
+                                    <li>Expenses: @importPreviewData.Summary.ExpenseCount</li>
+                                    <li>Incomes: @importPreviewData.Summary.IncomeCount</li>
+                                    <li>Transfers: @importPreviewData.Summary.TransferCount</li>
+                                    <li><strong>Total Records: @importPreviewData.Summary.TotalRecords</strong></li>
+                                </ul>
+                                <hr />
+                                <small class="text-muted">Export Date: @importPreviewData.ExportDate.ToLocalTime().ToString("g")</small>
+                            </div>
+                        }
+
+                        <!-- Warning Message -->
+                        <div class="alert alert-warning">
+                            <i class="bi bi-exclamation-triangle-fill"></i>
+                            <strong>Warning:</strong> Importing data will replace all existing budget data.
+                            This action cannot be undone.
+                        </div>
+
+                        <!-- Confirmation Checkbox -->
+                        <div class="form-check mb-3">
+                            <input class="form-check-input" type="checkbox" id="confirmImport" @bind="importConfirmed" />
+                            <label class="form-check-label" for="confirmImport">
+                                I understand all existing data will be deleted and replaced
+                            </label>
+                        </div>
+                    }
+                    else if (importInProgress)
+                    {
+                        <div class="text-center py-4">
+                            <div class="spinner-border text-primary" role="status">
+                                <span class="visually-hidden">Importing...</span>
+                            </div>
+                            <p class="mt-3">Importing data, please wait...</p>
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideImportModal" disabled="@importInProgress">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="ImportData"
+                            disabled="@(!importConfirmed || importPreviewData == null || importInProgress || !string.IsNullOrEmpty(importSuccessMessage))">
+                        Import
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     private IEnumerable<Account> accounts = new List<Account>();
     private IEnumerable<CreditCardAccount> creditCards = new List<CreditCardAccount>();
@@ -190,6 +308,17 @@
     private decimal totalAvailableCredit = 0;
     private decimal totalCreditCardDebt = 0;
     private int paymentsDueSoon = 0;
+
+    // Import/Export state
+    private bool showImportModal = false;
+    private bool isDragging = false;
+    private bool importConfirmed = false;
+    private bool importInProgress = false;
+    private string selectedFileName = string.Empty;
+    private string importFileContent = string.Empty;
+    private string importErrorMessage = string.Empty;
+    private string importSuccessMessage = string.Empty;
+    private BudgetApp.Application.DTOs.BudgetDataExport? importPreviewData = null;
 
     protected override async Task OnInitializedAsync()
     {
@@ -231,5 +360,131 @@
             CheckingAccount => "Checking",
             _ => "Unknown"
         };
+    }
+
+    // Export functionality
+    private async Task ExportData()
+    {
+        try
+        {
+            var jsonData = await ImportExportService.ExportAllDataAsync();
+            var fileName = $"budget-backup-{DateTime.Now:yyyy-MM-dd-HHmmss}.json";
+
+            // Use JS interop to trigger download
+            await JSRuntime.InvokeVoidAsync("downloadFile", fileName, jsonData);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Export error: {ex.Message}");
+        }
+    }
+
+    // Import functionality
+    private void ShowImportModal()
+    {
+        showImportModal = true;
+        ResetImportState();
+        StateHasChanged();
+    }
+
+    private void HideImportModal()
+    {
+        showImportModal = false;
+        ResetImportState();
+        StateHasChanged();
+    }
+
+    private void ResetImportState()
+    {
+        isDragging = false;
+        importConfirmed = false;
+        importInProgress = false;
+        selectedFileName = string.Empty;
+        importFileContent = string.Empty;
+        importErrorMessage = string.Empty;
+        importSuccessMessage = string.Empty;
+        importPreviewData = null;
+    }
+
+    private async Task HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file != null)
+        {
+            await ProcessFile(file);
+        }
+    }
+
+    private async Task HandleFileDrop(DragEventArgs e)
+    {
+        isDragging = false;
+        // Note: File drop handling in Blazor requires additional JS interop
+        // For now, users will use the file input
+        StateHasChanged();
+    }
+
+    private void HandleDragOver(DragEventArgs e)
+    {
+        // Prevent default to allow drop
+    }
+
+    private async Task ProcessFile(IBrowserFile file)
+    {
+        try
+        {
+            selectedFileName = file.Name;
+            importErrorMessage = string.Empty;
+
+            // Read file content
+            using var stream = file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024); // 10MB max
+            using var reader = new StreamReader(stream);
+            importFileContent = await reader.ReadToEndAsync();
+
+            // Parse and preview the data
+            var options = new System.Text.Json.JsonSerializerOptions
+            {
+                PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+            };
+
+            importPreviewData = System.Text.Json.JsonSerializer.Deserialize<BudgetApp.Application.DTOs.BudgetDataExport>(importFileContent, options);
+
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            importErrorMessage = $"Error reading file: {ex.Message}";
+            selectedFileName = string.Empty;
+            importPreviewData = null;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ImportData()
+    {
+        if (string.IsNullOrEmpty(importFileContent) || !importConfirmed)
+            return;
+
+        try
+        {
+            importInProgress = true;
+            importErrorMessage = string.Empty;
+            StateHasChanged();
+
+            var transactionsCreated = await ImportExportService.ImportAllDataAsync(importFileContent);
+
+            importSuccessMessage = $"Import successful! {transactionsCreated} transactions generated from imported data.";
+            importInProgress = false;
+
+            // Reload dashboard data
+            await LoadData();
+
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            importErrorMessage = $"Import failed: {ex.Message}";
+            importInProgress = false;
+            StateHasChanged();
+        }
     }
 }

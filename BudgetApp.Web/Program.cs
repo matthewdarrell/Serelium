@@ -32,6 +32,7 @@ builder.Services.AddScoped<IIncomeService, IncomeService>();
 builder.Services.AddScoped<ITransferService, TransferService>();
 builder.Services.AddScoped<ITransactionService, TransactionService>();
 builder.Services.AddScoped<IProjectionService, ProjectionService>();
+builder.Services.AddScoped<IImportExportService, ImportExportService>();
 
 var app = builder.Build();
 
