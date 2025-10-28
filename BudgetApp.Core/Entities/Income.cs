@@ -15,6 +15,7 @@ public class Income
     public bool IsAutoPay { get; set; }
 
     // Computed property - always calculated on-the-fly, never stored
+    [JsonIgnore]
     public DateTime NextDueDate => CalculateNextDueDate();
     public bool IsActive { get; set; } = true;
     public DateTime CreatedDate { get; set; } = DateTime.UtcNow;

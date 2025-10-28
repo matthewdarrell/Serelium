@@ -15,6 +15,7 @@ public class Expense
     public string ExpenseType { get; set; } = string.Empty; // Fixed, Variable
 
     // Computed property - always calculated on-the-fly, never stored
+    [JsonIgnore]
     public DateTime NextDueDate => CalculateNextDueDate();
     public bool AutoPay { get; set; }
     public bool IsActive { get; set; } = true;

@@ -14,6 +14,7 @@ public class Transfer
     public string Notes { get; set; } = string.Empty;
 
     // Computed property - always calculated on-the-fly, never stored
+    [JsonIgnore]
     public DateTime NextDueDate => CalculateNextDueDate();
     public bool IsAutoPay { get; set; }
     public bool UseDynamicAmount { get; set; } // Calculate transfer amount dynamically based on account balance

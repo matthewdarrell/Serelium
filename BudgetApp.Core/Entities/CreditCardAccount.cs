@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace BudgetApp.Core.Entities;
 
 public class CreditCardAccount : Account
@@ -15,8 +17,11 @@ public class CreditCardAccount : Account
     public decimal ProjectedBalance { get; set; }
 
     // Calculated properties
+    [JsonIgnore]
     public decimal? AvailableCredit => CreditLimit.HasValue ? CreditLimit.Value - CurrentBalance : null;
+    [JsonIgnore]
     public int DaysUntilPayment => CalculateDaysUntil(PaymentDate);
+    [JsonIgnore]
     public int DaysUntilStatement => CalculateDaysUntil(StatementDay);
 
     private int CalculateDaysUntil(int dayOfMonth)

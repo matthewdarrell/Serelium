@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace BudgetApp.Core.Entities;
 
 public class LoanAccount : Account
@@ -9,9 +11,11 @@ public class LoanAccount : Account
     public int? PaymentAccountId { get; set; } // Nullable FK to the account that makes payments
 
     // Navigation property
+    [JsonIgnore]
     public Account? PaymentAccount { get; set; }
 
     // Calculated properties
+    [JsonIgnore]
     public int DaysUntilPayment => CalculateDaysUntil(PaymentDay);
 
     private int CalculateDaysUntil(int dayOfMonth)
