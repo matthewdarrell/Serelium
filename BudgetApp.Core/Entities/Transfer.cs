@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace BudgetApp.Core.Entities;
 
 public class Transfer
@@ -25,8 +27,11 @@ public class Transfer
     public int? ToAccountId { get; set; }
 
     // Navigation properties
+    [JsonIgnore]
     public virtual Account? FromAccount { get; set; }
+    [JsonIgnore]
     public virtual Account? ToAccount { get; set; }
+    [JsonIgnore]
     public virtual ICollection<Transaction> Transactions { get; set; } = new List<Transaction>();
 
     // Calculated properties

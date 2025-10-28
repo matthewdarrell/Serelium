@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace BudgetApp.Core.Entities;
 
 public class Transaction
@@ -21,8 +23,12 @@ public class Transaction
     public int? TransferPairedId { get; set; } // Link to the paired transfer transaction (no cascade delete)
 
     // Navigation properties
+    [JsonIgnore]
     public virtual Account? Account { get; set; }
+    [JsonIgnore]
     public virtual Expense? Expense { get; set; }
+    [JsonIgnore]
     public virtual Income? Income { get; set; }
+    [JsonIgnore]
     public virtual Transfer? Transfer { get; set; }
 }

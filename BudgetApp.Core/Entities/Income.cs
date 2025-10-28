@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace BudgetApp.Core.Entities;
 
 public class Income
@@ -22,7 +24,9 @@ public class Income
     public int? DepositAccountId { get; set; }
 
     // Navigation properties
+    [JsonIgnore]
     public virtual Account? DepositAccount { get; set; }
+    [JsonIgnore]
     public virtual ICollection<Transaction> Transactions { get; set; } = new List<Transaction>();
 
     // Calculated properties
