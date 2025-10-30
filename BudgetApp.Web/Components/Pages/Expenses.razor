@@ -54,6 +54,7 @@
                                 <DataTable TItem="Expense"
                                           Items="@filteredExpenses"
                                           Columns="@GetExpenseColumns()"
+                                          GroupByColumnName="@currentGroupByColumn"
                                           OnTableAction="@HandleTableAction" />
                             </div>
                         </div>
@@ -637,6 +638,11 @@
                     ApplyFiltersAndSort();
                     await SaveStateAsync();
                 }
+                break;
+
+            case DataTableEventType.Group:
+                currentGroupByColumn = eventArgs.ColumnName;
+                await SaveStateAsync();
                 break;
 
             case DataTableEventType.Edit:

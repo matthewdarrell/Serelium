@@ -5,6 +5,25 @@ namespace BudgetApp.Web.Components.Shared;
 
 public partial class DataTable<TItem>
 {
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+
+        // Apply grouping if GroupByColumnName parameter is set
+        if (!string.IsNullOrEmpty(GroupByColumnName))
+        {
+            var column = Columns.FirstOrDefault(c => c.Name == GroupByColumnName);
+            if (column != null)
+            {
+                GroupByColumn = column;
+            }
+        }
+        else
+        {
+            GroupByColumn = null;
+        }
+    }
+
     // State management
     private void ToggleColumnMenu(string columnName)
     {
@@ -241,18 +260,33 @@ public partial class DataTable<TItem>
     }
 
     // Grouping
-    private void ApplyGrouping(ColumnDefinition<TItem> column)
+    private async Task ApplyGrouping(ColumnDefinition<TItem> column)
     {
         GroupByColumn = column;
         expandedGroups.Clear();
+
+        await OnTableAction.InvokeAsync(new DataTableEventArgs
+        {
+            EventType = DataTableEventType.Group,
+            ColumnName = column.Name,
+            Data = column.Name
+        });
+
         CloseAllMenus();
-        StateHasChanged();
     }
 
-    private void ClearGrouping()
+    private async Task ClearGrouping()
     {
         GroupByColumn = null;
         expandedGroups.Clear();
+
+        await OnTableAction.InvokeAsync(new DataTableEventArgs
+        {
+            EventType = DataTableEventType.Group,
+            ColumnName = null,
+            Data = null
+        });
+
         StateHasChanged();
     }
 

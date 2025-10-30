@@ -50,6 +50,7 @@
                                 <DataTable TItem="BudgetApp.Core.Entities.Income"
                                           Items="@filteredIncomes"
                                           Columns="@GetIncomeColumns()"
+                                          GroupByColumnName="@currentGroupByColumn"
                                           OnTableAction="@HandleTableAction" />
                             </div>
                         </div>
@@ -527,6 +528,11 @@
                     ApplyFiltersAndSort();
                     await SaveStateAsync();
                 }
+                break;
+
+            case DataTableEventType.Group:
+                currentGroupByColumn = eventArgs.ColumnName;
+                await SaveStateAsync();
                 break;
 
             case DataTableEventType.Edit:

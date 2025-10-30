@@ -46,6 +46,9 @@
     [Parameter]
     public EventCallback<DataTableEventArgs> OnTableAction { get; set; }
 
+    [Parameter]
+    public string? GroupByColumnName { get; set; }
+
     // State
     private string? sortColumnName;
     private SortDirection sortDirection = SortDirection.None;

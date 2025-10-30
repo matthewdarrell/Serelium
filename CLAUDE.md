@@ -275,10 +275,16 @@ EOF
     - `saveTableState(key, stateJson)`: Saves state to SessionStorage
     - `loadTableState(key)`: Loads state from SessionStorage
     - `clearTableState(key)`: Removes state from SessionStorage
+  - DataTable component (`DataTable.razor` / `DataTable.razor.cs`):
+    - Has `GroupByColumnName` parameter for parent pages to control grouping
+    - `ApplyGrouping()` and `ClearGrouping()` fire Group events to parent page
+    - `OnParametersSet()` applies grouping when GroupByColumnName parameter is set
   - Each page has unique StateKey (e.g., `tableState_expenses`, `tableState_incomes`, `tableState_transfers`)
   - State is loaded in `OnAfterRenderAsync` on first render only (using `isFirstRender` flag)
-  - State is saved in `HandleTableAction` after any filter/sort change
-  - Loaded state is applied by calling `ApplyFiltersAndSort()`
+  - State is saved in `HandleTableAction` after any filter/sort/group change
+  - Loaded state is applied by:
+    - Calling `ApplyFiltersAndSort()` for filters and sorting
+    - Setting `currentGroupByColumn` which is passed to DataTable's `GroupByColumnName` parameter
 - **Benefits**: User can navigate away from a page and return to see the same filtered/sorted/grouped view
 
 ### General
