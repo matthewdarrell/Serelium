@@ -3,8 +3,11 @@
 @using BudgetApp.Core.Entities
 @using BudgetApp.Web.Models
 @using BudgetApp.Web.Helpers
+@using Microsoft.JSInterop
+@using System.Text.Json
 @inject ITransferService TransferService
 @inject IAccountService AccountService
+@inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
 
 <PageTitle>Transfers</PageTitle>
@@ -297,10 +300,23 @@
     // DataTable state
     private List<ColumnFilter> activeFilters = new();
     private ColumnSort? currentSort;
+    private string? currentGroupByColumn;
+    private const string StateKey = "tableState_transfers";
+    private bool isFirstRender = true;
 
     protected override async Task OnInitializedAsync()
     {
         await LoadData();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && isFirstRender)
+        {
+            isFirstRender = false;
+            await LoadStateAsync();
+            StateHasChanged();
+        }
     }
 
     private async Task LoadData()
@@ -570,7 +586,7 @@
         return columns;
     }
 
-    private void HandleTableAction(DataTableEventArgs eventArgs)
+    private async void HandleTableAction(DataTableEventArgs eventArgs)
     {
         switch (eventArgs.EventType)
         {
@@ -583,6 +599,7 @@
                         Direction = direction
                     };
                     ApplyFiltersAndSort();
+                    await SaveStateAsync();
                 }
                 break;
 
@@ -591,6 +608,7 @@
                 {
                     activeFilters = filters;
                     ApplyFiltersAndSort();
+                    await SaveStateAsync();
                 }
                 break;
 
@@ -762,6 +780,57 @@
         catch (Exception ex)
         {
             Console.WriteLine($"Error deleting all transfers: {ex.Message}");
+        }
+    }
+
+    // State Persistence Methods
+    private async Task SaveStateAsync()
+    {
+        try
+        {
+            var state = new TableState
+            {
+                Filters = activeFilters.Select(f => ColumnFilterState.FromColumnFilter(f)).ToList(),
+                Sort = currentSort != null ? ColumnSortState.FromColumnSort(currentSort) : null,
+                GroupByColumnName = currentGroupByColumn
+            };
+
+            var stateJson = JsonSerializer.Serialize(state);
+            await JSRuntime.InvokeVoidAsync("saveTableState", StateKey, stateJson);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error saving table state: {ex.Message}");
+        }
+    }
+
+    private async Task LoadStateAsync()
+    {
+        try
+        {
+            var stateJson = await JSRuntime.InvokeAsync<string?>("loadTableState", StateKey);
+            if (!string.IsNullOrEmpty(stateJson))
+            {
+                var state = JsonSerializer.Deserialize<TableState>(stateJson);
+                if (state != null)
+                {
+                    // Restore filters
+                    activeFilters = state.Filters.Select(f => f.ToColumnFilter()).ToList();
+
+                    // Restore sort
+                    currentSort = state.Sort?.ToColumnSort();
+
+                    // Restore group by
+                    currentGroupByColumn = state.GroupByColumnName;
+
+                    // Reapply filters and sort
+                    ApplyFiltersAndSort();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading table state: {ex.Message}");
         }
     }
 }

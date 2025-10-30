@@ -262,6 +262,25 @@ EOF
 - **DTO**: `BudgetDataExport` contains all exportable entities plus metadata (export date, version, summary counts)
 - **JavaScript**: `downloadFile()` function in `wwwroot/app.js` triggers browser download
 
+### DataTable State Persistence
+- **Purpose**: Maintains filter, sort, and grouping state when navigating between pages
+- **Persistence**: Uses browser SessionStorage (persists during current session only, not across browser restarts)
+- **Applied to**: Expenses page, Incomes page, Transfers page
+- **Implementation Pattern**:
+  - `TableState` model classes in `BudgetApp.Web/Models/TableState.cs`:
+    - `TableState`: Contains Filters, Sort, and GroupByColumnName
+    - `ColumnFilterState`: Serializable representation of ColumnFilter with conversion methods
+    - `ColumnSortState`: Serializable representation of ColumnSort with conversion methods
+  - JavaScript Interop functions in `wwwroot/app.js`:
+    - `saveTableState(key, stateJson)`: Saves state to SessionStorage
+    - `loadTableState(key)`: Loads state from SessionStorage
+    - `clearTableState(key)`: Removes state from SessionStorage
+  - Each page has unique StateKey (e.g., `tableState_expenses`, `tableState_incomes`, `tableState_transfers`)
+  - State is loaded in `OnAfterRenderAsync` on first render only (using `isFirstRender` flag)
+  - State is saved in `HandleTableAction` after any filter/sort change
+  - Loaded state is applied by calling `ApplyFiltersAndSort()`
+- **Benefits**: User can navigate away from a page and return to see the same filtered/sorted/grouped view
+
 ### General
 - All entities have `IsActive` flag for soft deletes
 - Use nullable foreign keys and `SetNull` on delete to maintain referential integrity

@@ -12,3 +12,33 @@ window.downloadFile = function(filename, content) {
     document.body.removeChild(link);
     window.URL.revokeObjectURL(url);
 };
+
+// SessionStorage functions for table state persistence
+window.saveTableState = function(key, stateJson) {
+    try {
+        sessionStorage.setItem(key, stateJson);
+        return true;
+    } catch (e) {
+        console.error('Error saving table state:', e);
+        return false;
+    }
+};
+
+window.loadTableState = function(key) {
+    try {
+        return sessionStorage.getItem(key);
+    } catch (e) {
+        console.error('Error loading table state:', e);
+        return null;
+    }
+};
+
+window.clearTableState = function(key) {
+    try {
+        sessionStorage.removeItem(key);
+        return true;
+    } catch (e) {
+        console.error('Error clearing table state:', e);
+        return false;
+    }
+};
