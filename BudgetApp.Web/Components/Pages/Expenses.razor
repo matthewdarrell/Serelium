@@ -7,6 +7,7 @@
 @using System.Text.Json
 @inject IExpenseService ExpenseService
 @inject IAccountService AccountService
+@inject ICategoryService CategoryService
 @inject ICreditCardService CreditCardService
 @inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
@@ -86,8 +87,17 @@
                             </div>
                             <div class="col-md-6">
                                 <div class="mb-3">
-                                    <label class="form-label">Category</label>
-                                    <input type="text" class="form-control" @bind="editingExpense.Category" />
+                                    <label class="form-label">Category *</label>
+                                    <select class="form-select" @bind="editingExpense.CategoryId" required>
+                                        <option value="0">-- Select Category --</option>
+                                        @if (categories != null)
+                                        {
+                                            @foreach (var category in categories)
+                                            {
+                                                <option value="@category.Id">@category.Name</option>
+                                            }
+                                        }
+                                    </select>
                                 </div>
                             </div>
                         </div>
@@ -328,6 +338,7 @@
 @code {
     private List<Expense>? expenses;
     private List<Account>? accounts;
+    private List<Category>? categories;
     private List<Expense> filteredExpenses = new();
 
     // Modal states
@@ -381,6 +392,7 @@
     {
         expenses = (await ExpenseService.GetAllExpensesAsync()).ToList();
         accounts = (await AccountService.GetAllAccountsAsync()).ToList();
+        categories = (await CategoryService.GetActiveCategoriesAsync()).ToList();
         ApplyFiltersAndSort();
     }
 

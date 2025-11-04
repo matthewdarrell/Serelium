@@ -7,6 +7,7 @@
 @using System.Text.Json
 @inject IIncomeService IncomeService
 @inject IAccountService AccountService
+@inject ICategoryService CategoryService
 @inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
 
@@ -82,8 +83,17 @@
                             </div>
                             <div class="col-md-6">
                                 <div class="mb-3">
-                                    <label class="form-label">Category</label>
-                                    <input type="text" class="form-control" @bind="editingIncome.Category" />
+                                    <label class="form-label">Category *</label>
+                                    <select class="form-select" @bind="editingIncome.CategoryId" required>
+                                        <option value="0">-- Select Category --</option>
+                                        @if (categories != null)
+                                        {
+                                            @foreach (var category in categories)
+                                            {
+                                                <option value="@category.Id">@category.Name</option>
+                                            }
+                                        }
+                                    </select>
                                 </div>
                             </div>
                         </div>
@@ -232,6 +242,7 @@
 @code {
     private List<BudgetApp.Core.Entities.Income>? incomes;
     private List<Account>? accounts;
+    private List<Category>? categories;
     private List<BudgetApp.Core.Entities.Income> filteredIncomes = new();
 
     // Modal states
@@ -271,6 +282,7 @@
     {
         incomes = (await IncomeService.GetAllIncomesAsync()).ToList();
         accounts = (await AccountService.GetAllAccountsAsync()).ToList();
+        categories = (await CategoryService.GetActiveCategoriesAsync()).ToList();
         ApplyFiltersAndSort();
     }
 
