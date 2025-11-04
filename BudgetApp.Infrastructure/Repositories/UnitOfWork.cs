@@ -13,6 +13,7 @@ public class UnitOfWork : IUnitOfWork
     {
         _context = context;
         Accounts = new AccountRepository(_context);
+        Categories = new CategoryRepository(_context);
         Expenses = new ExpenseRepository(_context);
         Incomes = new IncomeRepository(_context);
         Transfers = new TransferRepository(_context);
@@ -20,6 +21,7 @@ public class UnitOfWork : IUnitOfWork
     }
 
     public IAccountRepository Accounts { get; }
+    public ICategoryRepository Categories { get; }
     public IExpenseRepository Expenses { get; }
     public IIncomeRepository Incomes { get; }
     public ITransferRepository Transfers { get; }

@@ -7,7 +7,6 @@ public class Income
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
-    public string Category { get; set; } = string.Empty;
     public decimal Amount { get; set; }
     public DateTime StartDate { get; set; }
     public DateTime? EndDate { get; set; }
@@ -22,9 +21,12 @@ public class Income
     public DateTime? UpdatedDate { get; set; }
 
     // Foreign keys
+    public int CategoryId { get; set; }
     public int? DepositAccountId { get; set; }
 
     // Navigation properties
+    [JsonIgnore]
+    public virtual Category Category { get; set; } = null!;
     [JsonIgnore]
     public virtual Account? DepositAccount { get; set; }
     [JsonIgnore]

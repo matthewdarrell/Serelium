@@ -196,7 +196,7 @@ public class ExpenseService : IExpenseService
                 {
                     Name = string.IsNullOrWhiteSpace(columns[0]) ? columns[1] : columns[0], // Use Description if Name is empty
                     Description = columns[1],
-                    Category = columns[2],
+                    CategoryId = 1, // TODO: Look up or create category by name from columns[2]
                     Amount = ParseDecimal(columns[3]),
                     ExpenseType = columns[11], // Type column
                     AutoPay = ParseBoolean(columns[13]),

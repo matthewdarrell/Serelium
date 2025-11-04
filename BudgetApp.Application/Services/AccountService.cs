@@ -132,7 +132,7 @@ public class AccountService : IAccountService
                 AccountId = fromAccountId,
                 Amount = -amount,
                 Description = $"Transfer to {toAccount.Name}: {description}",
-                Category = "Transfer",
+                CategoryId = 1, // TODO: Use a dedicated "Transfer" category
                 TransactionType = "Transfer",
                 TransactionDate = DateTime.UtcNow,
                 CreatedDate = DateTime.UtcNow
@@ -143,7 +143,7 @@ public class AccountService : IAccountService
                 AccountId = toAccountId,
                 Amount = amount,
                 Description = $"Transfer from {fromAccount.Name}: {description}",
-                Category = "Transfer",
+                CategoryId = 1, // TODO: Use a dedicated "Transfer" category
                 TransactionType = "Transfer",
                 TransactionDate = DateTime.UtcNow,
                 CreatedDate = DateTime.UtcNow

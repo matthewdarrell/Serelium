@@ -7,7 +7,6 @@ public class Transaction
     public int Id { get; set; }
     public decimal Amount { get; set; }
     public string Description { get; set; } = string.Empty;
-    public string Category { get; set; } = string.Empty;
     public DateTime TransactionDate { get; set; }
     public string TransactionType { get; set; } = string.Empty; // Income, Expense, Transfer
     public string? PaymentMethod { get; set; }
@@ -16,6 +15,7 @@ public class Transaction
     public DateTime? UpdatedDate { get; set; }
 
     // Foreign keys
+    public int CategoryId { get; set; }
     public int? AccountId { get; set; }
     public int? ExpenseId { get; set; } // Link to recurring expense if applicable
     public int? IncomeId { get; set; } // Link to recurring income if applicable
@@ -23,6 +23,8 @@ public class Transaction
     public int? TransferPairedId { get; set; } // Link to the paired transfer transaction (no cascade delete)
 
     // Navigation properties
+    [JsonIgnore]
+    public virtual Category Category { get; set; } = null!;
     [JsonIgnore]
     public virtual Account? Account { get; set; }
     [JsonIgnore]

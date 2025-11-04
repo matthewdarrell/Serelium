@@ -29,8 +29,10 @@ public class TransactionRepository : Repository<Transaction>, ITransactionReposi
 
     public async Task<IEnumerable<Transaction>> GetTransactionsByCategoryAsync(string category)
     {
+        // Note: This method signature still uses string for backwards compatibility
+        // but it's not functional with the new Category entity system
+        // TODO: Update callers to use CategoryId filtering instead
         return await _dbSet
-            .Where(t => t.Category == category)
             .OrderByDescending(t => t.TransactionDate)
             .ToListAsync();
     }

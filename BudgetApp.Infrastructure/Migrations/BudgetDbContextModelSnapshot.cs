@@ -51,6 +51,44 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.UseTptMappingStrategy();
                 });
 
+            modelBuilder.Entity("BudgetApp.Core.Entities.Category", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Color")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("UpdatedDate")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Categories");
+                });
+
             modelBuilder.Entity("BudgetApp.Core.Entities.Expense", b =>
                 {
                     b.Property<int>("Id")
@@ -63,10 +101,8 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.Property<bool>("AutoPay")
                         .HasColumnType("INTEGER");
 
-                    b.Property<string>("Category")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("TEXT");
+                    b.Property<int>("CategoryId")
+                        .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("TEXT");
@@ -108,6 +144,8 @@ namespace BudgetApp.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CategoryId");
+
                     b.HasIndex("PaymentAccountId");
 
                     b.ToTable("Expenses");
@@ -122,10 +160,8 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.Property<decimal>("Amount")
                         .HasColumnType("decimal(18,2)");
 
-                    b.Property<string>("Category")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("TEXT");
+                    b.Property<int>("CategoryId")
+                        .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("TEXT");
@@ -165,6 +201,8 @@ namespace BudgetApp.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CategoryId");
+
                     b.HasIndex("DepositAccountId");
 
                     b.ToTable("Incomes");
@@ -182,10 +220,8 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.Property<decimal>("Amount")
                         .HasColumnType("decimal(18,2)");
 
-                    b.Property<string>("Category")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("TEXT");
+                    b.Property<int>("CategoryId")
+                        .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("TEXT");
@@ -229,6 +265,8 @@ namespace BudgetApp.Infrastructure.Migrations
 
                     b.HasIndex("AccountId");
 
+                    b.HasIndex("CategoryId");
+
                     b.HasIndex("ExpenseId");
 
                     b.HasIndex("IncomeId");
@@ -246,6 +284,9 @@ namespace BudgetApp.Infrastructure.Migrations
 
                     b.Property<decimal>("Amount")
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("CategoryId")
+                        .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("TEXT");
@@ -298,6 +339,8 @@ namespace BudgetApp.Infrastructure.Migrations
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
 
                     b.HasIndex("FromAccountId");
 
@@ -386,20 +429,36 @@ namespace BudgetApp.Infrastructure.Migrations
 
             modelBuilder.Entity("BudgetApp.Core.Entities.Expense", b =>
                 {
+                    b.HasOne("BudgetApp.Core.Entities.Category", "Category")
+                        .WithMany("Expenses")
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("BudgetApp.Core.Entities.Account", "PaymentAccount")
                         .WithMany()
                         .HasForeignKey("PaymentAccountId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Category");
 
                     b.Navigation("PaymentAccount");
                 });
 
             modelBuilder.Entity("BudgetApp.Core.Entities.Income", b =>
                 {
+                    b.HasOne("BudgetApp.Core.Entities.Category", "Category")
+                        .WithMany("Incomes")
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("BudgetApp.Core.Entities.Account", "DepositAccount")
                         .WithMany()
                         .HasForeignKey("DepositAccountId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Category");
 
                     b.Navigation("DepositAccount");
                 });
@@ -410,6 +469,12 @@ namespace BudgetApp.Infrastructure.Migrations
                         .WithMany("Transactions")
                         .HasForeignKey("AccountId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("BudgetApp.Core.Entities.Category", "Category")
+                        .WithMany("Transactions")
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.HasOne("BudgetApp.Core.Entities.Expense", "Expense")
                         .WithMany("Transactions")
@@ -428,6 +493,8 @@ namespace BudgetApp.Infrastructure.Migrations
 
                     b.Navigation("Account");
 
+                    b.Navigation("Category");
+
                     b.Navigation("Expense");
 
                     b.Navigation("Income");
@@ -437,6 +504,12 @@ namespace BudgetApp.Infrastructure.Migrations
 
             modelBuilder.Entity("BudgetApp.Core.Entities.Transfer", b =>
                 {
+                    b.HasOne("BudgetApp.Core.Entities.Category", "Category")
+                        .WithMany("Transfers")
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("BudgetApp.Core.Entities.Account", "FromAccount")
                         .WithMany()
                         .HasForeignKey("FromAccountId")
@@ -446,6 +519,8 @@ namespace BudgetApp.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("ToAccountId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Category");
 
                     b.Navigation("FromAccount");
 
@@ -498,6 +573,17 @@ namespace BudgetApp.Infrastructure.Migrations
             modelBuilder.Entity("BudgetApp.Core.Entities.Account", b =>
                 {
                     b.Navigation("Transactions");
+                });
+
+            modelBuilder.Entity("BudgetApp.Core.Entities.Category", b =>
+                {
+                    b.Navigation("Expenses");
+
+                    b.Navigation("Incomes");
+
+                    b.Navigation("Transactions");
+
+                    b.Navigation("Transfers");
                 });
 
             modelBuilder.Entity("BudgetApp.Core.Entities.Expense", b =>

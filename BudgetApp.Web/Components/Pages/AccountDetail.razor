@@ -352,9 +352,9 @@
                                                     </td>
                                                     <td><strong>@item.Transaction.Description</strong></td>
                                                     <td>
-                                                        @if (!string.IsNullOrEmpty(item.Transaction.Category))
+                                                        @if (item.Transaction.Category != null && !string.IsNullOrEmpty(item.Transaction.Category.Name))
                                                         {
-                                                            <span class="badge bg-secondary">@item.Transaction.Category</span>
+                                                            <span class="badge bg-secondary">@item.Transaction.Category.Name</span>
                                                         }
                                                     </td>
                                                     <td class="@(item.Transaction.Amount < 0 ? "text-danger" : (item.Transaction.Amount > 0 ? "text-success" : ""))">
@@ -385,9 +385,9 @@
                                                     <td>@item.Transaction.TransactionDate.ToString("MM/dd/yyyy")</td>
                                                     <td>@item.Transaction.Description</td>
                                                     <td>
-                                                        @if (!string.IsNullOrEmpty(item.Transaction.Category))
+                                                        @if (item.Transaction.Category != null && !string.IsNullOrEmpty(item.Transaction.Category.Name))
                                                         {
-                                                            <span class="badge bg-secondary">@item.Transaction.Category</span>
+                                                            <span class="badge bg-secondary">@item.Transaction.Category.Name</span>
                                                         }
                                                     </td>
                                                     <td class="@(item.Transaction.Amount < 0 ? "text-danger" : "text-success")">
@@ -1083,7 +1083,7 @@
                     TransactionDate = statementDay,
                     Description = "Statement Closes",
                     Amount = 0,
-                    Category = "Statement",
+                    CategoryId = 1, // Placeholder category
                     TransactionType = "Statement"
                 }, true));
             }

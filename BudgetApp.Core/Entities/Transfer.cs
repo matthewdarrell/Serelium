@@ -24,10 +24,13 @@ public class Transfer
     public DateTime? UpdatedDate { get; set; }
 
     // Foreign keys
+    public int CategoryId { get; set; }
     public int? FromAccountId { get; set; }
     public int? ToAccountId { get; set; }
 
     // Navigation properties
+    [JsonIgnore]
+    public virtual Category Category { get; set; } = null!;
     [JsonIgnore]
     public virtual Account? FromAccount { get; set; }
     [JsonIgnore]

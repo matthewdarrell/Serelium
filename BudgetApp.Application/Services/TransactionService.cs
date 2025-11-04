@@ -202,11 +202,11 @@ public class TransactionService : ITransactionService
                     {
                         AccountId = transfer.FromAccountId.Value,
                         TransferId = transfer.Id,
+                        CategoryId = transfer.CategoryId, // Use transfer's category
                         Amount = -transferAmount, // Negative for outgoing
                         Description = transfer.UseDynamicAmount ?
                             $"{transfer.Name} ({(transfer.DynamicAmountType == "StatementBalance" ? "Statement Balance" : "Current Balance")})" :
                             transfer.Name,
-                        Category = "Transfer",
                         TransactionType = "Transfer",
                         TransactionDate = currentDate,
                         IsRecurring = true,
@@ -220,11 +220,11 @@ public class TransactionService : ITransactionService
                     {
                         AccountId = transfer.ToAccountId.Value,
                         TransferId = transfer.Id,
+                        CategoryId = transfer.CategoryId, // Use transfer's category
                         Amount = transferAmount, // Positive for incoming
                         Description = transfer.UseDynamicAmount ?
                             $"{transfer.Name} ({(transfer.DynamicAmountType == "StatementBalance" ? "Statement Balance" : "Current Balance")})" :
                             transfer.Name,
-                        Category = "Transfer",
                         TransactionType = "Transfer",
                         TransactionDate = currentDate,
                         IsRecurring = true,
@@ -287,7 +287,7 @@ public class TransactionService : ITransactionService
                         AccountId = loan.PaymentAccountId.Value,
                         Amount = -payment.PaymentAmount, // Negative - money leaving payment account
                         Description = $"Loan payment - ${payment.PrincipalPortion:F2} principal + ${payment.InterestPortion:F2} interest",
-                        Category = "Loan Payment",
+                        CategoryId = 1, // TODO: Use a dedicated "Loan Payment" category
                         TransactionType = "Transfer",
                         TransactionDate = payment.PaymentDate,
                         IsRecurring = true,
@@ -303,7 +303,7 @@ public class TransactionService : ITransactionService
                         AccountId = loan.Id,
                         Amount = payment.PrincipalPortion, // Only principal reduces loan balance
                         Description = $"Loan payment received - ${payment.PrincipalPortion:F2} principal",
-                        Category = "Loan Payment",
+                        CategoryId = 1, // TODO: Use a dedicated "Loan Payment" category
                         TransactionType = "Transfer",
                         TransactionDate = payment.PaymentDate,
                         IsRecurring = true,

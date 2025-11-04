@@ -400,7 +400,7 @@
             result = filter.ColumnName switch
             {
                 "Name" => result.Where(e => e.Name.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase)),
-                "Category" => ApplyCategoricalFilter(result, filter, e => e.Category ?? ""),
+                "Category" => ApplyCategoricalFilter(result, filter, e => e.Category?.Name ?? ""),
                 "Amount" => ApplyRangeFilter(result, filter, e => e.Amount),
                 "PaymentMethod" => ApplyCategoricalFilter(result, filter, e =>
                     e.PaymentAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == e.PaymentAccountId.Value)?.Name ?? "" : ""),
@@ -476,8 +476,8 @@
         var columns = new List<ColumnDefinition<Expense>>();
 
         // Get dynamic option lists
-        var categories = expenses?.Where(e => !string.IsNullOrEmpty(e.Category))
-            .Select(e => e.Category!).Distinct().OrderBy(c => c).ToList() ?? new List<string>();
+        var categories = expenses?.Where(e => e.Category != null && !string.IsNullOrEmpty(e.Category.Name))
+            .Select(e => e.Category.Name).Distinct().OrderBy(c => c).ToList() ?? new List<string>();
         categories.Insert(0, "");
 
         var paymentMethods = new List<string> { "" };
@@ -501,7 +501,7 @@
         {
             Name = "Category",
             DisplayName = "Category",
-            ValueSelector = e => e.Category ?? "",
+            ValueSelector = e => e.Category?.Name ?? "",
             Type = ColumnType.Categorical,
             IsGroupable = true,
             AvailableOptions = categories

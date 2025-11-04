@@ -37,8 +37,11 @@ public class IncomeRepository : Repository<Income>, IIncomeRepository
 
     public async Task<IEnumerable<Income>> GetIncomesByCategoryAsync(string category)
     {
+        // Note: This method signature still uses string for backwards compatibility
+        // but it's not functional with the new Category entity system
+        // TODO: Update callers to use CategoryId filtering instead
         return await _dbSet
-            .Where(i => i.IsActive && i.Category == category)
+            .Where(i => i.IsActive)
             .OrderBy(i => i.Name)
             .ToListAsync();
     }

@@ -14,6 +14,7 @@ public class BudgetDbContext : DbContext
     public DbSet<CheckingAccount> CheckingAccounts { get; set; }
     public DbSet<SavingsAccount> SavingsAccounts { get; set; }
     public DbSet<LoanAccount> LoanAccounts { get; set; }
+    public DbSet<Category> Categories { get; set; }
     public DbSet<Expense> Expenses { get; set; }
     public DbSet<Income> Incomes { get; set; }
     public DbSet<Transfer> Transfers { get; set; }
@@ -66,13 +67,42 @@ public class BudgetDbContext : DbContext
                   .OnDelete(DeleteBehavior.SetNull);
         });
 
+        // Category configuration
+        modelBuilder.Entity<Category>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(50);
+            entity.Property(e => e.Type).IsRequired();
+            entity.Property(e => e.Description).HasMaxLength(500);
+            entity.Property(e => e.Color).HasMaxLength(7); // Hex color code
+
+            entity.HasMany(e => e.Expenses)
+                  .WithOne(e => e.Category)
+                  .HasForeignKey(e => e.CategoryId)
+                  .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasMany(e => e.Incomes)
+                  .WithOne(e => e.Category)
+                  .HasForeignKey(e => e.CategoryId)
+                  .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasMany(e => e.Transfers)
+                  .WithOne(e => e.Category)
+                  .HasForeignKey(e => e.CategoryId)
+                  .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasMany(e => e.Transactions)
+                  .WithOne(e => e.Category)
+                  .HasForeignKey(e => e.CategoryId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
+
         // Expense configuration
         modelBuilder.Entity<Expense>(entity =>
         {
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
             entity.Property(e => e.Description).HasMaxLength(500);
-            entity.Property(e => e.Category).HasMaxLength(50);
             entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
             entity.Property(e => e.StartDate).IsRequired();
             entity.Property(e => e.EndDate);
@@ -99,7 +129,6 @@ public class BudgetDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
             entity.Property(e => e.Description).HasMaxLength(500);
-            entity.Property(e => e.Category).HasMaxLength(50);
             entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
             entity.Property(e => e.StartDate).IsRequired();
             entity.Property(e => e.EndDate);
@@ -156,7 +185,6 @@ public class BudgetDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
             entity.Property(e => e.Description).IsRequired().HasMaxLength(200);
-            entity.Property(e => e.Category).IsRequired().HasMaxLength(50);
             entity.Property(e => e.TransactionType).IsRequired().HasMaxLength(20);
             entity.Property(e => e.PaymentMethod).HasMaxLength(50);
 

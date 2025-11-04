@@ -142,7 +142,7 @@ public class CreditCardService : ICreditCardService
                         AccountId = creditCardId,
                         Amount = amount, // Positive because balance is increasing
                         Description = $"Payment from {fromAccount.Name}",
-                        Category = "Payment",
+                        CategoryId = 1, // TODO: Use a dedicated "Payment" category
                         TransactionType = "Transfer",
                         TransactionDate = DateTime.Today,
                         TransferId = createdTransfer.Id,
@@ -154,7 +154,7 @@ public class CreditCardService : ICreditCardService
                         AccountId = fromAccountId.Value,
                         Amount = -amount,
                         Description = $"Payment to {creditCard.Name}",
-                        Category = "Payment",
+                        CategoryId = 1, // TODO: Use a dedicated "Payment" category
                         TransactionType = "Transfer",
                         TransactionDate = DateTime.Today,
                         TransferId = createdTransfer.Id,
@@ -181,7 +181,7 @@ public class CreditCardService : ICreditCardService
                     AccountId = creditCardId,
                     Amount = amount, // Positive because balance is increasing
                     Description = "Credit card payment",
-                    Category = "Payment",
+                    CategoryId = 1, // TODO: Use a dedicated "Payment" category
                     TransactionType = "Payment",
                     TransactionDate = DateTime.Today,
                     CreatedDate = DateTime.UtcNow
