@@ -194,6 +194,22 @@
                                 <label class="form-label">Credit Limit</label>
                                 <InputNumber class="form-control" @bind-Value="creditCardEdit.CreditLimit" placeholder="0.00" />
                             </div>
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label class="form-label">Payment Date (Day of Month) *</label>
+                                        <InputNumber class="form-control" @bind-Value="creditCardEdit.PaymentDate" min="1" max="31" />
+                                        <div class="form-text">Enter 1-31</div>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label class="form-label">Statement Day (Day of Month) *</label>
+                                        <InputNumber class="form-control" @bind-Value="creditCardEdit.StatementDay" min="1" max="31" />
+                                        <div class="form-text">Enter 1-31</div>
+                                    </div>
+                                </div>
+                            </div>
                         }
 
                         <div class="mb-3">
@@ -482,6 +498,8 @@
                 {
                     newCreditCard.CreditLimit = editCreditCard.CreditLimit;
                     newCreditCard.CurrentBalance = 0;
+                    newCreditCard.PaymentDate = editCreditCard.PaymentDate;
+                    newCreditCard.StatementDay = editCreditCard.StatementDay;
                 }
 
                 await AccountService.CreateAccountAsync(newAccount);
@@ -502,7 +520,11 @@
         {
             AccountTypeSelection.Checking => new CheckingAccount(),
             AccountTypeSelection.Savings => new SavingsAccount(),
-            AccountTypeSelection.CreditCard => new CreditCardAccount(),
+            AccountTypeSelection.CreditCard => new CreditCardAccount
+            {
+                PaymentDate = 15,
+                StatementDay = 1
+            },
             AccountTypeSelection.Loan => new LoanAccount(),
             _ => new CheckingAccount()
         };

@@ -26,6 +26,10 @@ public class CreditCardAccount : Account
 
     private int CalculateDaysUntil(int dayOfMonth)
     {
+        // Handle invalid day values (must be 1-31)
+        if (dayOfMonth < 1 || dayOfMonth > 31)
+            return 0;
+
         var today = DateTime.Today;
 
         // Get the actual day to use (handle months with fewer days)
