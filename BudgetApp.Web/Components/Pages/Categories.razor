@@ -1,0 +1,287 @@
+@page "/categories"
+@using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Entities
+@using BudgetApp.Core.Enums
+@using BudgetApp.Web.Models
+@using BudgetApp.Web.Helpers
+@inject ICategoryService CategoryService
+@rendermode InteractiveServer
+
+<PageTitle>Categories</PageTitle>
+
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1>Categories</h1>
+        <button class="btn btn-primary" @onclick="ShowAddCategoryModal">
+            <i class="bi bi-plus-circle"></i> Add Category
+        </button>
+    </div>
+
+    @if (categories == null)
+    {
+        <div class="text-center">
+            <div class="spinner-border" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="row">
+            @foreach (var type in Enum.GetValues<CategoryType>())
+            {
+                var typeCategories = categories.Where(c => c.Type == type).ToList();
+
+                <div class="col-md-6 mb-4">
+                    <div class="card">
+                        <div class="card-header bg-primary text-white">
+                            <h5 class="mb-0">@type (@typeCategories.Count)</h5>
+                        </div>
+                        <div class="card-body">
+                            @if (!typeCategories.Any())
+                            {
+                                <p class="text-muted">No categories in this type</p>
+                            }
+                            else
+                            {
+                                <div class="list-group">
+                                    @foreach (var category in typeCategories.OrderBy(c => c.Name))
+                                    {
+                                        <div class="list-group-item d-flex justify-content-between align-items-center">
+                                            <div class="d-flex align-items-center flex-grow-1">
+                                                @if (!string.IsNullOrEmpty(category.Color))
+                                                {
+                                                    <span class="badge me-2" style="background-color: @category.Color; width: 20px; height: 20px;">&nbsp;</span>
+                                                }
+                                                <div>
+                                                    <strong>@category.Name</strong>
+                                                    @if (!string.IsNullOrEmpty(category.Description))
+                                                    {
+                                                        <br />
+                                                        <small class="text-muted">@category.Description</small>
+                                                    }
+                                                </div>
+                                            </div>
+                                            <div class="btn-group">
+                                                <button class="btn btn-sm btn-outline-primary" @onclick="() => ShowEditCategoryModal(category)">
+                                                    <i class="bi bi-pencil"></i>
+                                                </button>
+                                                <button class="btn btn-sm btn-outline-danger" @onclick="() => ShowDeleteModal(category)">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@* Add/Edit Category Modal *@
+@if (showCategoryModal && editingCategory != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(editingCategory.Id > 0 ? "Edit Category" : "Add New Category")</h5>
+                    <button type="button" class="btn-close" @onclick="HideCategoryModal"></button>
+                </div>
+                <div class="modal-body">
+                    <form>
+                        <div class="mb-3">
+                            <label class="form-label">Name *</label>
+                            <input type="text" class="form-control" @bind="editingCategory.Name" required />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Type *</label>
+                            <select class="form-select" @bind="editingCategory.Type" required>
+                                @foreach (var type in Enum.GetValues<CategoryType>())
+                                {
+                                    <option value="@type">@type</option>
+                                }
+                            </select>
+                            <div class="form-text">
+                                <strong>Fixed:</strong> Must-pay expenses (rent, utilities)<br />
+                                <strong>Flexible:</strong> Variable expenses (groceries, entertainment)<br />
+                                <strong>Savings:</strong> Savings goals<br />
+                                <strong>Investing:</strong> Investment contributions
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Description</label>
+                            <textarea class="form-control" rows="2" @bind="editingCategory.Description"></textarea>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Color (Hex)</label>
+                            <div class="input-group">
+                                <input type="text" class="form-control" @bind="editingCategory.Color" placeholder="#FF5733" maxlength="7" />
+                                <input type="color" class="form-control form-control-color" @bind="editingCategory.Color" title="Choose color" />
+                            </div>
+                            <div class="form-text">Optional hex color code for visual identification</div>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" @bind="editingCategory.IsActive" id="isActiveCheck" />
+                            <label class="form-check-label" for="isActiveCheck">
+                                Active
+                            </label>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideCategoryModal">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="SaveCategory">Save</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Delete Confirmation Modal *@
+@if (showDeleteModal && deletingCategory != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Delete Category</h5>
+                    <button type="button" class="btn-close" @onclick="HideDeleteModal"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to delete the category <strong>@deletingCategory.Name</strong>?</p>
+                    @if (categoryUsageCount > 0)
+                    {
+                        <div class="alert alert-warning">
+                            <i class="bi bi-exclamation-triangle"></i>
+                            <strong>Warning:</strong> This category is currently used by @categoryUsageCount item(s).
+                            It cannot be deleted until all items are reassigned to other categories.
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideDeleteModal">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="DeleteCategory" disabled="@(categoryUsageCount > 0)">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Category>? categories;
+
+    // Modal states
+    private bool showCategoryModal = false;
+    private bool showDeleteModal = false;
+
+    // Editing states
+    private Category? editingCategory;
+    private Category? deletingCategory;
+    private int categoryUsageCount = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        categories = (await CategoryService.GetAllCategoriesAsync()).ToList();
+    }
+
+    private void ShowAddCategoryModal()
+    {
+        editingCategory = new Category
+        {
+            IsActive = true,
+            Type = CategoryType.Flexible,
+            Color = ""
+        };
+        showCategoryModal = true;
+        StateHasChanged();
+    }
+
+    private void ShowEditCategoryModal(Category category)
+    {
+        editingCategory = new Category
+        {
+            Id = category.Id,
+            Name = category.Name,
+            Type = category.Type,
+            Description = category.Description,
+            Color = category.Color,
+            IsActive = category.IsActive
+        };
+        showCategoryModal = true;
+        StateHasChanged();
+    }
+
+    private void HideCategoryModal()
+    {
+        showCategoryModal = false;
+        editingCategory = null;
+    }
+
+    private async Task SaveCategory()
+    {
+        if (editingCategory == null || string.IsNullOrWhiteSpace(editingCategory.Name))
+            return;
+
+        try
+        {
+            if (editingCategory.Id > 0)
+            {
+                await CategoryService.UpdateCategoryAsync(editingCategory);
+            }
+            else
+            {
+                await CategoryService.CreateCategoryAsync(editingCategory);
+            }
+
+            await LoadData();
+            HideCategoryModal();
+        }
+        catch (Exception ex)
+        {
+            // Handle error - in a real app, you'd show a proper error message
+            Console.WriteLine($"Error saving category: {ex.Message}");
+        }
+    }
+
+    private async Task ShowDeleteModal(Category category)
+    {
+        deletingCategory = category;
+        categoryUsageCount = await CategoryService.GetUsageCountAsync(category.Id);
+        showDeleteModal = true;
+        StateHasChanged();
+    }
+
+    private void HideDeleteModal()
+    {
+        showDeleteModal = false;
+        deletingCategory = null;
+        categoryUsageCount = 0;
+    }
+
+    private async Task DeleteCategory()
+    {
+        if (deletingCategory == null)
+            return;
+
+        try
+        {
+            await CategoryService.DeleteCategoryAsync(deletingCategory.Id);
+            await LoadData();
+            HideDeleteModal();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting category: {ex.Message}");
+        }
+    }
+}
