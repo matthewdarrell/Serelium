@@ -416,7 +416,7 @@
             result = currentSort.ColumnName switch
             {
                 "Name" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.Name) : result.OrderByDescending(e => e.Name),
-                "Category" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.Category) : result.OrderByDescending(e => e.Category),
+                "Category" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.Category?.Name ?? "") : result.OrderByDescending(e => e.Category?.Name ?? ""),
                 "Amount" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.Amount) : result.OrderByDescending(e => e.Amount),
                 "PaymentMethod" => currentSort.Direction == SortDirection.Ascending
                     ? result.OrderBy(e => e.PaymentAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == e.PaymentAccountId.Value)?.Name ?? "" : "")
@@ -473,9 +473,11 @@
         var columns = new List<ColumnDefinition<Expense>>();
 
         // Get dynamic option lists
-        var categories = expenses?.Where(e => e.Category != null && !string.IsNullOrEmpty(e.Category.Name))
-            .Select(e => e.Category.Name).Distinct().OrderBy(c => c).ToList() ?? new List<string>();
-        categories.Insert(0, "");
+        var categoryOptions = new List<string> { "" };
+        if (this.categories != null)
+        {
+            categoryOptions.AddRange(this.categories.Select(c => c.Name).OrderBy(n => n));
+        }
 
         var paymentMethods = new List<string> { "" };
         if (accounts != null)
@@ -502,7 +504,7 @@
             Type = ColumnType.Categorical,
             IsGroupable = true,
             IsEditable = true,
-            AvailableOptions = categories,
+            AvailableOptions = categoryOptions,
             OnValueChanged = EventCallback.Factory.Create<(Expense, object?)>(this, async args =>
             {
                 var (expense, newValue) = args;
