@@ -128,7 +128,15 @@ public static class DataTableTemplates
             }
             else
             {
-                builder.AddContent(3, value.ToString());
+                // Format DateTime values as date only
+                if (value is DateTime dateValue)
+                {
+                    builder.AddContent(3, dateValue.ToString("MM/dd/yyyy"));
+                }
+                else
+                {
+                    builder.AddContent(3, value.ToString());
+                }
             }
         };
     }
