@@ -37,7 +37,7 @@ public class CategoryRepository : Repository<Category>, ICategoryRepository
 
     public async Task<bool> CategoryNameExistsAsync(string name, int? excludeId = null)
     {
-        var query = _dbSet.Where(c => c.Name == name);
+        var query = _dbSet.AsNoTracking().Where(c => c.Name == name);
 
         if (excludeId.HasValue)
         {

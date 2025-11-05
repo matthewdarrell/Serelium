@@ -48,10 +48,18 @@ public class CategoryService : ICategoryService
             throw new InvalidOperationException($"A category with the name '{category.Name}' already exists.");
         }
 
-        category.CreatedDate = DateTime.UtcNow;
-        category.IsActive = true;
+        // Create a fresh entity to avoid any tracking issues from the UI layer
+        var newCategory = new Category
+        {
+            Name = category.Name,
+            Type = category.Type,
+            Description = category.Description ?? string.Empty,
+            Color = category.Color ?? string.Empty,
+            IsActive = true,
+            CreatedDate = DateTime.UtcNow
+        };
 
-        var createdCategory = await _unitOfWork.Categories.AddAsync(category);
+        var createdCategory = await _unitOfWork.Categories.AddAsync(newCategory);
         await _unitOfWork.SaveChangesAsync();
 
         return createdCategory;
