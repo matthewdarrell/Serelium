@@ -87,31 +87,22 @@
                             </div>
                             <div class="col-md-6">
                                 <div class="mb-3">
-                                    <label class="form-label">Category *</label>
-                                    <select class="form-select" @bind="editingExpense.CategoryId" required>
-                                        <option value="0">-- Select Category --</option>
-                                        @if (categories != null)
-                                        {
-                                            @foreach (var category in categories)
-                                            {
-                                                <option value="@category.Id">@category.Name</option>
-                                            }
-                                        }
-                                    </select>
+                                    <label class="form-label">Amount *</label>
+                                    <input type="number" step="0.01" class="form-control" @bind="editingExpense.Amount" required />
                                 </div>
                             </div>
                         </div>
                         <div class="row">
                             <div class="col-md-6">
                                 <div class="mb-3">
-                                    <label class="form-label">Amount *</label>
-                                    <input type="number" step="0.01" class="form-control" @bind="editingExpense.Amount" required />
+                                    <label class="form-label">Start Date *</label>
+                                    <input type="date" class="form-control" @bind="editingExpense.StartDate" required />
                                 </div>
                             </div>
                             <div class="col-md-6">
                                 <div class="mb-3">
-                                    <label class="form-label">Start Date *</label>
-                                    <input type="date" class="form-control" @bind="editingExpense.StartDate" required />
+                                    <label class="form-label">Description</label>
+                                    <textarea class="form-control" rows="2" @bind="editingExpense.Description"></textarea>
                                 </div>
                             </div>
                         </div>
@@ -125,14 +116,6 @@
                             </div>
                             <div class="col-md-6">
                                 <div class="mb-3">
-                                    <label class="form-label">Description</label>
-                                    <textarea class="form-control" rows="2" @bind="editingExpense.Description"></textarea>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="row">
-                            <div class="col-md-6">
-                                <div class="mb-3">
                                     <label class="form-label">Frequency</label>
                                     <select class="form-select" @bind="editingExpense.Frequency">
                                         <option value="">One-time</option>
@@ -143,6 +126,8 @@
                                     </select>
                                 </div>
                             </div>
+                        </div>
+                        <div class="row">
                             <div class="col-md-6">
                                 <div class="mb-3">
                                     <label class="form-label">Payment Account</label>
@@ -508,7 +493,7 @@
             CellTemplate = e => DataTableTemplates.TextWithDescription(e.Name, e.Description)
         });
 
-        // Category - simple categorical
+        // Category - editable dropdown
         columns.Add(new ColumnDefinition<Expense>
         {
             Name = "Category",
@@ -516,7 +501,22 @@
             ValueSelector = e => e.Category?.Name ?? "",
             Type = ColumnType.Categorical,
             IsGroupable = true,
-            AvailableOptions = categories
+            IsEditable = true,
+            AvailableOptions = categories,
+            OnValueChanged = EventCallback.Factory.Create<(Expense, object?)>(this, async args =>
+            {
+                var (expense, newValue) = args;
+                var categoryName = newValue?.ToString();
+                int? categoryId = null;
+                if (!string.IsNullOrEmpty(categoryName))
+                {
+                    categoryId = this.categories?.FirstOrDefault(c => c.Name == categoryName)?.Id;
+                }
+                if (categoryId.HasValue)
+                {
+                    await UpdateCategory(expense.Id, categoryId.Value);
+                }
+            })
         });
 
         // Amount - auto-formatted as currency
@@ -669,7 +669,8 @@
         {
             StartDate = DateTime.Today,
             IsActive = true,
-            Frequency = ""
+            Frequency = "",
+            CategoryId = 1 // Default to "Uncategorized" category
         };
         showExpenseModal = true;
         StateHasChanged();
@@ -863,6 +864,27 @@
         {
             // Handle error - in a real app, you'd show a proper error message
             Console.WriteLine($"Error updating payment account: {ex.Message}");
+        }
+    }
+
+    private async Task UpdateCategory(int expenseId, int categoryId)
+    {
+        try
+        {
+            var expense = expenses?.FirstOrDefault(e => e.Id == expenseId);
+            if (expense == null) return;
+
+            // Update the expense's category
+            expense.CategoryId = categoryId;
+            await ExpenseService.UpdateExpenseAsync(expense);
+
+            // Reload data to refresh the UI
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            // Handle error - in a real app, you'd show a proper error message
+            Console.WriteLine($"Error updating category: {ex.Message}");
         }
     }
 
