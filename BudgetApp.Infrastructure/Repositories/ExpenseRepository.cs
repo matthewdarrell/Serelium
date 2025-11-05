@@ -11,9 +11,24 @@ public class ExpenseRepository : Repository<Expense>, IExpenseRepository
     {
     }
 
+    public override async Task<IEnumerable<Expense>> GetAllAsync()
+    {
+        return await _dbSet
+            .Include(e => e.Category)
+            .ToListAsync();
+    }
+
+    public override async Task<Expense?> GetByIdAsync(int id)
+    {
+        return await _dbSet
+            .Include(e => e.Category)
+            .FirstOrDefaultAsync(e => e.Id == id);
+    }
+
     public async Task<IEnumerable<Expense>> GetActiveExpensesAsync()
     {
         var expenses = await _dbSet
+            .Include(e => e.Category)
             .Where(e => e.IsActive)
             .ToListAsync();
 

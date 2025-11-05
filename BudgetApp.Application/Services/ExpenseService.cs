@@ -56,7 +56,7 @@ public class ExpenseService : IExpenseService
         // Update properties
         existingExpense.Name = expense.Name;
         existingExpense.Description = expense.Description;
-        existingExpense.Category = expense.Category;
+        existingExpense.CategoryId = expense.CategoryId;
         existingExpense.Amount = expense.Amount;
         existingExpense.StartDate = expense.StartDate;
         existingExpense.EndDate = expense.EndDate;
