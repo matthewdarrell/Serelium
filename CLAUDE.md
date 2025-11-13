@@ -12,8 +12,17 @@ The solution follows Clean Architecture with 4 projects:
 
 - **BudgetApp.Core**: Domain entities and repository interfaces (no dependencies)
 - **BudgetApp.Application**: Business logic services and service interfaces (depends on Core)
-- **BudgetApp.Infrastructure**: EF Core implementation with SQLite (depends on Core)
+- **BudgetApp.Infrastructure**: EF Core implementation with PostgreSQL/SQLite support (depends on Core)
 - **BudgetApp.Web**: Blazor Server UI (depends on all three)
+
+### Deployment Options
+
+**Local Development**: Uses SQLite for simplicity (single file database: `budget.db`)
+**Docker Production**: Uses PostgreSQL in containers via `docker-compose.yml`
+- App container (ASP.NET Core 9)
+- PostgreSQL 14 Alpine container
+- Persistent volume for database data
+- Automatic health checks and restarts
 
 ### Dependency Flow
 ```
@@ -34,8 +43,11 @@ Core (entities, interfaces)
 
 ## Database
 
-- **Provider**: SQLite via Entity Framework Core 9
-- **Connection String**: "Data Source=budget.db" (configured in Program.cs)
+- **Providers**: PostgreSQL (production/Docker) or SQLite (local development) via Entity Framework Core 9
+- **Auto-Detection**: Program.cs detects PostgreSQL connection strings (contains "Host=") and uses appropriate provider
+- **Connection String**:
+  - SQLite (local): "Data Source=budget.db"
+  - PostgreSQL (Docker): "Host=postgres;Port=5432;Database=budgetapp;Username=budgetapp;Password=..."
 - **Context**: `BudgetDbContext` in BudgetApp.Infrastructure/Data
 - **Initialization**: Database auto-created on startup via `EnsureCreated()` in Program.cs
 
@@ -93,10 +105,39 @@ All relationships use `DeleteBehavior.SetNull` for referential integrity:
 
 ## Common Development Commands
 
-### Build and Run
+### Local Development (SQLite)
 ```bash
+# Build
 dotnet build BudgetApp.sln
+
+# Run locally
 dotnet run --project BudgetApp.Web
+
+# Access at: http://localhost:5000
+```
+
+### Docker Development (PostgreSQL)
+```bash
+# Build and start containers (first time)
+docker-compose up --build
+
+# Start containers (subsequent runs)
+docker-compose up
+
+# Start in detached mode
+docker-compose up -d
+
+# Stop containers
+docker-compose down
+
+# Stop and remove volumes (DELETES DATABASE)
+docker-compose down -v
+
+# View logs
+docker-compose logs -f app
+docker-compose logs -f postgres
+
+# Access at: http://localhost:5000
 ```
 
 ### Entity Framework Migrations
@@ -110,6 +151,58 @@ dotnet ef database update --project BudgetApp.Infrastructure --startup-project B
 # Remove last migration
 dotnet ef migrations remove --project BudgetApp.Infrastructure --startup-project BudgetApp.Web
 ```
+
+### Testing
+```bash
+# Run all tests
+dotnet test BudgetApp.Tests/BudgetApp.Tests.csproj
+
+# Run tests with detailed output
+dotnet test BudgetApp.Tests/BudgetApp.Tests.csproj --verbosity normal
+
+# Run specific test
+dotnet test --filter "FullyQualifiedName~ImportExportServiceTests"
+```
+
+**Test Project**: BudgetApp.Tests uses xUnit, Moq, and EF Core InMemory provider for unit testing.
+
+**Key Test Coverage**:
+- Import/Export Service: Tests JSON serialization/deserialization with TPT inheritance
+- Account polymorphism: Tests all account types (Checking, Savings, CreditCard, Loan)
+- Foreign key remapping: Tests that IDs are correctly remapped during import
+- Round-trip testing: Export→Import preserves all data
+
+### Migrating Between SQLite and PostgreSQL
+
+**Important**: Use the built-in Import/Export feature to migrate data between databases.
+
+#### Migrating from SQLite to PostgreSQL (Docker)
+1. **Export data from SQLite**:
+   - Run app locally: `dotnet run --project BudgetApp.Web`
+   - Navigate to Dashboard (http://localhost:5000)
+   - Click "Export Data" button
+   - Save the JSON file (e.g., `budget-backup-2025-11-13-230000.json`)
+
+2. **Start Docker with PostgreSQL**:
+   ```bash
+   docker-compose up --build
+   ```
+   - Database will be created fresh (empty)
+
+3. **Import data to PostgreSQL**:
+   - Navigate to Dashboard (http://localhost:5000)
+   - Click "Import Data" button
+   - Upload the JSON file from step 1
+   - Review the preview and confirm import
+   - All data will be imported to PostgreSQL
+
+#### Migrating from PostgreSQL to SQLite (Local)
+1. **Export from Docker**: Follow export steps above while Docker is running
+2. **Stop Docker**: `docker-compose down`
+3. **Run locally**: `dotnet run --project BudgetApp.Web`
+4. **Import**: Upload the JSON file
+
+**Note**: The export/import feature is database-agnostic and handles all entity types including the Plaid integration data.
 
 ### Watch Mode (Development)
 ```bash
@@ -286,6 +379,33 @@ EOF
     - Calling `ApplyFiltersAndSort()` for filters and sorting
     - Setting `currentGroupByColumn` which is passed to DataTable's `GroupByColumnName` parameter
 - **Benefits**: User can navigate away from a page and return to see the same filtered/sorted/grouped view
+
+### Plaid Integration for Balance Syncing
+- **Architecture**: Plaid data is kept separate from core BudgetApp data using isolated tables
+- **Plaid Entities** (in `BudgetApp.Core/Entities/Plaid/`):
+  - **PlaidItem**: Represents a connection to a financial institution (bank, credit union, etc.)
+    - Stores access token, institution ID/name, sync status
+    - One PlaidItem can have multiple PlaidAccounts
+  - **PlaidAccount**: Stores account data from Plaid (balances, account details)
+    - Linked to PlaidItem via `PlaidItemId`
+    - Contains Plaid's account ID, name, type, balances, etc.
+  - **AccountPlaidMapping**: Links BudgetApp accounts to Plaid accounts
+    - One-to-one mapping between Account and PlaidAccount
+    - Controls auto-sync settings per account
+- **Services**:
+  - **PlaidService**: Handles Plaid API communication
+    - `GetLinkTokenAsync()`: Creates Plaid Link token for UI
+    - `ExchangePublicTokenAsync()`: Exchanges public token for access token and creates PlaidItem
+    - `SyncPlaidAccountsAsync()`: Fetches and stores all accounts from a PlaidItem
+    - `UpdateBalancesAsync()`: Updates balances for all accounts in a PlaidItem
+  - **BalanceSyncService**: Orchestrates balance syncing between Plaid and BudgetApp
+    - `SyncAccountBalanceAsync()`: Syncs a single BudgetApp account from its linked Plaid account
+    - `SyncAllAccountsAsync()`: Syncs all accounts with auto-sync enabled
+    - `LinkAccountToPlaidAsync()`: Creates mapping between BudgetApp account and Plaid account
+    - `UnlinkAccountFromPlaidAsync()`: Removes Plaid linking
+- **Configuration**: Plaid settings in `appsettings.json` under "Plaid" section (ClientId, Secret, Environment)
+- **JavaScript Integration**: `wwwroot/app.js` contains `initPlaidLink()` function for Plaid Link UI
+- **Data Isolation**: Plaid data is stored separately and linked via IDs - makes it easy to swap providers or disconnect
 
 ### General
 - All entities have `IsActive` flag for soft deletes

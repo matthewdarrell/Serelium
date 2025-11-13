@@ -85,36 +85,73 @@ public class ImportExportService : IImportExportService
             await ClearAllDataAsync();
 
             // Import accounts first (required for foreign keys)
+            // Build ID mapping for accounts (old ID -> new ID)
+            var accountIdMap = new Dictionary<int, int>();
+
             foreach (var account in importData.Accounts)
             {
-                // Reset audit dates
+                var oldId = account.Id;
+
+                // Reset ID and audit dates
+                account.Id = 0; // EF will assign new ID
                 account.CreatedDate = DateTime.UtcNow;
                 account.UpdatedDate = null;
-                await _unitOfWork.Accounts.AddAsync(account);
-            }
-            await _unitOfWork.SaveChangesAsync();
 
-            // Import expenses
+                await _unitOfWork.Accounts.AddAsync(account);
+                await _unitOfWork.SaveChangesAsync(); // Save to get new ID
+
+                accountIdMap[oldId] = account.Id;
+            }
+
+            // Import expenses with remapped account IDs
             foreach (var expense in importData.Expenses)
             {
+                expense.Id = 0; // Reset ID
                 expense.CreatedDate = DateTime.UtcNow;
                 expense.UpdatedDate = null;
+
+                // Remap account ID if it exists
+                if (expense.PaymentAccountId.HasValue && accountIdMap.ContainsKey(expense.PaymentAccountId.Value))
+                {
+                    expense.PaymentAccountId = accountIdMap[expense.PaymentAccountId.Value];
+                }
+
                 await _unitOfWork.Expenses.AddAsync(expense);
             }
 
-            // Import incomes
+            // Import incomes with remapped account IDs
             foreach (var income in importData.Incomes)
             {
+                income.Id = 0; // Reset ID
                 income.CreatedDate = DateTime.UtcNow;
                 income.UpdatedDate = null;
+
+                // Remap account ID if it exists
+                if (income.DepositAccountId.HasValue && accountIdMap.ContainsKey(income.DepositAccountId.Value))
+                {
+                    income.DepositAccountId = accountIdMap[income.DepositAccountId.Value];
+                }
+
                 await _unitOfWork.Incomes.AddAsync(income);
             }
 
-            // Import transfers
+            // Import transfers with remapped account IDs
             foreach (var transfer in importData.Transfers)
             {
+                transfer.Id = 0; // Reset ID
                 transfer.CreatedDate = DateTime.UtcNow;
                 transfer.UpdatedDate = null;
+
+                // Remap account IDs if they exist
+                if (transfer.FromAccountId.HasValue && accountIdMap.ContainsKey(transfer.FromAccountId.Value))
+                {
+                    transfer.FromAccountId = accountIdMap[transfer.FromAccountId.Value];
+                }
+                if (transfer.ToAccountId.HasValue && accountIdMap.ContainsKey(transfer.ToAccountId.Value))
+                {
+                    transfer.ToAccountId = accountIdMap[transfer.ToAccountId.Value];
+                }
+
                 await _unitOfWork.Transfers.AddAsync(transfer);
             }
 
@@ -180,17 +217,34 @@ public class AccountPolymorphicConverter : JsonConverter<Account>
         using var doc = JsonDocument.ParseValue(ref reader);
         var root = doc.RootElement;
 
+        // Create new options without this converter to avoid infinite recursion
+        var newOptions = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = options.PropertyNamingPolicy,
+            DefaultIgnoreCondition = options.DefaultIgnoreCondition,
+            ReferenceHandler = options.ReferenceHandler
+        };
+
+        // Copy other converters except this one
+        foreach (var converter in options.Converters)
+        {
+            if (converter is not AccountPolymorphicConverter)
+            {
+                newOptions.Converters.Add(converter);
+            }
+        }
+
         // Determine account type by checking for type-specific properties
         if (root.TryGetProperty("creditLimit", out _) ||
             root.TryGetProperty("currentBalance", out _) ||
             root.TryGetProperty("paymentDate", out _))
         {
-            return JsonSerializer.Deserialize<CreditCardAccount>(root.GetRawText(), options);
+            return JsonSerializer.Deserialize<CreditCardAccount>(root.GetRawText(), newOptions);
         }
         else if (root.TryGetProperty("interestRate", out _) &&
                  root.TryGetProperty("loanAmount", out _))
         {
-            return JsonSerializer.Deserialize<LoanAccount>(root.GetRawText(), options);
+            return JsonSerializer.Deserialize<LoanAccount>(root.GetRawText(), newOptions);
         }
         else
         {
@@ -199,11 +253,11 @@ public class AccountPolymorphicConverter : JsonConverter<Account>
             {
                 var name = nameElement.GetString()?.ToLower() ?? "";
                 if (name.Contains("saving"))
-                    return JsonSerializer.Deserialize<SavingsAccount>(root.GetRawText(), options);
+                    return JsonSerializer.Deserialize<SavingsAccount>(root.GetRawText(), newOptions);
             }
 
             // Default to CheckingAccount
-            return JsonSerializer.Deserialize<CheckingAccount>(root.GetRawText(), options);
+            return JsonSerializer.Deserialize<CheckingAccount>(root.GetRawText(), newOptions);
         }
     }
 

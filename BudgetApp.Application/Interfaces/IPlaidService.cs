@@ -8,34 +8,25 @@ public interface IPlaidService
     Task<string> GetLinkTokenAsync(string userId);
 
     /// <summary>
-    /// Exchanges a public token from Plaid Link for an access token
+    /// Exchanges a public token from Plaid Link for an access token and stores the Plaid Item
+    /// Returns the PlaidItem ID
     /// </summary>
-    Task<string> ExchangePublicTokenAsync(string publicToken);
+    Task<int> ExchangePublicTokenAsync(string publicToken);
 
     /// <summary>
-    /// Gets account balances from Plaid
+    /// Syncs all accounts for a Plaid Item and stores them in the database
     /// </summary>
-    Task<Dictionary<string, decimal>> GetAccountBalancesAsync(string accessToken);
+    Task SyncPlaidAccountsAsync(int plaidItemId);
 
     /// <summary>
-    /// Gets account details from Plaid (name, type, etc.)
+    /// Updates balances for all Plaid accounts linked to a Plaid Item
     /// </summary>
-    Task<List<PlaidAccountInfo>> GetAccountDetailsAsync(string accessToken);
+    Task UpdateBalancesAsync(int plaidItemId);
 
     /// <summary>
-    /// Stores an access token securely for an account
+    /// Removes a Plaid Item and all its associated data
     /// </summary>
-    Task StoreAccessTokenAsync(int accountId, string accessToken, string itemId);
-
-    /// <summary>
-    /// Retrieves the stored access token for an account
-    /// </summary>
-    Task<string?> GetAccessTokenAsync(int accountId);
-
-    /// <summary>
-    /// Removes the stored access token for an account (disconnect)
-    /// </summary>
-    Task RemoveAccessTokenAsync(int accountId);
+    Task RemovePlaidItemAsync(int plaidItemId);
 }
 
 /// <summary>

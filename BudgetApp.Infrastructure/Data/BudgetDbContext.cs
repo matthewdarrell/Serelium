@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using BudgetApp.Core.Entities;
+using BudgetApp.Core.Entities.Plaid;
 
 namespace BudgetApp.Infrastructure.Data;
 
@@ -19,6 +20,11 @@ public class BudgetDbContext : DbContext
     public DbSet<Income> Incomes { get; set; }
     public DbSet<Transfer> Transfers { get; set; }
     public DbSet<Transaction> Transactions { get; set; }
+
+    // Plaid entities
+    public DbSet<PlaidItem> PlaidItems { get; set; }
+    public DbSet<PlaidAccount> PlaidAccounts { get; set; }
+    public DbSet<AccountPlaidMapping> AccountPlaidMappings { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -210,6 +216,60 @@ public class BudgetDbContext : DbContext
 
             // TransferPairedId is just a reference - NO cascade delete, no navigation property
             // This allows independent deletion of each side of a transfer
+        });
+
+        // PlaidItem configuration
+        modelBuilder.Entity<PlaidItem>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ItemId).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.AccessToken).IsRequired().HasMaxLength(500);
+            entity.Property(e => e.InstitutionId).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.InstitutionName).HasMaxLength(200);
+
+            entity.HasMany(e => e.PlaidAccounts)
+                  .WithOne(e => e.PlaidItem)
+                  .HasForeignKey(e => e.PlaidItemId)
+                  .OnDelete(DeleteBehavior.Cascade); // Delete accounts when item is deleted
+        });
+
+        // PlaidAccount configuration
+        modelBuilder.Entity<PlaidAccount>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.PlaidAccountId).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.OfficialName).HasMaxLength(200);
+            entity.Property(e => e.Type).IsRequired().HasMaxLength(50);
+            entity.Property(e => e.Subtype).IsRequired().HasMaxLength(50);
+            entity.Property(e => e.Mask).HasMaxLength(10);
+            entity.Property(e => e.CurrentBalance).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.AvailableBalance).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.CreditLimit).HasColumnType("decimal(18,2)");
+
+            entity.HasOne(e => e.PlaidItem)
+                  .WithMany(e => e.PlaidAccounts)
+                  .HasForeignKey(e => e.PlaidItemId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // AccountPlaidMapping configuration
+        modelBuilder.Entity<AccountPlaidMapping>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+
+            entity.HasOne(e => e.Account)
+                  .WithMany()
+                  .HasForeignKey(e => e.AccountId)
+                  .OnDelete(DeleteBehavior.Cascade); // Delete mapping when account is deleted
+
+            entity.HasOne(e => e.PlaidAccount)
+                  .WithMany(e => e.AccountMappings)
+                  .HasForeignKey(e => e.PlaidAccountId)
+                  .OnDelete(DeleteBehavior.Cascade); // Delete mapping when plaid account is deleted
+
+            // Ensure one-to-one mapping between Account and PlaidAccount
+            entity.HasIndex(e => e.AccountId).IsUnique();
         });
     }
 }

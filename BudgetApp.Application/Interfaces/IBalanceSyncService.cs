@@ -3,12 +3,12 @@ namespace BudgetApp.Application.Interfaces;
 public interface IBalanceSyncService
 {
     /// <summary>
-    /// Syncs the balance for a single account from its external provider
+    /// Syncs the balance for a single account from Plaid and updates the BudgetApp account
     /// </summary>
     Task<BalanceSyncResult> SyncAccountBalanceAsync(int accountId);
 
     /// <summary>
-    /// Syncs balances for all accounts that have AutoSyncEnabled = true
+    /// Syncs balances for all accounts that have AutoSyncEnabled = true in their mapping
     /// </summary>
     Task<List<BalanceSyncResult>> SyncAllAccountsAsync();
 
@@ -16,6 +16,16 @@ public interface IBalanceSyncService
     /// Gets the sync status for an account
     /// </summary>
     Task<AccountSyncStatus> GetSyncStatusAsync(int accountId);
+
+    /// <summary>
+    /// Links a BudgetApp account to a Plaid account
+    /// </summary>
+    Task LinkAccountToPlaidAsync(int accountId, int plaidAccountId, bool autoSync = true);
+
+    /// <summary>
+    /// Unlinks a BudgetApp account from Plaid
+    /// </summary>
+    Task UnlinkAccountFromPlaidAsync(int accountId);
 }
 
 /// <summary>

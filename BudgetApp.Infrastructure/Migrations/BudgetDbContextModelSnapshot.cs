@@ -23,9 +23,6 @@ namespace BudgetApp.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
-                    b.Property<bool>("AutoSyncEnabled")
-                        .HasColumnType("INTEGER");
-
                     b.Property<decimal>("Balance")
                         .HasColumnType("decimal(18,2)");
 
@@ -36,27 +33,12 @@ namespace BudgetApp.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("ExternalAccountId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("ExternalProvider")
-                        .HasColumnType("TEXT");
-
                     b.Property<bool>("IsActive")
                         .HasColumnType("INTEGER");
-
-                    b.Property<DateTime?>("LastSyncDate")
-                        .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("SyncErrorMessage")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("SyncStatus")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime?>("UpdatedDate")
@@ -224,6 +206,141 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.HasIndex("DepositAccountId");
 
                     b.ToTable("Incomes");
+                });
+
+            modelBuilder.Entity("BudgetApp.Core.Entities.Plaid.AccountPlaidMapping", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("AccountId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("AutoSyncEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PlaidAccountId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId")
+                        .IsUnique();
+
+                    b.HasIndex("PlaidAccountId");
+
+                    b.ToTable("AccountPlaidMappings");
+                });
+
+            modelBuilder.Entity("BudgetApp.Core.Entities.Plaid.PlaidAccount", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal?>("AvailableBalance")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("CreditLimit")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("CurrentBalance")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("LastSyncDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Mask")
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OfficialName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PlaidAccountId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PlaidItemId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Subtype")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlaidItemId");
+
+                    b.ToTable("PlaidAccounts");
+                });
+
+            modelBuilder.Entity("BudgetApp.Core.Entities.Plaid.PlaidItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AccessToken")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("InstitutionId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("InstitutionName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ItemId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LastSyncDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SyncErrorMessage")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SyncStatus")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("PlaidItems");
                 });
 
             modelBuilder.Entity("BudgetApp.Core.Entities.Transaction", b =>
@@ -481,6 +598,36 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.Navigation("DepositAccount");
                 });
 
+            modelBuilder.Entity("BudgetApp.Core.Entities.Plaid.AccountPlaidMapping", b =>
+                {
+                    b.HasOne("BudgetApp.Core.Entities.Account", "Account")
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("BudgetApp.Core.Entities.Plaid.PlaidAccount", "PlaidAccount")
+                        .WithMany("AccountMappings")
+                        .HasForeignKey("PlaidAccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Account");
+
+                    b.Navigation("PlaidAccount");
+                });
+
+            modelBuilder.Entity("BudgetApp.Core.Entities.Plaid.PlaidAccount", b =>
+                {
+                    b.HasOne("BudgetApp.Core.Entities.Plaid.PlaidItem", "PlaidItem")
+                        .WithMany("PlaidAccounts")
+                        .HasForeignKey("PlaidItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("PlaidItem");
+                });
+
             modelBuilder.Entity("BudgetApp.Core.Entities.Transaction", b =>
                 {
                     b.HasOne("BudgetApp.Core.Entities.Account", "Account")
@@ -612,6 +759,16 @@ namespace BudgetApp.Infrastructure.Migrations
             modelBuilder.Entity("BudgetApp.Core.Entities.Income", b =>
                 {
                     b.Navigation("Transactions");
+                });
+
+            modelBuilder.Entity("BudgetApp.Core.Entities.Plaid.PlaidAccount", b =>
+                {
+                    b.Navigation("AccountMappings");
+                });
+
+            modelBuilder.Entity("BudgetApp.Core.Entities.Plaid.PlaidItem", b =>
+                {
+                    b.Navigation("PlaidAccounts");
                 });
 
             modelBuilder.Entity("BudgetApp.Core.Entities.Transfer", b =>

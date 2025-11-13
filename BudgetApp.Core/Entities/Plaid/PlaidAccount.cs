@@ -1,0 +1,25 @@
+namespace BudgetApp.Core.Entities.Plaid;
+
+/// <summary>
+/// Represents an account from Plaid (bank account, credit card, etc.)
+/// </summary>
+public class PlaidAccount
+{
+    public int Id { get; set; }
+    public int PlaidItemId { get; set; } // FK to PlaidItem
+    public string PlaidAccountId { get; set; } = string.Empty; // Plaid's account ID
+    public string Name { get; set; } = string.Empty;
+    public string? OfficialName { get; set; }
+    public string Type { get; set; } = string.Empty; // depository, credit, loan, investment
+    public string Subtype { get; set; } = string.Empty; // checking, savings, credit card, etc.
+    public string? Mask { get; set; } // Last 4 digits
+    public decimal CurrentBalance { get; set; }
+    public decimal? AvailableBalance { get; set; }
+    public decimal? CreditLimit { get; set; }
+    public DateTime? LastSyncDate { get; set; }
+    public bool IsActive { get; set; } = true;
+
+    // Navigation properties
+    public virtual PlaidItem PlaidItem { get; set; } = null!;
+    public virtual ICollection<AccountPlaidMapping> AccountMappings { get; set; } = new List<AccountPlaidMapping>();
+}

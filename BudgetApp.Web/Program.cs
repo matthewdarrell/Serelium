@@ -4,6 +4,7 @@ using BudgetApp.Infrastructure.Repositories;
 using BudgetApp.Application.Services;
 using BudgetApp.Application.Interfaces;
 using BudgetApp.Core.Interfaces;
+using BudgetApp.Core.Configuration;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -12,10 +13,26 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
-// Configure Entity Framework
+// Configure Plaid
+builder.Services.Configure<PlaidConfiguration>(
+    builder.Configuration.GetSection("Plaid"));
+
+// Configure Entity Framework with database provider selection
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") ?? "Data Source=budget.db";
+
 builder.Services.AddDbContext<BudgetDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection") ?? 
-                     "Data Source=budget.db"));
+{
+    // Use PostgreSQL if connection string contains "Host=" (PostgreSQL format)
+    // Otherwise use SQLite for local development
+    if (connectionString.Contains("Host=", StringComparison.OrdinalIgnoreCase))
+    {
+        options.UseNpgsql(connectionString);
+    }
+    else
+    {
+        options.UseSqlite(connectionString);
+    }
+});
 
 // Register repositories
 builder.Services.AddScoped<IAccountRepository, AccountRepository>();
@@ -34,6 +51,8 @@ builder.Services.AddScoped<ITransferService, TransferService>();
 builder.Services.AddScoped<ITransactionService, TransactionService>();
 builder.Services.AddScoped<IProjectionService, ProjectionService>();
 builder.Services.AddScoped<IImportExportService, ImportExportService>();
+builder.Services.AddScoped<IPlaidService, PlaidService>();
+builder.Services.AddScoped<IBalanceSyncService, BalanceSyncService>();
 
 var app = builder.Build();
 

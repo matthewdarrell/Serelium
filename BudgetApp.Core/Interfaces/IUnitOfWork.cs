@@ -9,6 +9,11 @@ public interface IUnitOfWork : IDisposable
     ITransferRepository Transfers { get; }
     ITransactionRepository Transactions { get; }
 
+    // Plaid repositories
+    IPlaidItemRepository PlaidItems { get; }
+    IPlaidAccountRepository PlaidAccounts { get; }
+    IAccountPlaidMappingRepository AccountPlaidMappings { get; }
+
     Task<int> SaveChangesAsync();
     Task BeginTransactionAsync();
     Task CommitTransactionAsync();
