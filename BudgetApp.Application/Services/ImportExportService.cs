@@ -117,6 +117,12 @@ public class ImportExportService : IImportExportService
                 account.CreatedDate = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc);
                 account.UpdatedDate = null;
 
+                // Handle CreditCardAccount specific DateTime fields
+                if (account is CreditCardAccount creditCard && creditCard.LastStatementDate.HasValue)
+                {
+                    creditCard.LastStatementDate = DateTime.SpecifyKind(creditCard.LastStatementDate.Value, DateTimeKind.Utc);
+                }
+
                 await _unitOfWork.Accounts.AddAsync(account);
                 await _unitOfWork.SaveChangesAsync(); // Save to get new ID
 
