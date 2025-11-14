@@ -156,7 +156,7 @@ public class ImportExportService : IImportExportService
                 await _unitOfWork.Expenses.AddAsync(expense);
             }
 
-            // Import incomes with remapped account IDs
+            // Import incomes with remapped category and account IDs
             foreach (var income in importData.Incomes)
             {
                 income.Id = 0; // Reset ID
@@ -167,6 +167,12 @@ public class ImportExportService : IImportExportService
                 income.StartDate = DateTime.SpecifyKind(income.StartDate, DateTimeKind.Utc);
                 if (income.EndDate.HasValue)
                     income.EndDate = DateTime.SpecifyKind(income.EndDate.Value, DateTimeKind.Utc);
+
+                // Remap category ID (required)
+                if (categoryIdMap.ContainsKey(income.CategoryId))
+                {
+                    income.CategoryId = categoryIdMap[income.CategoryId];
+                }
 
                 // Remap account ID if it exists
                 if (income.DepositAccountId.HasValue && accountIdMap.ContainsKey(income.DepositAccountId.Value))
