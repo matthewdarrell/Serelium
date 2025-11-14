@@ -94,9 +94,9 @@ public class ImportExportService : IImportExportService
             {
                 var oldId = category.Id;
 
-                // Reset ID and audit dates
+                // Reset ID and audit dates (ensure UTC for PostgreSQL)
                 category.Id = 0; // EF will assign new ID
-                category.CreatedDate = DateTime.UtcNow;
+                category.CreatedDate = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc);
                 category.UpdatedDate = null;
 
                 await _unitOfWork.Categories.AddAsync(category);
@@ -112,9 +112,9 @@ public class ImportExportService : IImportExportService
             {
                 var oldId = account.Id;
 
-                // Reset ID and audit dates
+                // Reset ID and audit dates (ensure UTC for PostgreSQL)
                 account.Id = 0; // EF will assign new ID
-                account.CreatedDate = DateTime.UtcNow;
+                account.CreatedDate = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc);
                 account.UpdatedDate = null;
 
                 await _unitOfWork.Accounts.AddAsync(account);
@@ -127,8 +127,13 @@ public class ImportExportService : IImportExportService
             foreach (var expense in importData.Expenses)
             {
                 expense.Id = 0; // Reset ID
-                expense.CreatedDate = DateTime.UtcNow;
+                expense.CreatedDate = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc);
                 expense.UpdatedDate = null;
+
+                // Ensure date fields are UTC for PostgreSQL
+                expense.StartDate = DateTime.SpecifyKind(expense.StartDate, DateTimeKind.Utc);
+                if (expense.EndDate.HasValue)
+                    expense.EndDate = DateTime.SpecifyKind(expense.EndDate.Value, DateTimeKind.Utc);
 
                 // Remap category ID (required)
                 if (categoryIdMap.ContainsKey(expense.CategoryId))
@@ -149,8 +154,13 @@ public class ImportExportService : IImportExportService
             foreach (var income in importData.Incomes)
             {
                 income.Id = 0; // Reset ID
-                income.CreatedDate = DateTime.UtcNow;
+                income.CreatedDate = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc);
                 income.UpdatedDate = null;
+
+                // Ensure date fields are UTC for PostgreSQL
+                income.StartDate = DateTime.SpecifyKind(income.StartDate, DateTimeKind.Utc);
+                if (income.EndDate.HasValue)
+                    income.EndDate = DateTime.SpecifyKind(income.EndDate.Value, DateTimeKind.Utc);
 
                 // Remap account ID if it exists
                 if (income.DepositAccountId.HasValue && accountIdMap.ContainsKey(income.DepositAccountId.Value))
@@ -165,8 +175,13 @@ public class ImportExportService : IImportExportService
             foreach (var transfer in importData.Transfers)
             {
                 transfer.Id = 0; // Reset ID
-                transfer.CreatedDate = DateTime.UtcNow;
+                transfer.CreatedDate = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc);
                 transfer.UpdatedDate = null;
+
+                // Ensure date fields are UTC for PostgreSQL
+                transfer.StartDate = DateTime.SpecifyKind(transfer.StartDate, DateTimeKind.Utc);
+                if (transfer.EndDate.HasValue)
+                    transfer.EndDate = DateTime.SpecifyKind(transfer.EndDate.Value, DateTimeKind.Utc);
 
                 // Remap account IDs if they exist
                 if (transfer.FromAccountId.HasValue && accountIdMap.ContainsKey(transfer.FromAccountId.Value))
