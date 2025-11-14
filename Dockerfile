@@ -8,9 +8,10 @@ COPY BudgetApp.Core/BudgetApp.Core.csproj BudgetApp.Core/
 COPY BudgetApp.Application/BudgetApp.Application.csproj BudgetApp.Application/
 COPY BudgetApp.Infrastructure/BudgetApp.Infrastructure.csproj BudgetApp.Infrastructure/
 COPY BudgetApp.Web/BudgetApp.Web.csproj BudgetApp.Web/
+COPY BudgetApp.Tests/BudgetApp.Tests.csproj BudgetApp.Tests/
 
-# Restore dependencies
-RUN dotnet restore
+# Restore dependencies (only for main projects, not tests)
+RUN dotnet restore BudgetApp.Web/BudgetApp.Web.csproj
 
 # Copy everything else
 COPY . .
