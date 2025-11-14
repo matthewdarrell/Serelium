@@ -7,6 +7,7 @@ public class BudgetDataExport
     public DateTime ExportDate { get; set; }
     public string Version { get; set; } = "1.0";
 
+    public List<Category> Categories { get; set; } = new();
     public List<Account> Accounts { get; set; } = new();
     public List<Expense> Expenses { get; set; } = new();
     public List<Income> Incomes { get; set; } = new();
@@ -17,6 +18,7 @@ public class BudgetDataExport
 
 public class ExportSummary
 {
+    public int CategoryCount { get; set; }
     public int AccountCount { get; set; }
     public int ExpenseCount { get; set; }
     public int IncomeCount { get; set; }

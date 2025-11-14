@@ -20,6 +20,7 @@ public class ImportExportService : IImportExportService
 
     public async Task<string> ExportAllDataAsync()
     {
+        var categories = (await _unitOfWork.Categories.GetAllAsync()).ToList();
         var accounts = (await _unitOfWork.Accounts.GetAllAsync()).ToList();
         var expenses = (await _unitOfWork.Expenses.GetAllAsync()).ToList();
         var incomes = (await _unitOfWork.Incomes.GetAllAsync()).ToList();
@@ -29,17 +30,19 @@ public class ImportExportService : IImportExportService
         {
             ExportDate = DateTime.UtcNow,
             Version = "1.0",
+            Categories = categories,
             Accounts = accounts,
             Expenses = expenses,
             Incomes = incomes,
             Transfers = transfers,
             Summary = new ExportSummary
             {
+                CategoryCount = categories.Count,
                 AccountCount = accounts.Count,
                 ExpenseCount = expenses.Count,
                 IncomeCount = incomes.Count,
                 TransferCount = transfers.Count,
-                TotalRecords = accounts.Count + expenses.Count + incomes.Count + transfers.Count
+                TotalRecords = categories.Count + accounts.Count + expenses.Count + incomes.Count + transfers.Count
             }
         };
 
@@ -84,8 +87,25 @@ public class ImportExportService : IImportExportService
             // Clear all existing data
             await ClearAllDataAsync();
 
-            // Import accounts first (required for foreign keys)
-            // Build ID mapping for accounts (old ID -> new ID)
+            // Import categories first (required for expense foreign keys)
+            var categoryIdMap = new Dictionary<int, int>();
+
+            foreach (var category in importData.Categories)
+            {
+                var oldId = category.Id;
+
+                // Reset ID and audit dates
+                category.Id = 0; // EF will assign new ID
+                category.CreatedDate = DateTime.UtcNow;
+                category.UpdatedDate = null;
+
+                await _unitOfWork.Categories.AddAsync(category);
+                await _unitOfWork.SaveChangesAsync(); // Save to get new ID
+
+                categoryIdMap[oldId] = category.Id;
+            }
+
+            // Import accounts (required for foreign keys)
             var accountIdMap = new Dictionary<int, int>();
 
             foreach (var account in importData.Accounts)
@@ -103,12 +123,18 @@ public class ImportExportService : IImportExportService
                 accountIdMap[oldId] = account.Id;
             }
 
-            // Import expenses with remapped account IDs
+            // Import expenses with remapped category and account IDs
             foreach (var expense in importData.Expenses)
             {
                 expense.Id = 0; // Reset ID
                 expense.CreatedDate = DateTime.UtcNow;
                 expense.UpdatedDate = null;
+
+                // Remap category ID (required)
+                if (categoryIdMap.ContainsKey(expense.CategoryId))
+                {
+                    expense.CategoryId = categoryIdMap[expense.CategoryId];
+                }
 
                 // Remap account ID if it exists
                 if (expense.PaymentAccountId.HasValue && accountIdMap.ContainsKey(expense.PaymentAccountId.Value))
@@ -201,6 +227,12 @@ public class ImportExportService : IImportExportService
         foreach (var account in allAccounts)
         {
             await _unitOfWork.Accounts.DeleteAsync(account.Id);
+        }
+
+        var allCategories = await _unitOfWork.Categories.GetAllAsync();
+        foreach (var category in allCategories)
+        {
+            await _unitOfWork.Categories.DeleteAsync(category);
         }
 
         await _unitOfWork.SaveChangesAsync();

@@ -443,7 +443,14 @@
             // Parse and preview the data
             var options = new System.Text.Json.JsonSerializerOptions
             {
-                PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+                PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+                DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+                ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles,
+                Converters =
+                {
+                    new System.Text.Json.Serialization.JsonStringEnumConverter(),
+                    new BudgetApp.Application.Services.AccountPolymorphicConverter()
+                }
             };
 
             importPreviewData = System.Text.Json.JsonSerializer.Deserialize<BudgetApp.Application.DTOs.BudgetDataExport>(importFileContent, options);
