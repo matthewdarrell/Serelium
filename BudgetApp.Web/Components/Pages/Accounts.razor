@@ -1,11 +1,20 @@
 @page "/accounts"
 @using BudgetApp.Application.Interfaces
 @using BudgetApp.Core.Entities
+@using BudgetApp.Core.Entities.Plaid
+@using BudgetApp.Core.Interfaces
+@using BudgetApp.Application.DTOs
+@using Microsoft.JSInterop
 @inject IAccountService AccountService
 @inject ITransactionService TransactionService
 @inject IProjectionService ProjectionService
+@inject IPlaidService PlaidService
+@inject IBalanceSyncService BalanceSyncService
+@inject IUnitOfWork UnitOfWork
 @inject NavigationManager Navigation
+@inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
+@implements IDisposable
 
 <PageTitle>Accounts</PageTitle>
 
@@ -235,6 +244,68 @@
     </div>
 }
 
+<!-- Plaid Link Modal -->
+@if (showPlaidModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Connect to Plaid</h5>
+                    <button type="button" class="btn-close" @onclick="HidePlaidModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (plaidLoading)
+                    {
+                        <div class="text-center">
+                            <div class="spinner-border text-primary" role="status">
+                                <span class="visually-hidden">Loading...</span>
+                            </div>
+                            <p class="mt-2">Initializing Plaid Link...</p>
+                        </div>
+                    }
+                    else if (availablePlaidAccounts != null && availablePlaidAccounts.Any())
+                    {
+                        <div>
+                            <p>Select which Plaid account to connect to <strong>@selectedAccountForPlaid?.Name</strong>:</p>
+                            <div class="list-group">
+                                @foreach (var plaidAcct in availablePlaidAccounts)
+                                {
+                                    <button type="button" class="list-group-item list-group-item-action" @onclick="() => SelectPlaidAccount(plaidAcct.AccountId)">
+                                        <div class="d-flex w-100 justify-content-between">
+                                            <h6 class="mb-1">@plaidAcct.Name</h6>
+                                            <small>@plaidAcct.Subtype</small>
+                                        </div>
+                                        <p class="mb-1">@plaidAcct.InstitutionName</p>
+                                        <small class="text-muted">
+                                            Balance: @plaidAcct.CurrentBalance.ToString("C")
+                                            @if (!string.IsNullOrEmpty(plaidAcct.OfficialName))
+                                            {
+                                                <span> - @plaidAcct.OfficialName</span>
+                                            }
+                                        </small>
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    }
+                    else if (!string.IsNullOrEmpty(plaidError))
+                    {
+                        <div class="alert alert-danger">
+                            <i class="bi bi-exclamation-triangle"></i> @plaidError
+                        </div>
+                        <div class="text-center">
+                            <button class="btn btn-primary" @onclick="RetryPlaidLink">
+                                <i class="bi bi-arrow-clockwise"></i> Retry
+                            </button>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     // UI-only enum to select account type
     private enum AccountTypeSelection
@@ -258,8 +329,21 @@
     // Timeframe selection for projections
     private int selectedProjectionDays = 30; // 30, 90, or 365
 
+    // Plaid-specific state
+    private Dictionary<int, AccountPlaidMapping> accountPlaidMappings = new Dictionary<int, AccountPlaidMapping>();
+    private Dictionary<int, PlaidAccount> plaidAccounts = new Dictionary<int, PlaidAccount>();
+    private Dictionary<string, int> plaidAccountIdMap = new Dictionary<string, int>();
+    private bool showPlaidModal = false;
+    private bool plaidLoading = false;
+    private string? plaidError = null;
+    private Account? selectedAccountForPlaid = null;
+    private List<PlaidAccountInfo>? availablePlaidAccounts = null;
+    private int? currentPlaidItemId = null;
+    private DotNetObjectReference<Accounts>? dotNetHelper;
+
     protected override async Task OnInitializedAsync()
     {
+        dotNetHelper = DotNetObjectReference.Create(this);
         await LoadData();
     }
 
@@ -267,6 +351,9 @@
     {
         accounts = await AccountService.GetActiveAccountsAsync();
         totalBalance = await AccountService.GetTotalBalanceAsync();
+
+        // Load Plaid mappings and accounts
+        await LoadPlaidMappings();
 
         // Load projections for each account based on selected timeframe
         foreach (var account in accounts)
@@ -287,6 +374,218 @@
         }
 
         StateHasChanged();
+    }
+
+    private async Task LoadPlaidMappings()
+    {
+        try
+        {
+            var mappings = await UnitOfWork.AccountPlaidMappings.GetAllAsync();
+            accountPlaidMappings = mappings.ToDictionary(m => m.AccountId, m => m);
+
+            var allPlaidAccounts = await UnitOfWork.PlaidAccounts.GetAllAsync();
+            plaidAccounts = allPlaidAccounts.ToDictionary(pa => pa.Id, pa => pa);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading Plaid mappings: {ex.Message}");
+        }
+    }
+
+    // Plaid Link Methods
+
+    private async Task ConnectAccountToPlaid(int accountId)
+    {
+        try
+        {
+            selectedAccountForPlaid = accounts.FirstOrDefault(a => a.Id == accountId);
+            if (selectedAccountForPlaid == null) return;
+
+            showPlaidModal = true;
+            plaidLoading = true;
+            plaidError = null;
+            StateHasChanged();
+
+            // Get link token from backend
+            var linkToken = await PlaidService.GetLinkTokenAsync("user-1"); // TODO: Use actual user ID
+
+            // Launch Plaid Link via JavaScript
+            await JSRuntime.InvokeVoidAsync("window.initPlaidLink", linkToken, dotNetHelper);
+        }
+        catch (Exception ex)
+        {
+            plaidError = $"Failed to initialize Plaid Link: {ex.Message}";
+            plaidLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    [JSInvokable]
+    public async Task OnPlaidSuccess(string publicToken)
+    {
+        try
+        {
+            plaidLoading = true;
+            plaidError = null;
+            StateHasChanged();
+
+            // Exchange public token for access token and get PlaidItem ID
+            currentPlaidItemId = await PlaidService.ExchangePublicTokenAsync(publicToken);
+
+            // Sync accounts from Plaid
+            await PlaidService.SyncPlaidAccountsAsync(currentPlaidItemId.Value);
+
+            // Load available Plaid accounts for this item
+            var allPlaidAccounts = await UnitOfWork.PlaidAccounts.GetAllAsync();
+            var itemPlaidAccounts = allPlaidAccounts
+                .Where(pa => pa.PlaidItemId == currentPlaidItemId.Value)
+                .ToList();
+
+            // Convert to PlaidAccountInfo for display
+            availablePlaidAccounts = itemPlaidAccounts.Select(pa => new PlaidAccountInfo
+            {
+                AccountId = pa.PlaidAccountId,
+                Name = pa.Name,
+                OfficialName = pa.OfficialName ?? "",
+                Type = pa.Type,
+                Subtype = pa.Subtype,
+                CurrentBalance = pa.CurrentBalance,
+                AvailableBalance = pa.AvailableBalance,
+                CreditLimit = pa.CreditLimit,
+                InstitutionName = pa.PlaidItem?.InstitutionName
+            }).ToList();
+
+            // Store PlaidAccount database IDs for linking
+            plaidAccountIdMap = itemPlaidAccounts.ToDictionary(pa => pa.PlaidAccountId, pa => pa.Id);
+
+            plaidLoading = false;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            plaidError = $"Failed to connect Plaid account: {ex.Message}";
+            plaidLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    [JSInvokable]
+    public async Task OnPlaidError(string error, string errorMessage)
+    {
+        plaidError = $"Plaid Link error: {errorMessage}";
+        plaidLoading = false;
+        StateHasChanged();
+        await Task.CompletedTask;
+    }
+
+    private async Task SelectPlaidAccount(string plaidAccountId)
+    {
+        try
+        {
+            if (selectedAccountForPlaid == null || !plaidAccountIdMap.TryGetValue(plaidAccountId, out var plaidDbId))
+                return;
+
+            plaidLoading = true;
+            StateHasChanged();
+
+            // Link the accounts (auto-sync enabled by default)
+            await BalanceSyncService.LinkAccountToPlaidAsync(selectedAccountForPlaid.Id, plaidDbId, autoSync: true);
+
+            // Reload data to show new connection
+            await LoadData();
+
+            HidePlaidModal();
+        }
+        catch (Exception ex)
+        {
+            plaidError = $"Failed to link account: {ex.Message}";
+            plaidLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SyncAccountBalance(int accountId)
+    {
+        try
+        {
+            var result = await BalanceSyncService.SyncAccountBalanceAsync(accountId);
+            if (result.Success)
+            {
+                // Reload data to show updated balance and sync time
+                await LoadData();
+            }
+            else
+            {
+                // TODO: Show error message to user
+                Console.WriteLine($"Sync failed: {result.ErrorMessage}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error syncing balance: {ex.Message}");
+        }
+    }
+
+    private async Task ToggleAutoSync(int accountId, bool enabled)
+    {
+        try
+        {
+            if (!accountPlaidMappings.TryGetValue(accountId, out var mapping))
+                return;
+
+            // Update the mapping
+            mapping.AutoSyncEnabled = enabled;
+            await UnitOfWork.SaveChangesAsync();
+
+            // Reload to show updated state
+            await LoadPlaidMappings();
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error toggling auto-sync: {ex.Message}");
+        }
+    }
+
+    // Helper Methods
+
+    private string GetSyncTimeDisplay(DateTime? lastSyncDate)
+    {
+        if (!lastSyncDate.HasValue)
+            return "Never synced";
+
+        var timeSpan = DateTime.UtcNow - lastSyncDate.Value;
+
+        if (timeSpan.TotalMinutes < 1)
+            return "Just now";
+        if (timeSpan.TotalMinutes < 60)
+            return $"{(int)timeSpan.TotalMinutes}m ago";
+        if (timeSpan.TotalHours < 24)
+            return $"{(int)timeSpan.TotalHours}h ago";
+        if (timeSpan.TotalDays < 7)
+            return $"{(int)timeSpan.TotalDays}d ago";
+
+        return lastSyncDate.Value.ToString("MMM d");
+    }
+
+    private void HidePlaidModal()
+    {
+        showPlaidModal = false;
+        plaidLoading = false;
+        plaidError = null;
+        selectedAccountForPlaid = null;
+        availablePlaidAccounts = null;
+        currentPlaidItemId = null;
+        plaidAccountIdMap.Clear();
+        StateHasChanged();
+    }
+
+    private async Task RetryPlaidLink()
+    {
+        if (selectedAccountForPlaid != null)
+        {
+            await ConnectAccountToPlaid(selectedAccountForPlaid.Id);
+        }
     }
 
     private async Task RefreshProjections()
@@ -321,6 +620,7 @@
                         <th>Name</th>
                         <th>Current Balance</th>
                         <th>@GetProjectionHeaderText() Projection</th>
+                        <th>Plaid Connection</th>
                         <th>Status</th>
                         <th>Actions</th>
                     </tr>
@@ -330,6 +630,8 @@
                     {
                         var projectedBalance = projectedBalances.GetValueOrDefault(account.Id, account.Balance);
                         var hasWarning = overdraftWarnings.GetValueOrDefault(account.Id, false);
+                        var plaidMapping = accountPlaidMappings.GetValueOrDefault(account.Id);
+                        var plaidAccount = plaidMapping != null ? plaidAccounts.GetValueOrDefault(plaidMapping.PlaidAccountId) : null;
 
                         <tr>
                             <td>
@@ -353,6 +655,35 @@
                                     <span class="badge bg-danger ms-2">
                                         <i class="bi bi-exclamation-triangle"></i> Warning
                                     </span>
+                                }
+                            </td>
+                            <td>
+                                @if (plaidAccount != null && plaidMapping != null)
+                                {
+                                    <div class="d-flex flex-column gap-1">
+                                        <div>
+                                            <span class="badge bg-success">
+                                                <i class="bi bi-check-circle"></i> Connected
+                                            </span>
+                                        </div>
+                                        <small class="text-muted">@GetSyncTimeDisplay(plaidAccount.LastSyncDate)</small>
+                                        <div class="btn-group btn-group-sm">
+                                            <button class="btn btn-outline-primary" @onclick="() => SyncAccountBalance(account.Id)" title="Sync Now">
+                                                <i class="bi bi-arrow-repeat"></i>
+                                            </button>
+                                            <button class="btn @(plaidMapping.AutoSyncEnabled ? "btn-success" : "btn-outline-secondary")"
+                                                    @onclick="() => ToggleAutoSync(account.Id, !plaidMapping.AutoSyncEnabled)"
+                                                    title="@(plaidMapping.AutoSyncEnabled ? "Auto-sync enabled" : "Auto-sync disabled")">
+                                                <i class="bi bi-lightning-charge"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-sm btn-outline-success" @onclick="() => ConnectAccountToPlaid(account.Id)">
+                                        <i class="bi bi-link"></i> Connect to Plaid
+                                    </button>
                                 }
                             </td>
                             <td>
@@ -383,6 +714,7 @@
                         <th>Current Balance</th>
                         <th>Available Credit</th>
                         <th>@GetProjectionHeaderText() Projection</th>
+                        <th>Plaid Connection</th>
                         <th>Status</th>
                         <th>Actions</th>
                     </tr>
@@ -392,6 +724,8 @@
                     {
                         var projectedBalance = projectedBalances.GetValueOrDefault(creditCard.Id, creditCard.AvailableCredit ?? 0);
                         var hasWarning = overdraftWarnings.GetValueOrDefault(creditCard.Id, false);
+                        var plaidMapping = accountPlaidMappings.GetValueOrDefault(creditCard.Id);
+                        var plaidAccount = plaidMapping != null ? plaidAccounts.GetValueOrDefault(plaidMapping.PlaidAccountId) : null;
 
                         <tr>
                             <td>
@@ -421,6 +755,35 @@
                                     <span class="badge bg-danger ms-2">
                                         <i class="bi bi-exclamation-triangle"></i> Over Limit
                                     </span>
+                                }
+                            </td>
+                            <td>
+                                @if (plaidAccount != null && plaidMapping != null)
+                                {
+                                    <div class="d-flex flex-column gap-1">
+                                        <div>
+                                            <span class="badge bg-success">
+                                                <i class="bi bi-check-circle"></i> Connected
+                                            </span>
+                                        </div>
+                                        <small class="text-muted">@GetSyncTimeDisplay(plaidAccount.LastSyncDate)</small>
+                                        <div class="btn-group btn-group-sm">
+                                            <button class="btn btn-outline-primary" @onclick="() => SyncAccountBalance(creditCard.Id)" title="Sync Now">
+                                                <i class="bi bi-arrow-repeat"></i>
+                                            </button>
+                                            <button class="btn @(plaidMapping.AutoSyncEnabled ? "btn-success" : "btn-outline-secondary")"
+                                                    @onclick="() => ToggleAutoSync(creditCard.Id, !plaidMapping.AutoSyncEnabled)"
+                                                    title="@(plaidMapping.AutoSyncEnabled ? "Auto-sync enabled" : "Auto-sync disabled")">
+                                                <i class="bi bi-lightning-charge"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-sm btn-outline-success" @onclick="() => ConnectAccountToPlaid(creditCard.Id)">
+                                        <i class="bi bi-link"></i> Connect to Plaid
+                                    </button>
                                 }
                             </td>
                             <td>
@@ -565,5 +928,10 @@
     private async Task OnProjectionTimeframeChanged()
     {
         await LoadData();
+    }
+
+    public void Dispose()
+    {
+        dotNetHelper?.Dispose();
     }
 }

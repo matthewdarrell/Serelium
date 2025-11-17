@@ -39,7 +39,10 @@ Core (entities, interfaces)
 
 **Unit of Work**: `IUnitOfWork` coordinates repositories and provides transaction management. Access repositories via `UnitOfWork.Accounts`, `UnitOfWork.CreditCards`, etc.
 
-**Service Layer**: Application services (`IAccountService`, `ICreditCardService`, `IExpenseService`, `IIncomeService`, `ITransferService`, `ITransactionService`, `IProjectionService`, `IImportExportService`) contain business logic and use repositories through the Unit of Work pattern.
+**Service Layer**: Application services contain business logic and use repositories through the Unit of Work pattern:
+- Core Services: `IAccountService`, `ICreditCardService`, `IExpenseService`, `IIncomeService`, `ITransferService`, `ITransactionService`, `IProjectionService`
+- Data Services: `IImportExportService`
+- Plaid Services: `IPlaidService`, `IBalanceSyncService`
 
 ## Database
 
@@ -53,16 +56,27 @@ Core (entities, interfaces)
 
 ### Entity Relationships (TPT with SetNull)
 
-All relationships use `DeleteBehavior.SetNull` for referential integrity:
+All core relationships use `DeleteBehavior.SetNull` for referential integrity:
 - Accounts (base) have many Transactions
 - Expenses have one PaymentAccount (nullable FK to Account)
+- Expenses have one Category (required FK)
 - Expenses have many Transactions
 - Incomes have one DepositAccount (nullable FK to Account)
+- Incomes have one Category (required FK)
 - Incomes have many Transactions
 - Transfers have FromAccount and ToAccount (both nullable FKs to Account)
+- Transfers have one Category (required FK)
 - Transfers have many Transactions
 - Transactions reference Account, Expense, Income, and Transfer (all nullable FKs)
 - Transactions have TransferPairedId (reference only, NO navigation property, NO cascade delete)
+
+Plaid integration relationships (separate from core data):
+- PlaidItem has many PlaidAccounts (one-to-many)
+- PlaidAccount belongs to one PlaidItem (many-to-one)
+- PlaidAccount has many AccountPlaidMappings (one-to-many)
+- AccountPlaidMapping links one Account to one PlaidAccount (many-to-one on both sides)
+- Deleting a PlaidItem cascades to PlaidAccounts and AccountPlaidMappings
+- Deleting an Account sets AccountPlaidMapping.AccountId to null (SetNull)
 
 ## Domain Entities (TPT Inheritance)
 
@@ -102,6 +116,27 @@ All relationships use `DeleteBehavior.SetNull` for referential integrity:
 - Links to one of: Expense, Income, or Transfer via nullable FKs (`ExpenseId`, `IncomeId`, `TransferId`)
 - `TransferPairedId` links the two sides of a transfer transaction (reference only, no cascade delete)
 - This allows independent deletion of each side of a transfer for handling pending transactions
+
+**Category**: Categorizes expenses, incomes, and transfers
+- Properties: Id, Name, Type (Expense/Income/Transfer/General), Description, Color, IsActive, CreatedDate, UpdatedDate
+- Required FK on all recurring items (Expense, Income, Transfer)
+
+## Plaid Integration Entities
+
+**PlaidItem**: Represents a connection to a financial institution
+- Properties: Id, ItemId (Plaid's ID), AccessToken, InstitutionId, InstitutionName, CreatedDate, LastSyncDate, SyncStatus, SyncErrorMessage, IsActive
+- Has many PlaidAccounts
+- Stores encrypted access token for API calls
+
+**PlaidAccount**: Stores account information from Plaid
+- Properties: Id, PlaidItemId (FK), PlaidAccountId (Plaid's account ID), Name, OfficialName, Type, Subtype, Mask (last 4 digits), CurrentBalance, AvailableBalance, CreditLimit, LastSyncDate, IsActive
+- Belongs to one PlaidItem
+- Has many AccountPlaidMappings
+
+**AccountPlaidMapping**: Links BudgetApp accounts to Plaid accounts
+- Properties: Id, AccountId (FK to Account), PlaidAccountId (FK to PlaidAccount), AutoSyncEnabled, CreatedDate, IsActive
+- Many-to-one relationship to both Account and PlaidAccount
+- Controls whether balance syncs automatically on page load
 
 ## Common Development Commands
 
@@ -330,7 +365,16 @@ EOF
 
 ### UI Pages and Routes
 - **/** - Dashboard page with summary statistics, Import/Export functionality
-- **/accounts** - Accounts page with grouping by type, balance projections, quick edit balance
+- **/accounts** - Accounts page with:
+  - Grouping by type (Checking, Savings, Credit Cards, Loans)
+  - Balance projections (30/90/365 day timeframes)
+  - Quick edit balance
+  - **Plaid Connection UI**: Connect accounts to Plaid for automatic balance syncing
+    - "Connect to Plaid" button for each account
+    - Connection status badge, last sync time display
+    - Manual "Sync Now" button for on-demand balance updates
+    - Auto-sync toggle (enabled by default when linking)
+    - Plaid Link modal for bank connection flow
 - **/expenses** - Expenses page with sorting, grouping, bulk import, payment account assignment
 - **/incomes** - Income page with sorting, grouping, deposit account assignment
 - **/transfers** - Transfers page with sorting, grouping, from/to account assignment
@@ -339,7 +383,7 @@ EOF
 - **Note**: Income page uses route `/incomes` (plural) to avoid naming conflict with Income entity class
 
 ### Import/Export Feature
-- **Export**: Exports all core data (Accounts, Expenses, Incomes, Transfers) to JSON file
+- **Export**: Exports all core data (Categories, Accounts, Expenses, Incomes, Transfers, PlaidItems, PlaidAccounts, AccountPlaidMappings) to JSON file
   - Transactions are NOT exported (they're generated from recurring items)
   - Uses polymorphic JSON serialization for Account TPT inheritance
   - Filename format: `budget-backup-{date}-{time}.json`
@@ -348,12 +392,24 @@ EOF
   - Shows preview of data to be imported (entity counts)
   - Requires confirmation checkbox before import
   - Clears all existing data first (destructive operation)
+  - **Foreign Key Remapping**: Database assigns new IDs during import, so all foreign keys are remapped:
+    - Categories imported first, old→new ID mapping created
+    - Accounts imported second, old→new ID mapping created
+    - Expenses, Incomes, Transfers: `CategoryId` remapped to new category IDs
+    - Expenses: `PaymentAccountId` remapped to new account IDs (if exists)
+    - Incomes: `DepositAccountId` remapped to new account IDs (if exists)
+    - Transfers: `FromAccountId` and `ToAccountId` remapped to new account IDs (if exist)
+  - **DateTime Handling**: All DateTime fields converted to UTC for PostgreSQL compatibility
   - Automatically regenerates projected transactions after import
   - Supports drag-and-drop and file upload
   - Located in modal on Dashboard page
-- **Service**: `ImportExportService` handles serialization/deserialization and data management
+- **Service**: `ImportExportService` (BudgetApp.Application/Services/ImportExportService.cs)
+  - Handles JSON serialization/deserialization and data management
+  - Uses transaction for atomic import (all-or-nothing)
+  - `AccountPolymorphicConverter` custom JSON converter for TPT inheritance
 - **DTO**: `BudgetDataExport` contains all exportable entities plus metadata (export date, version, summary counts)
 - **JavaScript**: `downloadFile()` function in `wwwroot/app.js` triggers browser download
+- **Testing**: See `ImportExportIntegrationTests.cs` and `PostgreSQLCompatibilityTests.cs` for test coverage
 
 ### DataTable State Persistence
 - **Purpose**: Maintains filter, sort, and grouping state when navigating between pages
@@ -388,23 +444,50 @@ EOF
     - One PlaidItem can have multiple PlaidAccounts
   - **PlaidAccount**: Stores account data from Plaid (balances, account details)
     - Linked to PlaidItem via `PlaidItemId`
-    - Contains Plaid's account ID, name, type, balances, etc.
+    - Contains Plaid's account ID, name, type, balances, last sync date, etc.
   - **AccountPlaidMapping**: Links BudgetApp accounts to Plaid accounts
     - One-to-one mapping between Account and PlaidAccount
-    - Controls auto-sync settings per account
+    - Controls auto-sync settings per account (`AutoSyncEnabled` flag)
 - **Services**:
-  - **PlaidService**: Handles Plaid API communication
+  - **PlaidService** (`IPlaidService` / `PlaidService.cs`): Handles Plaid API communication
     - `GetLinkTokenAsync()`: Creates Plaid Link token for UI
     - `ExchangePublicTokenAsync()`: Exchanges public token for access token and creates PlaidItem
     - `SyncPlaidAccountsAsync()`: Fetches and stores all accounts from a PlaidItem
     - `UpdateBalancesAsync()`: Updates balances for all accounts in a PlaidItem
-  - **BalanceSyncService**: Orchestrates balance syncing between Plaid and BudgetApp
+    - `RemovePlaidItemAsync()`: Removes a PlaidItem and associated data
+  - **BalanceSyncService** (`IBalanceSyncService` / `BalanceSyncService.cs`): Orchestrates balance syncing between Plaid and BudgetApp
     - `SyncAccountBalanceAsync()`: Syncs a single BudgetApp account from its linked Plaid account
     - `SyncAllAccountsAsync()`: Syncs all accounts with auto-sync enabled
     - `LinkAccountToPlaidAsync()`: Creates mapping between BudgetApp account and Plaid account
     - `UnlinkAccountFromPlaidAsync()`: Removes Plaid linking
-- **Configuration**: Plaid settings in `appsettings.json` under "Plaid" section (ClientId, Secret, Environment)
-- **JavaScript Integration**: `wwwroot/app.js` contains `initPlaidLink()` function for Plaid Link UI
+    - `GetSyncStatusAsync()`: Gets sync status for an account
+- **UI Implementation** (on `/accounts` page - `Accounts.razor`):
+  - **Connection Flow**:
+    1. User clicks "Connect to Plaid" button next to an account
+    2. `ConnectAccountToPlaid()` method called → gets link token from backend
+    3. JavaScript `initPlaidLink()` opens Plaid Link modal (hosted by Plaid)
+    4. User selects bank and authenticates with credentials
+    5. `OnPlaidSuccess()` callback receives public token → exchanges for access token
+    6. Backend syncs all accounts from that bank → shows selection list in modal
+    7. User selects which Plaid account to link to the BudgetApp account
+    8. `SelectPlaidAccount()` creates AccountPlaidMapping with auto-sync enabled by default
+  - **Connected Account Display** (shows for linked accounts):
+    - Green "Connected" badge with checkmark icon
+    - Last sync time in relative format ("Just now", "5m ago", "2d ago", "Nov 13")
+    - "Sync Now" button (refresh icon) → calls `SyncAccountBalance()`
+    - Auto-sync toggle button (lightning bolt icon) → green when enabled, calls `ToggleAutoSync()`
+  - **JavaScript Interop**: Uses `DotNetObjectReference` and `[JSInvokable]` methods for Plaid Link callbacks
+  - **Error Handling**: Modal shows errors with retry button
+- **Repositories** (accessed via `IUnitOfWork`):
+  - `IPlaidItemRepository` / `PlaidItemRepository`
+  - `IPlaidAccountRepository` / `PlaidAccountRepository`
+  - `IAccountPlaidMappingRepository` / `AccountPlaidMappingRepository`
+- **Configuration**: Plaid settings in `appsettings.json` under "Plaid" section:
+  - `ClientId`: Plaid client ID
+  - `Secret`: Plaid secret key
+  - `Environment`: "sandbox", "development", or "production"
+  - `RedirectUri`: OAuth redirect URI (optional)
+- **JavaScript**: `wwwroot/app.js` contains `initPlaidLink()` function that loads Plaid Link SDK and handles callbacks
 - **Data Isolation**: Plaid data is stored separately and linked via IDs - makes it easy to swap providers or disconnect
 
 ### General
