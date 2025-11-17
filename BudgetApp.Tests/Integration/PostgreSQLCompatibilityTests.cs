@@ -162,9 +162,9 @@ public class PostgreSQLCompatibilityTests
         // Categories: CreatedDate, UpdatedDate (nullable)
         // Account (base): CreatedDate, UpdatedDate (nullable)
         // CreditCardAccount: LastStatementDate (nullable)
-        // Expense: CreatedDate, UpdatedDate (nullable), StartDate, EndDate (nullable)
-        // Income: CreatedDate, UpdatedDate (nullable), StartDate, EndDate (nullable)
-        // Transfer: CreatedDate, UpdatedDate (nullable), StartDate, EndDate (nullable)
+        // Expense: CreatedDate, UpdatedDate (nullable), StartDate, EndDate (nullable), CategoryId FK
+        // Income: CreatedDate, UpdatedDate (nullable), StartDate, EndDate (nullable), CategoryId FK
+        // Transfer: CreatedDate, UpdatedDate (nullable), StartDate, EndDate (nullable), CategoryId FK
 
         // Verify all are Unspecified (will cause PostgreSQL errors)
         Assert.All(data.Categories, c =>

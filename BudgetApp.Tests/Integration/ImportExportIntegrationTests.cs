@@ -139,6 +139,7 @@ public class ImportExportIntegrationTests : IDisposable
       ""isActive"": true,
       ""createdDate"": ""2025-01-01T00:00:00Z"",
       ""updatedDate"": null,
+      ""categoryId"": 1,
       ""fromAccountId"": 1,
       ""toAccountId"": 3
     }
@@ -199,6 +200,9 @@ public class ImportExportIntegrationTests : IDisposable
         var transfers = (await _unitOfWork.Transfers.GetAllAsync()).ToList();
         Assert.Single(transfers);
         Assert.Equal("Savings Transfer", transfers[0].Name);
+        Assert.Equal(500m, transfers[0].Amount);
+        // Verify CategoryId FK was remapped and exists
+        Assert.Contains(categories, c => c.Id == transfers[0].CategoryId);
     }
 
     [Fact]
