@@ -188,24 +188,161 @@ dotnet ef migrations remove --project BudgetApp.Infrastructure --startup-project
 ```
 
 ### Testing
+
+**IMPORTANT**: Run ALL tests after EVERY code change. Tests must pass before committing.
+
+**Test Project**: `BudgetApp.Tests` uses xUnit, Moq, and EF Core InMemory provider for unit and integration testing.
+
+**Testing Requirements**:
+- **Code Coverage**: Minimum 99% code coverage required
+- **Test Philosophy**: Tests should model real-world user behavior and follow actual user flows
+- **Focus**: User experience - tests validate the application functions as users expect
+- **Approach**: Input → Output → Path testing focusing on complete user scenarios
+
+#### Running Tests
+
 ```bash
-# Run all tests
+# Run all tests (REQUIRED after every change)
 dotnet test BudgetApp.Tests/BudgetApp.Tests.csproj
 
 # Run tests with detailed output
 dotnet test BudgetApp.Tests/BudgetApp.Tests.csproj --verbosity normal
 
-# Run specific test
+# Run specific test class
 dotnet test --filter "FullyQualifiedName~ImportExportServiceTests"
+
+# Run specific test method
+dotnet test --filter "FullyQualifiedName~ImportExportServiceTests.RealExportFile_WithAllAccountTypes_ShouldImportSuccessfully"
 ```
 
-**Test Project**: BudgetApp.Tests uses xUnit, Moq, and EF Core InMemory provider for unit testing.
+#### Code Coverage
 
-**Key Test Coverage**:
-- Import/Export Service: Tests JSON serialization/deserialization with TPT inheritance
-- Account polymorphism: Tests all account types (Checking, Savings, CreditCard, Loan)
-- Foreign key remapping: Tests that IDs are correctly remapped during import
-- Round-trip testing: Export→Import preserves all data
+**CRITICAL**: Maintain >99% code coverage at all times.
+
+```bash
+# Install coverage tool (one time)
+dotnet tool install --global dotnet-coverage
+
+# Run tests with code coverage
+dotnet test BudgetApp.Tests/BudgetApp.Tests.csproj --collect:"XPlat Code Coverage"
+
+# Generate coverage report (install reportgenerator first)
+dotnet tool install --global dotnet-reportgenerator-globaltool
+
+# After running tests with coverage, generate HTML report
+reportgenerator -reports:"BudgetApp.Tests/TestResults/**/coverage.cobertura.xml" -targetdir:"coveragereport" -reporttypes:Html
+
+# View coverage report (open in browser)
+# Windows:
+start coveragereport/index.html
+# macOS:
+open coveragereport/index.html
+# Linux:
+xdg-open coveragereport/index.html
+
+# Generate coverage summary in terminal
+dotnet test BudgetApp.Tests/BudgetApp.Tests.csproj /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura
+```
+
+**Coverage Metrics to Monitor**:
+- Line Coverage: >99%
+- Branch Coverage: >95%
+- Method Coverage: 100%
+
+#### Test Organization
+
+**Unit Tests** (`BudgetApp.Tests/Unit/`): Test individual components in isolation
+- Service layer tests (AccountService, TransactionService, etc.)
+- Repository tests (mocked database)
+- Business logic validation
+- Edge case handling
+
+**Integration Tests** (`BudgetApp.Tests/Integration/`): Test complete user flows
+- `ImportExportIntegrationTests`: Full export→import→verify cycles
+- `PostgreSQLCompatibilityTests`: Database-specific validation (DateTime UTC, FK constraints)
+- End-to-end scenarios mimicking real user actions
+- Multi-step operations with database interaction
+
+#### Test Writing Guidelines
+
+**User-Centric Testing**: All tests should model real user scenarios
+
+```csharp
+[Fact]
+public async Task UserCreatesExpenseAndLinksToAccount_ShouldGenerateProjectedTransactions()
+{
+    // Arrange - User has an account and wants to add a recurring expense
+    var account = await CreateCheckingAccount("Primary Checking", 1000m);
+    var category = await CreateCategory("Housing");
+
+    // Act - User creates monthly rent expense
+    var expense = new Expense
+    {
+        Name = "Rent",
+        Amount = 1500m,
+        Frequency = "Monthly",
+        PaymentAccountId = account.Id,
+        CategoryId = category.Id,
+        StartDate = new DateTime(2025, 1, 1)
+    };
+    await _expenseService.CreateExpenseAsync(expense);
+
+    // User triggers transaction generation
+    var transactionsCreated = await _transactionService.GenerateProjectedTransactionsAsync(90);
+
+    // Assert - Verify user sees expected transactions for next 3 months
+    Assert.True(transactionsCreated >= 3, "User should see at least 3 monthly rent transactions");
+
+    var transactions = await _transactionService.GetTransactionsByExpenseIdAsync(expense.Id);
+    Assert.All(transactions, t =>
+    {
+        Assert.Equal(-1500m, t.Amount); // Expense = negative
+        Assert.Equal(account.Id, t.AccountId);
+    });
+}
+```
+
+**Key Testing Principles**:
+1. **Arrange**: Set up user's initial state (accounts, categories, settings)
+2. **Act**: Perform user action (create expense, import data, sync balance)
+3. **Assert**: Verify application behaves as user expects
+
+**Test Naming Convention**: `UserAction_Condition_ExpectedOutcome`
+- `UserImportsData_WithMismatchedIds_ShouldRemapForeignKeys`
+- `UserConnectsPlaidAccount_WithValidToken_ShouldLinkAndEnableAutoSync`
+- `UserDeletesAccount_WithPendingTransactions_ShouldSetForeignKeysToNull`
+
+**Real-World Scenarios to Test**:
+- Complete user workflows (create account → add expense → view projection)
+- Error handling (invalid input, network failures, database errors)
+- Edge cases (null values, empty lists, concurrent operations)
+- Data migrations (SQLite → PostgreSQL, import old export files)
+- Multi-user scenarios (if applicable)
+- Performance (large datasets, complex calculations)
+
+**Current Test Coverage**:
+- ✅ Import/Export: JSON serialization/deserialization with TPT inheritance
+- ✅ Account polymorphism: All account types (Checking, Savings, CreditCard, Loan)
+- ✅ Foreign key remapping: CategoryId and AccountId remapping during import
+- ✅ PostgreSQL compatibility: DateTime UTC handling, FK constraints
+- ✅ Round-trip testing: Export→Import preserves all data
+- 🔄 **Need to add**: Plaid integration tests, balance sync workflows, UI component tests
+
+#### Before Committing
+
+**MANDATORY CHECKLIST**:
+1. ✅ Run all tests: `dotnet test BudgetApp.Tests/BudgetApp.Tests.csproj`
+2. ✅ All tests pass (0 failed)
+3. ✅ Generate coverage report: Verify >99% coverage
+4. ✅ Review coverage gaps: Add tests for any uncovered code
+5. ✅ Test realistic user scenarios: Ensure new code has integration tests
+6. ✅ Update CLAUDE.md: Document any new testing patterns or requirements
+
+**If Tests Fail**:
+- DO NOT commit
+- Fix the failing tests or the code causing failures
+- Re-run tests until all pass
+- Verify coverage hasn't decreased
 
 ### Migrating Between SQLite and PostgreSQL
 
@@ -261,15 +398,34 @@ git log --oneline
 
 ## Development Workflow
 
-**IMPORTANT**: When implementing changes to this codebase:
+**IMPORTANT**: When implementing changes to this codebase, follow this workflow:
 
-1. **Update CLAUDE.md**: After implementing any new feature, pattern, or significant change, you MUST update this CLAUDE.md file with:
+1. **Implement Feature**: Write the code for the new feature or bug fix
+
+2. **Write Tests**: Create comprehensive tests that:
+   - Model real user behavior and workflows
+   - Cover all code paths (>99% coverage required)
+   - Test edge cases and error scenarios
+   - Follow naming convention: `UserAction_Condition_ExpectedOutcome`
+
+3. **Run Tests**: Execute all tests and verify:
+   ```bash
+   dotnet test BudgetApp.Tests/BudgetApp.Tests.csproj
+   ```
+   - All tests must pass (0 failed)
+   - Coverage must be >99%
+
+4. **Update CLAUDE.md**: After implementing and testing, update this file with:
    - New entities or services in the appropriate sections
    - New UI pages/routes in the UI Pages and Routes section
    - New patterns or important implementation details
    - Any breaking changes or migration notes
+   - New testing patterns or test coverage areas
 
-2. **Commit Changes**: After completing the implementation AND updating CLAUDE.md, create a git commit following the guidelines below
+5. **Commit Changes**: After implementation, testing, AND updating CLAUDE.md:
+   - Stage changes: `git add .`
+   - Create descriptive commit following guidelines below
+   - Commit message must mention testing if tests were added
 
 ## Version Control Workflow
 
@@ -286,14 +442,23 @@ git log --oneline
 
 ### When to Commit
 
+**CRITICAL**: ALWAYS run all tests before committing. All tests must pass and coverage must be >99%.
+
 Commit after:
-- Adding a new feature or component
-- Fixing a bug
-- Refactoring code
-- Adding or modifying entities
-- Creating or updating migrations
-- Making significant configuration changes
+- Adding a new feature or component (with tests)
+- Fixing a bug (with regression test)
+- Refactoring code (tests still pass)
+- Adding or modifying entities (with integration tests)
+- Creating or updating migrations (with migration tests)
+- Making significant configuration changes (with configuration tests)
 - Updating documentation (including this CLAUDE.md file)
+
+**Pre-Commit Checklist**:
+1. ✅ All tests pass: `dotnet test BudgetApp.Tests/BudgetApp.Tests.csproj`
+2. ✅ Code coverage >99%
+3. ✅ New code has corresponding tests
+4. ✅ Tests follow user-centric patterns
+5. ✅ CLAUDE.md updated with changes
 
 ### Commit Message Guidelines
 
