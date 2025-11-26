@@ -28,7 +28,7 @@ services:
     environment:
       - ASPNETCORE_ENVIRONMENT=Production
       - ASPNETCORE_URLS=http://+:8080
-      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=budgetapp;Username=budgetapp;Password=budgetapp_password_change_in_production
+      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=budgetapp;Username=budgetapp;Password=budgetapp_password_change_in_production;Include Error Detail=true
     ports:
       - "5000:8080"
     depends_on:

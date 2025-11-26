@@ -194,7 +194,8 @@ public class TransactionService : ITransactionService
                             transfer.ToAccountId.Value,
                             currentDate,
                             transfer.DynamicAmountType,
-                            existingTransactions);
+                            existingTransactions,
+                            transfer.Id);
                     }
 
                     // Create the "from" transaction (negative)
@@ -351,7 +352,8 @@ public class TransactionService : ITransactionService
         int toAccountId,
         DateTime transferDate,
         string? dynamicAmountType,
-        IEnumerable<Transaction> existingTransactions)
+        IEnumerable<Transaction> existingTransactions,
+        int? currentTransferId = null)
     {
         // Get the target account
         var account = await _unitOfWork.Accounts.GetByIdAsync(toAccountId);
@@ -359,8 +361,11 @@ public class TransactionService : ITransactionService
             return 0;
 
         // Calculate projected balance at the transfer date
+        // IMPORTANT: Exclude transactions from the current transfer to avoid feedback loop
         var relevantTransactions = existingTransactions
-            .Where(t => t.AccountId == toAccountId && t.TransactionDate < transferDate)
+            .Where(t => t.AccountId == toAccountId &&
+                       t.TransactionDate < transferDate &&
+                       t.TransferId != currentTransferId)
             .OrderBy(t => t.TransactionDate)
             .ToList();
 
