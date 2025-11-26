@@ -70,7 +70,7 @@ public class TransactionService : ITransactionService
         // Convert to List so we can add newly created transactions for accurate dynamic amount calculations
         var existingTransactions = (await _unitOfWork.Transactions.GetAllAsync()).ToList();
 
-        var today = DateTime.Today;
+        var today = DateTime.UtcNow.Date;
         var endDate = today.AddDays(daysAhead);
         var transactionsCreated = 0;
 
@@ -100,9 +100,9 @@ public class TransactionService : ITransactionService
                         ExpenseId = expense.Id,
                         Amount = -expense.Amount, // Negative for expenses
                         Description = expense.Name,
-                        Category = expense.Category,
+                        CategoryId = expense.CategoryId,
                         TransactionType = "Expense",
-                        TransactionDate = currentDate,
+                        TransactionDate = DateTime.SpecifyKind(currentDate, DateTimeKind.Utc),
                         IsRecurring = true,
                         CreatedDate = DateTime.UtcNow
                     };
@@ -146,9 +146,9 @@ public class TransactionService : ITransactionService
                         IncomeId = income.Id,
                         Amount = income.Amount, // Positive for income
                         Description = income.Name,
-                        Category = income.Category,
+                        CategoryId = income.CategoryId,
                         TransactionType = "Income",
-                        TransactionDate = currentDate,
+                        TransactionDate = DateTime.SpecifyKind(currentDate, DateTimeKind.Utc),
                         IsRecurring = true,
                         CreatedDate = DateTime.UtcNow
                     };
@@ -208,7 +208,7 @@ public class TransactionService : ITransactionService
                             $"{transfer.Name} ({(transfer.DynamicAmountType == "StatementBalance" ? "Statement Balance" : "Current Balance")})" :
                             transfer.Name,
                         TransactionType = "Transfer",
-                        TransactionDate = currentDate,
+                        TransactionDate = DateTime.SpecifyKind(currentDate, DateTimeKind.Utc),
                         IsRecurring = true,
                         CreatedDate = DateTime.UtcNow
                     };
@@ -226,7 +226,7 @@ public class TransactionService : ITransactionService
                             $"{transfer.Name} ({(transfer.DynamicAmountType == "StatementBalance" ? "Statement Balance" : "Current Balance")})" :
                             transfer.Name,
                         TransactionType = "Transfer",
-                        TransactionDate = currentDate,
+                        TransactionDate = DateTime.SpecifyKind(currentDate, DateTimeKind.Utc),
                         IsRecurring = true,
                         CreatedDate = DateTime.UtcNow
                     };
@@ -289,7 +289,7 @@ public class TransactionService : ITransactionService
                         Description = $"Loan payment - ${payment.PrincipalPortion:F2} principal + ${payment.InterestPortion:F2} interest",
                         CategoryId = 1, // TODO: Use a dedicated "Loan Payment" category
                         TransactionType = "Transfer",
-                        TransactionDate = payment.PaymentDate,
+                        TransactionDate = DateTime.SpecifyKind(payment.PaymentDate, DateTimeKind.Utc),
                         IsRecurring = true,
                         CreatedDate = DateTime.UtcNow
                     };
@@ -305,7 +305,7 @@ public class TransactionService : ITransactionService
                         Description = $"Loan payment received - ${payment.PrincipalPortion:F2} principal",
                         CategoryId = 1, // TODO: Use a dedicated "Loan Payment" category
                         TransactionType = "Transfer",
-                        TransactionDate = payment.PaymentDate,
+                        TransactionDate = DateTime.SpecifyKind(payment.PaymentDate, DateTimeKind.Utc),
                         IsRecurring = true,
                         CreatedDate = DateTime.UtcNow
                     };
@@ -331,14 +331,14 @@ public class TransactionService : ITransactionService
         var transactions = await _unitOfWork.Transactions.GetTransactionsByAccountAsync(accountId);
 
         // Return only future transactions
-        return transactions.Where(t => t.TransactionDate >= DateTime.Today)
+        return transactions.Where(t => t.TransactionDate >= DateTime.UtcNow.Date)
                           .OrderBy(t => t.TransactionDate);
     }
 
     public async Task ClearProjectedTransactionsAsync()
     {
         var allTransactions = await _unitOfWork.Transactions.GetAllAsync();
-        var futureTransactions = allTransactions.Where(t => t.TransactionDate >= DateTime.Today).ToList();
+        var futureTransactions = allTransactions.Where(t => t.TransactionDate >= DateTime.UtcNow.Date).ToList();
 
         if (futureTransactions.Any())
         {
@@ -419,7 +419,7 @@ public class TransactionService : ITransactionService
 
         // Get all statement days between today and transfer date
         var statementDays = new List<DateTime>();
-        var checkDate = DateTime.Today;
+        var checkDate = DateTime.UtcNow.Date;
         while (checkDate < transferDate)
         {
             if (IsStatementDay(checkDate, creditCard.StatementDay))
@@ -431,7 +431,7 @@ public class TransactionService : ITransactionService
         var allItems = new List<(DateTime date, Transaction? trans, bool isStatementClose)>();
 
         // Add all real transactions before transfer date
-        foreach (var t in transactions.Where(t => t.TransactionDate >= DateTime.Today && t.TransactionDate < transferDate))
+        foreach (var t in transactions.Where(t => t.TransactionDate >= DateTime.UtcNow.Date && t.TransactionDate < transferDate))
             allItems.Add((t.TransactionDate, t, false));
 
         // Add synthetic statement close events
