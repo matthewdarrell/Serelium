@@ -1,4 +1,4 @@
-using BudgetApp.Application.Interfaces;
+﻿using BudgetApp.Application.Interfaces;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Interfaces;
 
@@ -63,262 +63,66 @@ public class TransactionService : ITransactionService
 
     public async Task<int> GenerateProjectedTransactionsAsync(int daysAhead = 365)
     {
-        var activeExpenses = await _unitOfWork.Expenses.GetActiveExpensesAsync();
-        var activeIncomes = await _unitOfWork.Incomes.GetActiveIncomesAsync();
-        var activeTransfers = await _unitOfWork.Transfers.GetActiveTransfersAsync();
+        // Step 1: Get all future transactions sorted by date
+        var allTransactions = await BuildAllProjectedTransactionsSortedByDate(daysAhead);
 
-        // Convert to List so we can add newly created transactions for accurate dynamic amount calculations
-        var existingTransactions = (await _unitOfWork.Transactions.GetAllAsync()).ToList();
+        // Step 2: Load starting balances from database (this is "row 0")
+        var currentBalances = await LoadStartingBalancesFromDatabase();
 
-        var today = DateTime.UtcNow.Date;
-        var endDate = today.AddDays(daysAhead);
-        var transactionsCreated = 0;
+        // Step 3: Load existing transactions to avoid duplicates
+        var existingTransactions = (await _unitOfWork.Transactions.GetAllAsync())
+            .Where(t => t.TransactionDate >= DateTime.UtcNow.Date)
+            .ToList();
 
-        // Generate transactions from Expenses
-        foreach (var expense in activeExpenses)
+        // Step 4: Go through each transaction one by one, like rows in a spreadsheet
+        int transactionsCreated = 0;
+        foreach (var transaction in allTransactions)
         {
-            // Skip expenses without a payment account
-            if (!expense.PaymentAccountId.HasValue)
-                continue;
-
-            // Generate transactions for each occurrence within the date range
-            var currentDate = expense.NextDueDate;
-
-            while (currentDate <= endDate)
+            // Check if this transaction already exists in the database
+            bool alreadyExists = DoesTransactionAlreadyExist(transaction, existingTransactions);
+            if (alreadyExists)
             {
-                // Check if transaction already exists for this expense and date
-                var exists = existingTransactions.Any(t =>
-                    t.ExpenseId == expense.Id &&
-                    t.AccountId == expense.PaymentAccountId &&
-                    t.TransactionDate.Date == currentDate.Date);
+                // Skip creating it, but still update balances for the next row
+                UpdateBalancesForExistingTransaction(transaction, currentBalances);
+                continue;
+            }
 
-                if (!exists)
-                {
-                    var transaction = new Transaction
-                    {
-                        AccountId = expense.PaymentAccountId.Value,
-                        ExpenseId = expense.Id,
-                        Amount = -expense.Amount, // Negative for expenses
-                        Description = expense.Name,
-                        CategoryId = expense.CategoryId,
-                        TransactionType = "Expense",
-                        TransactionDate = DateTime.SpecifyKind(currentDate, DateTimeKind.Utc),
-                        IsRecurring = true,
-                        CreatedDate = DateTime.UtcNow
-                    };
-
-                    var created = await _unitOfWork.Transactions.AddAsync(transaction);
-                    existingTransactions.Add(created);
+            // Look at the transaction type and call the right calculation function
+            switch (transaction.Type)
+            {
+                case "Expense":
+                    await ProcessExpenseTransaction(transaction, currentBalances);
                     transactionsCreated++;
-                }
-
-                // Calculate next occurrence
-                currentDate = CalculateNextOccurrence(currentDate, expense.Frequency);
-
-                // Break if we've passed the end date or if expense has an end date
-                if (expense.EndDate.HasValue && currentDate > expense.EndDate.Value)
                     break;
-            }
-        }
 
-        // Generate transactions from Incomes
-        foreach (var income in activeIncomes)
-        {
-            // Skip incomes without a deposit account
-            if (!income.DepositAccountId.HasValue)
-                continue;
-
-            var currentDate = income.NextDueDate;
-
-            while (currentDate <= endDate)
-            {
-                // Check if transaction already exists for this income and date
-                var exists = existingTransactions.Any(t =>
-                    t.IncomeId == income.Id &&
-                    t.AccountId == income.DepositAccountId &&
-                    t.TransactionDate.Date == currentDate.Date);
-
-                if (!exists)
-                {
-                    var transaction = new Transaction
-                    {
-                        AccountId = income.DepositAccountId.Value,
-                        IncomeId = income.Id,
-                        Amount = income.Amount, // Positive for income
-                        Description = income.Name,
-                        CategoryId = income.CategoryId,
-                        TransactionType = "Income",
-                        TransactionDate = DateTime.SpecifyKind(currentDate, DateTimeKind.Utc),
-                        IsRecurring = true,
-                        CreatedDate = DateTime.UtcNow
-                    };
-
-                    var created = await _unitOfWork.Transactions.AddAsync(transaction);
-                    existingTransactions.Add(created);
+                case "Income":
+                    await ProcessIncomeTransaction(transaction, currentBalances);
                     transactionsCreated++;
-                }
+                    break;
 
-                // Calculate next occurrence
-                currentDate = CalculateNextOccurrence(currentDate, income.Frequency);
+                case "StaticTransfer":
+                    await ProcessStaticTransferTransaction(transaction, currentBalances);
+                    transactionsCreated += 2; // Two transactions for a transfer
+                    break;
 
-                // Break if we've passed the end date or if income has an end date
-                if (income.EndDate.HasValue && currentDate > income.EndDate.Value)
+                case "DynamicTransfer":
+                    await ProcessDynamicTransferTransaction(transaction, currentBalances);
+                    transactionsCreated += 2; // Two transactions for a transfer
+                    break;
+
+                case "StatementClose":
+                    ProcessStatementCloseEvent(transaction, currentBalances);
+                    // No transaction created for statement closes
+                    break;
+
+                case "Loan":
+                    await ProcessLoanPaymentTransaction(transaction, currentBalances);
+                    transactionsCreated += 2; // Payment from account + credit to loan
                     break;
             }
         }
 
-        // Generate transactions from Transfers
-        foreach (var transfer in activeTransfers)
-        {
-            // Skip transfers without both accounts
-            if (!transfer.FromAccountId.HasValue || !transfer.ToAccountId.HasValue)
-                continue;
-
-            var currentDate = transfer.NextDueDate;
-
-            while (currentDate <= endDate)
-            {
-                // Check if transaction already exists for this transfer and date
-                var exists = existingTransactions.Any(t =>
-                    t.TransferId == transfer.Id &&
-                    t.TransactionDate.Date == currentDate.Date);
-
-                if (!exists)
-                {
-                    // Calculate the transfer amount (static or dynamic)
-                    decimal transferAmount = transfer.Amount;
-
-                    if (transfer.UseDynamicAmount && transfer.ToAccountId.HasValue)
-                    {
-                        transferAmount = await CalculateDynamicTransferAmountAsync(
-                            transfer.ToAccountId.Value,
-                            currentDate,
-                            transfer.DynamicAmountType,
-                            existingTransactions,
-                            transfer.Id);
-                    }
-
-                    // Create the "from" transaction (negative)
-                    var fromTransaction = new Transaction
-                    {
-                        AccountId = transfer.FromAccountId.Value,
-                        TransferId = transfer.Id,
-                        CategoryId = transfer.CategoryId, // Use transfer's category
-                        Amount = -transferAmount, // Negative for outgoing
-                        Description = transfer.UseDynamicAmount ?
-                            $"{transfer.Name} ({(transfer.DynamicAmountType == "StatementBalance" ? "Statement Balance" : "Current Balance")})" :
-                            transfer.Name,
-                        TransactionType = "Transfer",
-                        TransactionDate = DateTime.SpecifyKind(currentDate, DateTimeKind.Utc),
-                        IsRecurring = true,
-                        CreatedDate = DateTime.UtcNow
-                    };
-
-                    var createdFrom = await _unitOfWork.Transactions.AddAsync(fromTransaction);
-
-                    // Create the "to" transaction (positive)
-                    var toTransaction = new Transaction
-                    {
-                        AccountId = transfer.ToAccountId.Value,
-                        TransferId = transfer.Id,
-                        CategoryId = transfer.CategoryId, // Use transfer's category
-                        Amount = transferAmount, // Positive for incoming
-                        Description = transfer.UseDynamicAmount ?
-                            $"{transfer.Name} ({(transfer.DynamicAmountType == "StatementBalance" ? "Statement Balance" : "Current Balance")})" :
-                            transfer.Name,
-                        TransactionType = "Transfer",
-                        TransactionDate = DateTime.SpecifyKind(currentDate, DateTimeKind.Utc),
-                        IsRecurring = true,
-                        CreatedDate = DateTime.UtcNow
-                    };
-
-                    var createdTo = await _unitOfWork.Transactions.AddAsync(toTransaction);
-
-                    // Link them together via TransferPairedId
-                    // Note: Since AddAsync may not immediately set the Id, we'll need to save first
-                    await _unitOfWork.SaveChangesAsync();
-
-                    // Now update the TransferPairedId references
-                    createdFrom.TransferPairedId = createdTo.Id;
-                    createdTo.TransferPairedId = createdFrom.Id;
-
-                    await _unitOfWork.Transactions.UpdateAsync(createdFrom);
-                    await _unitOfWork.Transactions.UpdateAsync(createdTo);
-
-                    // Add to existing transactions so subsequent transfers account for this payment
-                    existingTransactions.Add(createdFrom);
-                    existingTransactions.Add(createdTo);
-
-                    transactionsCreated += 2;
-                }
-
-                // Calculate next occurrence
-                currentDate = CalculateNextOccurrence(currentDate, transfer.Frequency);
-
-                // Break if we've passed the end date or if transfer has an end date
-                if (transfer.EndDate.HasValue && currentDate > transfer.EndDate.Value)
-                    break;
-            }
-        }
-
-        // Generate transactions from Loans
-        var activeLoans = await _loanService.GetActiveLoansAsync();
-        foreach (var loan in activeLoans)
-        {
-            // Skip loans without a payment account
-            if (!loan.PaymentAccountId.HasValue)
-                continue;
-
-            // Get amortization schedule (limited to daysAhead)
-            var schedule = await _loanService.GetAmortizationScheduleAsync(loan.Id, maxPayments: 360);
-
-            foreach (var payment in schedule.Where(p => p.PaymentDate <= endDate))
-            {
-                // Check if transaction already exists for this loan payment
-                var exists = existingTransactions.Any(t =>
-                    t.AccountId == loan.PaymentAccountId &&
-                    t.Description.Contains($"Loan payment") &&
-                    t.TransactionDate.Date == payment.PaymentDate.Date);
-
-                if (!exists)
-                {
-                    // Create payment transaction (from payment account to loan account)
-                    var paymentTransaction = new Transaction
-                    {
-                        AccountId = loan.PaymentAccountId.Value,
-                        Amount = -payment.PaymentAmount, // Negative - money leaving payment account
-                        Description = $"Loan payment - ${payment.PrincipalPortion:F2} principal + ${payment.InterestPortion:F2} interest",
-                        CategoryId = 1, // TODO: Use a dedicated "Loan Payment" category
-                        TransactionType = "Transfer",
-                        TransactionDate = DateTime.SpecifyKind(payment.PaymentDate, DateTimeKind.Utc),
-                        IsRecurring = true,
-                        CreatedDate = DateTime.UtcNow
-                    };
-
-                    var createdPayment = await _unitOfWork.Transactions.AddAsync(paymentTransaction);
-                    existingTransactions.Add(createdPayment);
-
-                    // Create corresponding credit to loan account (reduces loan balance)
-                    var loanCreditTransaction = new Transaction
-                    {
-                        AccountId = loan.Id,
-                        Amount = payment.PrincipalPortion, // Only principal reduces loan balance
-                        Description = $"Loan payment received - ${payment.PrincipalPortion:F2} principal",
-                        CategoryId = 1, // TODO: Use a dedicated "Loan Payment" category
-                        TransactionType = "Transfer",
-                        TransactionDate = DateTime.SpecifyKind(payment.PaymentDate, DateTimeKind.Utc),
-                        IsRecurring = true,
-                        CreatedDate = DateTime.UtcNow
-                    };
-
-                    var createdLoanCredit = await _unitOfWork.Transactions.AddAsync(loanCreditTransaction);
-                    existingTransactions.Add(createdLoanCredit);
-
-                    transactionsCreated += 2;
-                }
-            }
-        }
-
+        // Step 5: Save all the transactions we created
         if (transactionsCreated > 0)
         {
             await _unitOfWork.SaveChangesAsync();
@@ -348,135 +152,753 @@ public class TransactionService : ITransactionService
         }
     }
 
-    private async Task<decimal> CalculateDynamicTransferAmountAsync(
-        int toAccountId,
-        DateTime transferDate,
-        string? dynamicAmountType,
-        IEnumerable<Transaction> existingTransactions,
-        int? currentTransferId = null)
+    // ============================================================================
+    // SIMPLE DATA CLASSES - Represent rows in our spreadsheet
+    // ============================================================================
+
+    /// <summary>
+    /// Represents a single projected transaction (one row in the spreadsheet)
+    /// </summary>
+    private class ProjectedTransaction
     {
-        // Get the target account
-        var account = await _unitOfWork.Accounts.GetByIdAsync(toAccountId);
-        if (account == null)
-            return 0;
+        public DateTime Date { get; set; }
+        public string Type { get; set; } = string.Empty; // "Expense", "Income", "StaticTransfer", "DynamicTransfer", "StatementClose", "Loan"
+        public int AccountId { get; set; }
+        public decimal Amount { get; set; }
+        public int? FromAccountId { get; set; } // For transfers
+        public int? ToAccountId { get; set; }   // For transfers
+        public string? PaymentType { get; set; } // "CurrentBalance" or "StatementBalance" for dynamic transfers
+        public int? CategoryId { get; set; }
+        public string? Description { get; set; }
 
-        // Calculate projected balance at the transfer date
-        // IMPORTANT: Exclude transactions from the current transfer to avoid feedback loop
-        var relevantTransactions = existingTransactions
-            .Where(t => t.AccountId == toAccountId &&
-                       t.TransactionDate < transferDate &&
-                       t.TransferId != currentTransferId)
-            .OrderBy(t => t.TransactionDate)
-            .ToList();
+        // Source IDs for linking back to recurring items
+        public int? ExpenseId { get; set; }
+        public int? IncomeId { get; set; }
+        public int? TransferId { get; set; }
+        public int? LoanId { get; set; }
 
-        decimal projectedBalance;
-
-        if (account is CreditCardAccount creditCard)
-        {
-            // For credit cards, we track debt (CurrentBalance is what you owe)
-            var projectedDebt = creditCard.CurrentBalance;
-
-            // Apply all transactions up to the transfer date
-            foreach (var transaction in relevantTransactions)
-            {
-                // Negative amounts (charges) increase debt, positive amounts (payments) decrease debt
-                projectedDebt -= transaction.Amount;
-            }
-
-            // Determine which balance to use
-            if (dynamicAmountType == "StatementBalance")
-            {
-                // Calculate the statement balance: balance at most recent statement date before transfer
-                var statementBalance = await CalculateStatementBalanceAsync(
-                    creditCard,
-                    transferDate,
-                    relevantTransactions);
-
-                return Math.Abs(statementBalance); // Return absolute value (payment amount is positive)
-            }
-            else // "CurrentBalance" or default
-            {
-                return Math.Abs(projectedDebt); // Return absolute value (payment amount is positive)
-            }
-        }
-        else
-        {
-            // For regular accounts, just calculate running balance
-            projectedBalance = account.Balance;
-
-            foreach (var transaction in relevantTransactions)
-            {
-                projectedBalance += transaction.Amount;
-            }
-
-            return Math.Abs(projectedBalance);
-        }
+        // For loan payments
+        public decimal PrincipalPortion { get; set; }
+        public decimal InterestPortion { get; set; }
     }
 
-    private async Task<decimal> CalculateStatementBalanceAsync(
-        CreditCardAccount creditCard,
-        DateTime transferDate,
-        List<Transaction> transactions)
+    /// <summary>
+    /// Tracks running balances for an account (the "previous row" values)
+    /// </summary>
+    private class AccountBalances
     {
-        // Start with manually entered statement balance and current debt
-        decimal runningStatementBalance = creditCard.StatementBalance;
-        decimal runningDebt = creditCard.CurrentBalance;
+        public decimal CurrentBalance { get; set; }
+        public decimal StatementBalance { get; set; }
+    }
 
-        // Get all statement days between today and transfer date
-        var statementDays = new List<DateTime>();
-        var checkDate = DateTime.UtcNow.Date;
-        while (checkDate < transferDate)
+    // ============================================================================
+    // STEP 1: Build and sort all projected transactions
+    // ============================================================================
+
+    /// <summary>
+    /// Creates a list of all future transactions (expenses, income, transfers, loans) sorted by date.
+    /// This is our "spreadsheet" - one transaction per row.
+    /// </summary>
+    private async Task<List<ProjectedTransaction>> BuildAllProjectedTransactionsSortedByDate(int daysAhead)
+    {
+        var allTransactions = new List<ProjectedTransaction>();
+        var startDate = DateTime.UtcNow.Date;
+        var endDate = startDate.AddDays(daysAhead);
+
+        // Get all active recurring items from the database
+        var expenses = (await _unitOfWork.Expenses.GetAllAsync()).Where(e => e.IsActive);
+        var incomes = (await _unitOfWork.Incomes.GetAllAsync()).Where(i => i.IsActive);
+        var transfers = (await _unitOfWork.Transfers.GetAllAsync()).Where(t => t.IsActive);
+        var loans = await _loanService.GetActiveLoansAsync();
+        var creditCards = await _unitOfWork.Accounts.GetAccountsByTypeAsync<CreditCardAccount>();
+
+        // Project all expenses
+        foreach (var expense in expenses)
         {
-            if (IsStatementDay(checkDate, creditCard.StatementDay))
-                statementDays.Add(checkDate);
-            checkDate = checkDate.AddDays(1);
+            if (!expense.PaymentAccountId.HasValue)
+                continue;
+
+            var currentDate = expense.StartDate;
+
+            // Advance to first occurrence on or after start date
+            while (currentDate < startDate)
+            {
+                currentDate = CalculateNextOccurrence(currentDate, expense.Frequency);
+                if (expense.EndDate.HasValue && currentDate > expense.EndDate.Value)
+                    break;
+            }
+
+            // Generate all occurrences within the projection window
+            while (currentDate < endDate)
+            {
+                allTransactions.Add(new ProjectedTransaction
+                {
+                    Date = currentDate,
+                    Type = "Expense",
+                    AccountId = expense.PaymentAccountId.Value,
+                    Amount = expense.Amount,
+                    Description = expense.Name,
+                    CategoryId = expense.CategoryId,
+                    ExpenseId = expense.Id
+                });
+
+                currentDate = CalculateNextOccurrence(currentDate, expense.Frequency);
+                if (expense.EndDate.HasValue && currentDate > expense.EndDate.Value)
+                    break;
+            }
         }
 
-        // Create list combining real transactions and synthetic statement close events
-        var allItems = new List<(DateTime date, Transaction? trans, bool isStatementClose)>();
-
-        // Add all real transactions before transfer date
-        foreach (var t in transactions.Where(t => t.TransactionDate >= DateTime.UtcNow.Date && t.TransactionDate < transferDate))
-            allItems.Add((t.TransactionDate, t, false));
-
-        // Add synthetic statement close events
-        foreach (var statementDay in statementDays)
-            allItems.Add((statementDay, null, true));
-
-        // Sort chronologically (statement closes should come before transactions on same day)
-        allItems = allItems.OrderBy(x => x.date).ThenBy(x => x.isStatementClose ? 0 : 1).ToList();
-
-        // Process all items chronologically
-        foreach (var (date, trans, isStatementClose) in allItems)
+        // Project all incomes
+        foreach (var income in incomes)
         {
-            if (isStatementClose)
-            {
-                // Statement closes - snapshot debt as statement balance
-                runningStatementBalance = runningDebt;
-            }
-            else if (trans != null)
-            {
-                // Normal transaction - apply to debt
-                runningDebt -= trans.Amount;
+            if (!income.DepositAccountId.HasValue)
+                continue;
 
-                // Payments reduce statement balance (but never below 0)
-                if (trans.Amount > 0)
+            var currentDate = income.StartDate;
+
+            // Advance to first occurrence on or after start date
+            while (currentDate < startDate)
+            {
+                currentDate = CalculateNextOccurrence(currentDate, income.Frequency);
+                if (income.EndDate.HasValue && currentDate > income.EndDate.Value)
+                    break;
+            }
+
+            // Generate all occurrences within the projection window
+            while (currentDate < endDate)
+            {
+                allTransactions.Add(new ProjectedTransaction
                 {
-                    runningStatementBalance -= trans.Amount;
-                    runningStatementBalance = Math.Max(0, runningStatementBalance);
+                    Date = currentDate,
+                    Type = "Income",
+                    AccountId = income.DepositAccountId.Value,
+                    Amount = income.Amount,
+                    Description = income.Name,
+                    CategoryId = income.CategoryId,
+                    IncomeId = income.Id
+                });
+
+                currentDate = CalculateNextOccurrence(currentDate, income.Frequency);
+                if (income.EndDate.HasValue && currentDate > income.EndDate.Value)
+                    break;
+            }
+        }
+
+        // Project all transfers (both static and dynamic)
+        foreach (var transfer in transfers)
+        {
+            if (!transfer.FromAccountId.HasValue || !transfer.ToAccountId.HasValue)
+                continue;
+
+            var currentDate = transfer.StartDate;
+
+            // Advance to first occurrence on or after start date
+            while (currentDate < startDate)
+            {
+                currentDate = CalculateNextOccurrence(currentDate, transfer.Frequency);
+                if (transfer.EndDate.HasValue && currentDate > transfer.EndDate.Value)
+                    break;
+            }
+
+            // Generate all occurrences within the projection window
+            while (currentDate < endDate)
+            {
+                allTransactions.Add(new ProjectedTransaction
+                {
+                    Date = currentDate,
+                    Type = transfer.UseDynamicAmount ? "DynamicTransfer" : "StaticTransfer",
+                    FromAccountId = transfer.FromAccountId.Value,
+                    ToAccountId = transfer.ToAccountId.Value,
+                    Amount = transfer.Amount, // For static transfers; dynamic amount calculated later
+                    Description = transfer.Name,
+                    CategoryId = transfer.CategoryId,
+                    TransferId = transfer.Id,
+                    PaymentType = transfer.DynamicAmountType // "CurrentBalance" or "StatementBalance"
+                });
+
+                currentDate = CalculateNextOccurrence(currentDate, transfer.Frequency);
+                if (transfer.EndDate.HasValue && currentDate > transfer.EndDate.Value)
+                    break;
+            }
+        }
+
+        // Project all loan payments
+        foreach (var loan in loans)
+        {
+            if (!loan.PaymentAccountId.HasValue)
+                continue;
+
+            var schedule = await _loanService.GetAmortizationScheduleAsync(loan.Id, maxPayments: 360);
+            foreach (var payment in schedule.Where(p => p.PaymentDate >= startDate && p.PaymentDate < endDate))
+            {
+                allTransactions.Add(new ProjectedTransaction
+                {
+                    Date = payment.PaymentDate,
+                    Type = "Loan",
+                    AccountId = loan.PaymentAccountId.Value,
+                    Amount = payment.PaymentAmount,
+                    PrincipalPortion = payment.PrincipalPortion,
+                    InterestPortion = payment.InterestPortion,
+                    Description = $"Loan payment - ${payment.PrincipalPortion:F2} principal + ${payment.InterestPortion:F2} interest",
+                    CategoryId = 1, // TODO: Use dedicated loan payment category
+                    LoanId = loan.Id
+                });
+            }
+        }
+
+        // Generate statement close events for all credit cards
+        foreach (var card in creditCards)
+        {
+            var currentDate = startDate;
+            while (currentDate < endDate)
+            {
+                var nextClose = GetNextStatementCloseDate(currentDate, card.StatementDay);
+                if (nextClose < endDate)
+                {
+                    allTransactions.Add(new ProjectedTransaction
+                    {
+                        Date = nextClose,
+                        Type = "StatementClose",
+                        AccountId = card.Id
+                    });
+                    currentDate = nextClose;
+                }
+                else
+                {
+                    break;
                 }
             }
         }
 
-        return runningStatementBalance;
+        // Sort all transactions by date (this creates our chronological "spreadsheet")
+        // Statement closes sort first (SortOrder=1), then everything else (SortOrder=2+)
+        return allTransactions
+            .OrderBy(t => t.Date)
+            .ThenBy(t => t.Type == "StatementClose" ? 1 : 2)
+            .ToList();
     }
 
-    private bool IsStatementDay(DateTime date, int statementDay)
+    // ============================================================================
+    // STEP 2: Load starting balances (Row 0)
+    // ============================================================================
+
+    /// <summary>
+    /// Loads the current manual balances from the database.
+    /// This is "row 0" - the starting point for all calculations.
+    /// </summary>
+    private async Task<Dictionary<int, AccountBalances>> LoadStartingBalancesFromDatabase()
     {
-        // Check if this date is the statement day, accounting for months with fewer days
-        var daysInMonth = DateTime.DaysInMonth(date.Year, date.Month);
-        var actualStatementDay = Math.Min(statementDay, daysInMonth);
-        return date.Day == actualStatementDay;
+        var balances = new Dictionary<int, AccountBalances>();
+        var allAccounts = await _unitOfWork.Accounts.GetAllAsync();
+
+        foreach (var account in allAccounts)
+        {
+            // Credit cards have both current and statement balances
+            if (account is CreditCardAccount creditCard)
+            {
+                balances[account.Id] = new AccountBalances
+                {
+                    CurrentBalance = creditCard.CurrentBalance,
+                    StatementBalance = creditCard.StatementBalance
+                };
+            }
+            else
+            {
+                // All other accounts just have current balance (statement balance is 0)
+                balances[account.Id] = new AccountBalances
+                {
+                    CurrentBalance = account.Balance,
+                    StatementBalance = 0
+                };
+            }
+        }
+
+        return balances;
+    }
+
+    // ============================================================================
+    // STEP 3: Check if transaction already exists
+    // ============================================================================
+
+    /// <summary>
+    /// Checks if this projected transaction already exists in the database.
+    /// We check by matching the source ID (ExpenseId/IncomeId/TransferId) and date.
+    /// </summary>
+    private bool DoesTransactionAlreadyExist(ProjectedTransaction transaction, List<Transaction> existingTransactions)
+    {
+        switch (transaction.Type)
+        {
+            case "Expense":
+                return existingTransactions.Any(t =>
+                    t.ExpenseId == transaction.ExpenseId &&
+                    t.AccountId == transaction.AccountId &&
+                    t.TransactionDate.Date == transaction.Date.Date);
+
+            case "Income":
+                return existingTransactions.Any(t =>
+                    t.IncomeId == transaction.IncomeId &&
+                    t.AccountId == transaction.AccountId &&
+                    t.TransactionDate.Date == transaction.Date.Date);
+
+            case "StaticTransfer":
+            case "DynamicTransfer":
+                return existingTransactions.Any(t =>
+                    t.TransferId == transaction.TransferId &&
+                    t.TransactionDate.Date == transaction.Date.Date);
+
+            case "Loan":
+                return existingTransactions.Any(t =>
+                    t.AccountId == transaction.AccountId &&
+                    t.Description != null &&
+                    t.Description.Contains("Loan payment") &&
+                    t.TransactionDate.Date == transaction.Date.Date);
+
+            case "StatementClose":
+                // Statement closes don't create transactions
+                return false;
+
+            default:
+                return false;
+        }
+    }
+
+    // ============================================================================
+    // STEP 4: Update balances for existing transactions
+    // ============================================================================
+
+    /// <summary>
+    /// When a transaction already exists, we skip creating it but still need to update
+    /// our running balances so the next row calculates correctly.
+    /// </summary>
+    private void UpdateBalancesForExistingTransaction(ProjectedTransaction transaction, Dictionary<int, AccountBalances> balances)
+    {
+        switch (transaction.Type)
+        {
+            case "Expense":
+                // Step 1: Get the previous row's balance
+                decimal previousBalance = balances[transaction.AccountId].CurrentBalance;
+
+                // Step 2: Subtract the expense (expenses decrease balance)
+                decimal newBalance = previousBalance - transaction.Amount;
+
+                // Step 3: Update for next row
+                balances[transaction.AccountId].CurrentBalance = newBalance;
+                break;
+
+            case "Income":
+                // Step 1: Get the previous row's balance
+                previousBalance = balances[transaction.AccountId].CurrentBalance;
+
+                // Step 2: Add the income (income increases balance)
+                newBalance = previousBalance + transaction.Amount;
+
+                // Step 3: Update for next row
+                balances[transaction.AccountId].CurrentBalance = newBalance;
+                break;
+
+            case "StaticTransfer":
+                // Step 1: Update FROM account (money leaves)
+                if (transaction.FromAccountId.HasValue && balances.ContainsKey(transaction.FromAccountId.Value))
+                {
+                    balances[transaction.FromAccountId.Value].CurrentBalance -= transaction.Amount;
+                }
+
+                // Step 2: Update TO account (money arrives)
+                if (transaction.ToAccountId.HasValue && balances.ContainsKey(transaction.ToAccountId.Value))
+                {
+                    balances[transaction.ToAccountId.Value].CurrentBalance += transaction.Amount;
+                }
+                break;
+
+            case "DynamicTransfer":
+                // Step 1: Get the credit card's previous row balance
+                if (!transaction.ToAccountId.HasValue || !transaction.FromAccountId.HasValue)
+                    break;
+
+                var creditCardBalance = balances[transaction.ToAccountId.Value];
+
+                // Step 2: Calculate how much to pay (based on previous row's balance)
+                decimal paymentAmount;
+                if (transaction.PaymentType == "CurrentBalance")
+                {
+                    paymentAmount = Math.Abs(creditCardBalance.CurrentBalance); // Pay off full current balance
+                }
+                else
+                {
+                    paymentAmount = Math.Abs(creditCardBalance.StatementBalance); // Pay off statement balance
+                }
+
+                // Step 3: Update checking account (money leaves)
+                balances[transaction.FromAccountId.Value].CurrentBalance -= paymentAmount;
+
+                // Step 4: Update credit card current balance (payment reduces debt)
+                balances[transaction.ToAccountId.Value].CurrentBalance -= paymentAmount;
+
+                // Step 5: Update statement balance if paying statement balance
+                if (transaction.PaymentType == "StatementBalance")
+                {
+                    balances[transaction.ToAccountId.Value].StatementBalance -= paymentAmount;
+                    balances[transaction.ToAccountId.Value].StatementBalance =
+                        Math.Max(0, balances[transaction.ToAccountId.Value].StatementBalance);
+                }
+                else
+                {
+                    // Current balance payment brings statement balance to 0
+                    balances[transaction.ToAccountId.Value].StatementBalance = 0;
+                }
+                break;
+
+            case "StatementClose":
+                // Step 1: On statement day, statement balance = current balance
+                balances[transaction.AccountId].StatementBalance = balances[transaction.AccountId].CurrentBalance;
+                break;
+
+            case "Loan":
+                // Step 1: Update payment account (money leaves)
+                balances[transaction.AccountId].CurrentBalance -= transaction.Amount;
+
+                // Step 2: Update loan account if it exists (debt reduces)
+                if (transaction.LoanId.HasValue && balances.ContainsKey(transaction.LoanId.Value))
+                {
+                    balances[transaction.LoanId.Value].CurrentBalance += transaction.PrincipalPortion;
+                }
+                break;
+        }
+    }
+
+    // ============================================================================
+    // STEP 5: Process each transaction type
+    // ============================================================================
+
+    /// <summary>
+    /// Processes an expense transaction.
+    /// Step 1: Get previous row's balance
+    /// Step 2: Subtract expense amount (expenses decrease balance)
+    /// Step 3: Store new balance for next row
+    /// Step 4: Save transaction with calculated balance
+    /// </summary>
+    private async Task ProcessExpenseTransaction(ProjectedTransaction transaction, Dictionary<int, AccountBalances> balances)
+    {
+        // Step 1: Get the previous row's balance for this account
+        decimal previousBalance = balances[transaction.AccountId].CurrentBalance;
+
+        // Step 2: Subtract the expense amount (expenses decrease balance)
+        decimal newBalance = previousBalance - transaction.Amount;
+
+        // Step 3: Store the new balance for the next row
+        balances[transaction.AccountId].CurrentBalance = newBalance;
+
+        // Step 4: Save the transaction with its calculated balance
+        var expenseTransaction = new Transaction
+        {
+            AccountId = transaction.AccountId,
+            ExpenseId = transaction.ExpenseId,
+            Amount = -transaction.Amount, // Negative because it's an expense
+            Description = transaction.Description!,
+            CategoryId = transaction.CategoryId!.Value,
+            TransactionType = "Expense",
+            TransactionDate = DateTime.SpecifyKind(transaction.Date, DateTimeKind.Utc),
+            IsRecurring = true,
+            CurrentBalance = newBalance,
+            StatementBalance = balances[transaction.AccountId].StatementBalance,
+            CreatedDate = DateTime.UtcNow
+        };
+
+        await _unitOfWork.Transactions.AddAsync(expenseTransaction);
+    }
+
+    /// <summary>
+    /// Processes an income transaction.
+    /// Step 1: Get previous row's balance
+    /// Step 2: Add income amount (income increases balance)
+    /// Step 3: Store new balance for next row
+    /// Step 4: Save transaction
+    /// </summary>
+    private async Task ProcessIncomeTransaction(ProjectedTransaction transaction, Dictionary<int, AccountBalances> balances)
+    {
+        // Step 1: Get the previous row's balance
+        decimal previousBalance = balances[transaction.AccountId].CurrentBalance;
+
+        // Step 2: Add the income amount (income increases balance)
+        decimal newBalance = previousBalance + transaction.Amount;
+
+        // Step 3: Store the new balance for the next row
+        balances[transaction.AccountId].CurrentBalance = newBalance;
+
+        // Step 4: Save the transaction
+        var incomeTransaction = new Transaction
+        {
+            AccountId = transaction.AccountId,
+            IncomeId = transaction.IncomeId,
+            Amount = transaction.Amount, // Positive because it's income
+            Description = transaction.Description!,
+            CategoryId = transaction.CategoryId!.Value,
+            TransactionType = "Income",
+            TransactionDate = DateTime.SpecifyKind(transaction.Date, DateTimeKind.Utc),
+            IsRecurring = true,
+            CurrentBalance = newBalance,
+            StatementBalance = balances[transaction.AccountId].StatementBalance,
+            CreatedDate = DateTime.UtcNow
+        };
+
+        await _unitOfWork.Transactions.AddAsync(incomeTransaction);
+    }
+
+    /// <summary>
+    /// Processes a static transfer transaction (fixed amount).
+    /// Creates TWO transactions: one from source account, one to destination account.
+    /// Step 1: Calculate new balance for FROM account
+    /// Step 2: Create FROM transaction (negative amount)
+    /// Step 3: Calculate new balance for TO account
+    /// Step 4: Create TO transaction (positive amount)
+    /// Step 5: Link the two transactions together
+    /// Step 6: Update balances for next row
+    /// </summary>
+    private async Task ProcessStaticTransferTransaction(ProjectedTransaction transaction, Dictionary<int, AccountBalances> balances)
+    {
+        // Step 1: Calculate new balance for FROM account (money leaves)
+        decimal fromPreviousBalance = balances[transaction.FromAccountId!.Value].CurrentBalance;
+        decimal fromNewBalance = fromPreviousBalance - transaction.Amount;
+
+        // Step 2: Create FROM transaction (negative amount)
+        var fromTransaction = new Transaction
+        {
+            AccountId = transaction.FromAccountId.Value,
+            TransferId = transaction.TransferId,
+            CategoryId = transaction.CategoryId!.Value,
+            Amount = -transaction.Amount,
+            Description = transaction.Description!,
+            TransactionType = "Transfer",
+            TransactionDate = DateTime.SpecifyKind(transaction.Date, DateTimeKind.Utc),
+            IsRecurring = true,
+            CurrentBalance = fromNewBalance,
+            StatementBalance = balances[transaction.FromAccountId.Value].StatementBalance,
+            CreatedDate = DateTime.UtcNow
+        };
+        var createdFrom = await _unitOfWork.Transactions.AddAsync(fromTransaction);
+
+        // Step 3: Calculate new balance for TO account (money arrives)
+        decimal toPreviousBalance = balances[transaction.ToAccountId!.Value].CurrentBalance;
+        decimal toNewBalance = toPreviousBalance + transaction.Amount;
+
+        // Step 4: Create TO transaction (positive amount)
+        var toTransaction = new Transaction
+        {
+            AccountId = transaction.ToAccountId.Value,
+            TransferId = transaction.TransferId,
+            CategoryId = transaction.CategoryId.Value,
+            Amount = transaction.Amount,
+            Description = transaction.Description!,
+            TransactionType = "Transfer",
+            TransactionDate = DateTime.SpecifyKind(transaction.Date, DateTimeKind.Utc),
+            IsRecurring = true,
+            CurrentBalance = toNewBalance,
+            StatementBalance = balances[transaction.ToAccountId.Value].StatementBalance,
+            CreatedDate = DateTime.UtcNow
+        };
+        var createdTo = await _unitOfWork.Transactions.AddAsync(toTransaction);
+
+        // Step 5: Save to get IDs, then link the transactions
+        await _unitOfWork.SaveChangesAsync();
+        createdFrom.TransferPairedId = createdTo.Id;
+        createdTo.TransferPairedId = createdFrom.Id;
+
+        // Step 6: Update balances for both accounts for the next row
+        balances[transaction.FromAccountId.Value].CurrentBalance = fromNewBalance;
+        balances[transaction.ToAccountId.Value].CurrentBalance = toNewBalance;
+    }
+
+    /// <summary>
+    /// Processes a dynamic transfer transaction (amount calculated from balance).
+    /// This is used for credit card auto-payments.
+    /// Step 1: Get the credit card's previous row balance
+    /// Step 2: Calculate how much to pay (based on previous row's balance, NOT database)
+    /// Step 3: Update checking account balance (money leaves checking)
+    /// Step 4: Update credit card balance (payment reduces debt)
+    /// Step 5: Update statement balance if paying statement balance
+    /// Step 6: Save both transactions (one from checking, one to credit card)
+    /// </summary>
+    private async Task ProcessDynamicTransferTransaction(ProjectedTransaction transaction, Dictionary<int, AccountBalances> balances)
+    {
+        // Step 1: Get the credit card's previous row balance
+        var creditCardBalance = balances[transaction.ToAccountId!.Value];
+
+        // Step 2: Calculate how much to pay (based on previous row's balance, NOT database)
+        decimal paymentAmount;
+        if (transaction.PaymentType == "CurrentBalance")
+        {
+            paymentAmount = Math.Abs(creditCardBalance.CurrentBalance); // Pay off full current balance
+        }
+        else
+        {
+            paymentAmount = Math.Abs(creditCardBalance.StatementBalance); // Pay off statement balance
+        }
+
+        // Step 3: Update checking account balance (money leaves checking)
+        decimal checkingPreviousBalance = balances[transaction.FromAccountId!.Value].CurrentBalance;
+        decimal checkingNewBalance = checkingPreviousBalance - paymentAmount;
+        balances[transaction.FromAccountId.Value].CurrentBalance = checkingNewBalance;
+
+        // Step 4: Update credit card balance (payment reduces debt)
+        decimal creditCardNewBalance = creditCardBalance.CurrentBalance - paymentAmount;
+        balances[transaction.ToAccountId.Value].CurrentBalance = creditCardNewBalance;
+
+        // Step 5: Update statement balance if paying statement balance
+        if (transaction.PaymentType == "StatementBalance")
+        {
+            balances[transaction.ToAccountId.Value].StatementBalance -= paymentAmount;
+            balances[transaction.ToAccountId.Value].StatementBalance =
+                Math.Max(0, balances[transaction.ToAccountId.Value].StatementBalance); // Can't go negative
+        }
+        else
+        {
+            // Current balance payment brings statement balance to 0
+            balances[transaction.ToAccountId.Value].StatementBalance = 0;
+        }
+
+        // Step 6: Save both transactions (one from checking, one to credit card)
+        var fromTransaction = new Transaction
+        {
+            AccountId = transaction.FromAccountId.Value,
+            TransferId = transaction.TransferId,
+            CategoryId = transaction.CategoryId!.Value,
+            Amount = -paymentAmount,
+            Description = $"{transaction.Description} ({(transaction.PaymentType == "StatementBalance" ? "Statement Balance" : "Current Balance")})",
+            TransactionType = "Transfer",
+            TransactionDate = DateTime.SpecifyKind(transaction.Date, DateTimeKind.Utc),
+            IsRecurring = true,
+            CurrentBalance = checkingNewBalance,
+            StatementBalance = balances[transaction.FromAccountId.Value].StatementBalance,
+            CreatedDate = DateTime.UtcNow
+        };
+        var createdFrom = await _unitOfWork.Transactions.AddAsync(fromTransaction);
+
+        var toTransaction = new Transaction
+        {
+            AccountId = transaction.ToAccountId.Value,
+            TransferId = transaction.TransferId,
+            CategoryId = transaction.CategoryId.Value,
+            Amount = paymentAmount,
+            Description = $"{transaction.Description} ({(transaction.PaymentType == "StatementBalance" ? "Statement Balance" : "Current Balance")})",
+            TransactionType = "Transfer",
+            TransactionDate = DateTime.SpecifyKind(transaction.Date, DateTimeKind.Utc),
+            IsRecurring = true,
+            CurrentBalance = creditCardNewBalance,
+            StatementBalance = balances[transaction.ToAccountId.Value].StatementBalance,
+            CreatedDate = DateTime.UtcNow
+        };
+        var createdTo = await _unitOfWork.Transactions.AddAsync(toTransaction);
+
+        // Save to get IDs, then link the transactions
+        await _unitOfWork.SaveChangesAsync();
+        createdFrom.TransferPairedId = createdTo.Id;
+        createdTo.TransferPairedId = createdFrom.Id;
+        await _unitOfWork.Transactions.UpdateAsync(createdFrom);
+        await _unitOfWork.Transactions.UpdateAsync(createdTo);
+        await _unitOfWork.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Processes a statement close event for credit cards.
+    /// Step 1: Get the credit card's current balance
+    /// Step 2: On statement close day, statement balance = current balance
+    /// Step 3: No transaction is saved for statement closes, they just update balances
+    /// </summary>
+    private void ProcessStatementCloseEvent(ProjectedTransaction transaction, Dictionary<int, AccountBalances> balances)
+    {
+        // Step 1: Get the credit card's current balance
+        decimal currentBalance = balances[transaction.AccountId].CurrentBalance;
+
+        // Step 2: On statement close day, statement balance = current balance
+        balances[transaction.AccountId].StatementBalance = currentBalance;
+
+        // Step 3: No transaction is saved for statement closes, they just update balances
+    }
+
+    /// <summary>
+    /// Processes a loan payment transaction.
+    /// Creates TWO transactions: one from payment account, one to loan account.
+    /// Step 1: Calculate new balance for payment account (money leaves)
+    /// Step 2: Create payment transaction (negative amount)
+    /// Step 3: Calculate new balance for loan account (debt reduces)
+    /// Step 4: Create loan credit transaction (positive amount)
+    /// Step 5: Update balances for next row
+    /// </summary>
+    private async Task ProcessLoanPaymentTransaction(ProjectedTransaction transaction, Dictionary<int, AccountBalances> balances)
+    {
+        // Step 1: Calculate new balance for payment account (money leaves)
+        decimal paymentPreviousBalance = balances[transaction.AccountId].CurrentBalance;
+        decimal paymentNewBalance = paymentPreviousBalance - transaction.Amount;
+        balances[transaction.AccountId].CurrentBalance = paymentNewBalance;
+
+        // Step 2: Create payment transaction (negative amount)
+        var paymentTransaction = new Transaction
+        {
+            AccountId = transaction.AccountId,
+            Amount = -transaction.Amount,
+            Description = transaction.Description!,
+            CategoryId = transaction.CategoryId!.Value,
+            TransactionType = "Transfer",
+            TransactionDate = DateTime.SpecifyKind(transaction.Date, DateTimeKind.Utc),
+            IsRecurring = true,
+            CurrentBalance = paymentNewBalance,
+            StatementBalance = balances[transaction.AccountId].StatementBalance,
+            CreatedDate = DateTime.UtcNow
+        };
+        await _unitOfWork.Transactions.AddAsync(paymentTransaction);
+
+        // Step 3: Calculate new balance for loan account (debt reduces)
+        // Initialize loan account balance if not present
+        if (transaction.LoanId.HasValue)
+        {
+            if (!balances.ContainsKey(transaction.LoanId.Value))
+            {
+                var loanAccount = await _unitOfWork.Accounts.GetByIdAsync(transaction.LoanId.Value);
+                balances[transaction.LoanId.Value] = new AccountBalances
+                {
+                    CurrentBalance = loanAccount?.Balance ?? 0,
+                    StatementBalance = 0
+                };
+            }
+
+            decimal loanPreviousBalance = balances[transaction.LoanId.Value].CurrentBalance;
+            decimal loanNewBalance = loanPreviousBalance + transaction.PrincipalPortion;
+            balances[transaction.LoanId.Value].CurrentBalance = loanNewBalance;
+
+            // Step 4: Create loan credit transaction (positive amount)
+            var loanCreditTransaction = new Transaction
+            {
+                AccountId = transaction.LoanId.Value,
+                Amount = transaction.PrincipalPortion,
+                Description = $"Loan payment received - ${transaction.PrincipalPortion:F2} principal",
+                CategoryId = transaction.CategoryId.Value,
+                TransactionType = "Transfer",
+                TransactionDate = DateTime.SpecifyKind(transaction.Date, DateTimeKind.Utc),
+                IsRecurring = true,
+                CurrentBalance = loanNewBalance,
+                StatementBalance = 0,
+                CreatedDate = DateTime.UtcNow
+            };
+            await _unitOfWork.Transactions.AddAsync(loanCreditTransaction);
+        }
+
+        // Step 5: Balances already updated in steps 1 and 3
+    }
+
+    // ============================================================================
+    // UTILITY FUNCTIONS - Keep these from the old implementation
+    // ============================================================================
+
+    private DateTime GetNextStatementCloseDate(DateTime fromDate, int statementDay)
+    {
+        // Validate statement day (must be 1-31)
+        if (statementDay < 1 || statementDay > 31)
+            statementDay = 1; // Default to 1st of month
+
+        var nextMonth = fromDate.AddMonths(1);
+        var daysInMonth = DateTime.DaysInMonth(nextMonth.Year, nextMonth.Month);
+        var actualDay = Math.Min(statementDay, daysInMonth);
+        return new DateTime(nextMonth.Year, nextMonth.Month, actualDay);
     }
 
     private DateTime CalculateNextOccurrence(DateTime current, string frequency)
@@ -495,4 +917,5 @@ public class TransactionService : ITransactionService
             _ => DateTime.MaxValue // Unknown frequency, treat as one-time
         };
     }
+
 }
