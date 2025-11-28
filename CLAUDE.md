@@ -110,6 +110,11 @@ Plaid integration relationships (separate from core data):
 - Frequency: Monthly/Weekly/Yearly/Quarterly/Biweekly
 - Auto-calculated next due dates via `CalculateNextDueDate()`
 - Generates TWO independent transactions (one debit, one credit) linked via `TransferPairedId`
+- **Dynamic Amount Calculation**: Supports dynamic payment amounts via `UseDynamicAmount` flag
+  - `DynamicAmountType`: "CurrentBalance" or "StatementBalance"
+  - For credit cards: calculates payment based on projected balance at payment date
+  - Uses timeline-based calculation to prevent exponential growth with multiple dynamic transfers
+  - Calculation methodology (see **Dynamic Transfer Calculation Logic** below)
 
 **Transaction**: Financial transactions linked to accounts and recurring items
 - Single `AccountId` FK handles all account types (checking, savings, credit cards, loans)
@@ -137,6 +142,94 @@ Plaid integration relationships (separate from core data):
 - Properties: Id, AccountId (FK to Account), PlaidAccountId (FK to PlaidAccount), AutoSyncEnabled, CreatedDate, IsActive
 - Many-to-one relationship to both Account and PlaidAccount
 - Controls whether balance syncs automatically on page load
+
+## Dynamic Transfer Calculation Logic
+
+### Overview
+
+Dynamic transfers calculate payment amounts based on projected account balances at the payment date, rather than using a fixed amount. This is commonly used for credit card payments where you want to pay either the current balance or statement balance.
+
+### Problem Solved
+
+When multiple dynamic transfers target the same account on different dates (e.g., statement balance payment on 15th, current balance payment on 25th), naive calculation approaches can cause exponential growth as each transfer incorrectly includes prior transfers from the same projection run in its calculation.
+
+### Timeline-Based Solution
+
+The calculation uses a **timeline-based approach** that builds a complete chronological view of all events to answer: *"What will the balance be immediately before this payment date?"*
+
+#### Key Methods (`TransactionService.cs`)
+
+**`CalculateDynamicTransferAmountAsync()`** - Main entry point
+- Filters to get ALL transactions before the payment date (excluding the current transfer's own transactions)
+- Routes to appropriate calculation method based on dynamic amount type
+- File location: `BudgetApp.Application/Services/TransactionService.cs:351-384`
+
+**`CalculateCurrentBalanceAtDate()`** - Simple balance projection
+- Starts with persisted `creditCard.CurrentBalance` from database
+- Applies all prior transactions chronologically
+- Returns absolute value of projected debt
+- File location: `BudgetApp.Application/Services/TransactionService.cs:386-403`
+
+**`CalculateStatementBalanceAtDate()`** - Timeline-based calculation
+- Builds complete timeline of transactions + statement close events
+- Processes timeline chronologically, updating running balances
+- Handles statement closures (snapshot debt as new statement balance)
+- Handles payments (reduce both debt and statement balance)
+- Returns absolute value of final statement balance
+- File location: `BudgetApp.Application/Services/TransactionService.cs:405-443`
+
+**`BuildTimeline()`** - Event timeline builder
+- Combines all prior transactions with projected statement close dates
+- Sorts chronologically (statement closes before transactions on same day)
+- Creates `TimelineEvent` objects for uniform processing
+- File location: `BudgetApp.Application/Services/TransactionService.cs:460-497`
+
+**`GetNextStatementCloseDate()`** - Date calculation helper
+- Calculates next statement close date based on `StatementDay` property
+- Handles month-end edge cases (e.g., StatementDay=31 in February)
+- File location: `BudgetApp.Application/Services/TransactionService.cs:499-505`
+
+### Example Scenario
+
+**Setup:**
+- Credit card: CurrentBalance = $1000, StatementBalance = $1000, StatementDay = 1
+- Transfer A: Pay "StatementBalance" on 15th of month (monthly)
+- Transfer B: Pay "CurrentBalance" on 25th of month (monthly)
+
+**Timeline for Jan 25 (Transfer B) payment:**
+1. Event: Jan 1 - Statement close (snapshot: StatementBalance = CurrentBalance)
+2. Event: Jan 15 - Transfer A payment (+$1000)
+   - Running debt: $1000 - $1000 = $0
+   - Running statement balance: $1000 - $1000 = $0
+3. Calculate Jan 25 payment: CurrentBalance = $0
+
+**Result:** Transfer B correctly calculates $0 (card is paid off), not $1000+ (exponential growth)
+
+### Critical Implementation Details
+
+1. **Exclude current transfer's transactions**: `t.TransferId != currentTransferId` prevents feedback loops
+2. **Start from database values**: Always begin with persisted `CurrentBalance` and `StatementBalance`
+3. **Process ALL prior events**: Include ALL projected transactions, not just those after "today"
+4. **Chronological processing**: Statement closes BEFORE transactions on the same day
+5. **Multiple transfers**: Each transfer sees all prior transfers' payments in its calculation
+
+### Testing
+
+Comprehensive test coverage in `BudgetApp.Tests/Services/TransactionServiceTests.cs`:
+- `UserHasTwoDynamicTransfersOnSameCard_DifferentDates_ShouldNotCauseExponentialGrowth` - Tests the exact scenario above
+- `UserGeneratesProjectedTransactions_TwiceWithDynamicTransfers_ShouldProduceSameAmounts` - Tests idempotency
+
+### Migration Notes
+
+Previous implementation (commit 7f25c36 and earlier) had issues with:
+- Starting calculations from stale database values only
+- Only processing transactions `>= DateTime.UtcNow.Date` (missing past projected transactions)
+- Temporal mismatch between database values, projected transactions, and statement logic
+
+New implementation (current) fixes these by:
+- Building complete timeline from database values through all prior events
+- Processing ALL transactions chronologically regardless of their relation to "today"
+- Consistent timeline-based approach for both CurrentBalance and StatementBalance
 
 ## Common Development Commands
 
@@ -517,16 +610,64 @@ EOF
 - Pattern matching to determine type: `account is CreditCardAccount`
 - To add new account types: create new class inheriting Account, add DbSet to context, create migration
 
-### Projected Transactions and Balance Projections
-- **TransactionService.GenerateProjectedTransactionsAsync()** creates future transactions from three sources:
-  - Expenses (negative amounts to payment accounts)
-  - Incomes (positive amounts to deposit accounts)
-  - Transfers (creates TWO transactions - one negative from FromAccount, one positive to ToAccount)
-- Projected transactions are checked for duplicates before creation (by date and source ID)
-- Transfer transactions are linked via `TransferPairedId` but can be deleted independently
-- **ProjectionService.GetAccountProjectionAsync()** calculates future account balances based on projected transactions
-- The Accounts page shows 30-day balance projections with overdraft warnings
-- The AccountDetail page allows bulk deletion of completed transactions
+### Balance Projections (On-Demand Calculation)
+
+**IMPORTANT**: Projections are calculated **on-the-fly** from recurring items. NO projected transactions are written to the database.
+
+**How It Works**:
+1. **ProjectionService** calculates all projections in-memory by reading recurring items (Expenses, Incomes, Transfers, Loans)
+2. **No Database Writes**: Projections are purely calculations - nothing is persisted
+3. **Always Current**: Changing a recurring item immediately affects future projections (no stale data)
+4. **Performance**: Calculations are fast enough to run on-demand for typical date ranges (30/90/365 days)
+
+**Key Methods**:
+- **ProjectionService.GetCashFlowProjectionAsync()**: Calculates overall cash flow across all accounts
+- **ProjectionService.GetAccountProjectionAsync()**: Calculates future balance projection for a specific account
+- **ProjectionService.GetProjectedBalanceAsync()**: Returns projected balance at a specific future date
+- **ProjectionService.GetUpcomingBillsAsync()**: Lists upcoming expenses within a timeframe
+- **ProjectionService.WillAccountOverdraftAsync()**: Checks if an account will go negative
+- **ProjectionService.GetNextOverdraftDateAsync()**: Finds the first date an account will overdraft
+
+**Projection Generation Logic** (in `GenerateProjectedTransactionsInMemory()`):
+1. Load all active recurring items (Expenses, Incomes, Transfers, Loans, Credit Cards)
+2. For each recurring item, calculate occurrence dates based on frequency (Daily, Weekly, Monthly, etc.)
+3. Generate in-memory Transaction objects for each occurrence
+4. For Transfers with dynamic amounts, calculate the amount based on projected credit card balances
+5. For Loans, generate amortization schedule with principal/interest breakdown
+6. Sort all transactions chronologically
+7. Calculate running balances by applying transactions in order
+
+**Dynamic Transfer Amounts**:
+- Transfers can have dynamic amounts based on credit card balances (e.g., pay full statement balance)
+- Dynamic amounts are calculated using **projected** balances, not database balances
+- This prevents exponential growth when multiple dynamic transfers target the same card
+- Example: Two transfers both pay "statement balance" - second transfer sees first transfer's payment in its calculation
+
+**UI Integration**:
+- Accounts page shows balance projections (30/90/365 day timeframes) with overdraft warnings
+- Projection timeframe selector updates all account projections dynamically
+- AccountDetail page shows projected balances but only displays actual (completed) transactions
+- No "Refresh Projections" button needed - projections are always current
+
+**TransactionService** (CRUD Only):
+- **CreateTransactionAsync()**: Create a single transaction
+- **GetAllTransactionsAsync()**: Get all actual transactions
+- **GetTransactionsByAccountAsync()**: Get actual transactions for an account
+- **GetTransactionsByExpenseIdAsync()**: Get transactions linked to an expense
+- **GetTransactionsByIncomeIdAsync()**: Get transactions linked to an income
+- **GetTransactionsByTransferIdAsync()**: Get transactions linked to a transfer
+- **UpdateTransactionAsync()**: Update a transaction
+- **DeleteTransactionAsync()**: Delete a single transaction
+- **DeleteTransactionsByIdsAsync()**: Bulk delete transactions
+
+**What Changed** (Architectural Refactor):
+- **Removed**: `GenerateProjectedTransactionsAsync()` and all projection-generation code from TransactionService
+- **Removed**: `ClearProjectedTransactionsAsync()` - no longer needed since nothing is persisted
+- **Removed**: `GetProjectedTransactionsForAccountAsync()` - use ProjectionService instead
+- **Removed**: "Refresh Projections" button from Accounts page UI
+- **Improved**: Projections are always accurate and never become stale
+- **Improved**: No database pollution with fake future transactions
+- **Improved**: Changing recurring items instantly affects projections
 
 ### UI Pages and Routes
 - **/** - Dashboard page with summary statistics, Import/Export functionality

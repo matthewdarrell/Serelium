@@ -833,8 +833,8 @@
         // Load all accounts for payment source dropdown
         allAccounts = (await AccountService.GetAllAccountsAsync()).ToList();
 
-        // Load transactions
-        var allTransactions = await TransactionService.GetProjectedTransactionsForAccountAsync(Id);
+        // Load actual transactions (not projected - projections are calculated on-demand)
+        var allTransactions = await TransactionService.GetTransactionsByAccountAsync(Id);
         transactions = allTransactions.OrderBy(t => t.TransactionDate).ToList();
 
         // Load projected balances for all timeframes

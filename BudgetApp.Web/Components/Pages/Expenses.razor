@@ -130,6 +130,21 @@
                         <div class="row">
                             <div class="col-md-6">
                                 <div class="mb-3">
+                                    <label class="form-label">Category *</label>
+                                    <select class="form-select" @bind="editingExpense.CategoryId" required>
+                                        <option value="">Select category...</option>
+                                        @if (categories != null)
+                                        {
+                                            @foreach (var category in categories)
+                                            {
+                                                <option value="@category.Id">@category.Name</option>
+                                            }
+                                        }
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
                                     <label class="form-label">Payment Account</label>
                                     <select class="form-select" @bind="editingExpense.PaymentAccountId">
                                         <option value="">Select account (optional)</option>
@@ -672,7 +687,7 @@
             StartDate = DateTime.Today,
             IsActive = true,
             Frequency = "",
-            CategoryId = 1 // Default to "Uncategorized" category
+            CategoryId = 0 // User must select a category
         };
         showExpenseModal = true;
         StateHasChanged();

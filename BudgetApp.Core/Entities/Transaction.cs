@@ -22,6 +22,10 @@ public class Transaction
     public int? TransferId { get; set; } // Link to recurring transfer if applicable
     public int? TransferPairedId { get; set; } // Link to the paired transfer transaction (no cascade delete)
 
+    // Calculated balance fields (for projections)
+    public decimal? CurrentBalance { get; set; } // Account balance after this transaction
+    public decimal? StatementBalance { get; set; } // Statement balance after this transaction (credit cards only)
+
     // Navigation properties
     [JsonIgnore]
     public virtual Category Category { get; set; } = null!;

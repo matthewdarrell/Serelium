@@ -38,6 +38,13 @@ public class ExpenseService : IExpenseService
         expense.CreatedDate = DateTime.UtcNow;
         expense.IsActive = true;
 
+        // Ensure DateTime fields have UTC kind for PostgreSQL compatibility
+        expense.StartDate = DateTime.SpecifyKind(expense.StartDate, DateTimeKind.Utc);
+        if (expense.EndDate.HasValue)
+        {
+            expense.EndDate = DateTime.SpecifyKind(expense.EndDate.Value, DateTimeKind.Utc);
+        }
+
         var createdExpense = await _unitOfWork.Expenses.AddAsync(expense);
         await _unitOfWork.SaveChangesAsync();
 
@@ -58,8 +65,11 @@ public class ExpenseService : IExpenseService
         existingExpense.Description = expense.Description;
         existingExpense.CategoryId = expense.CategoryId;
         existingExpense.Amount = expense.Amount;
-        existingExpense.StartDate = expense.StartDate;
-        existingExpense.EndDate = expense.EndDate;
+        // Ensure DateTime fields have UTC kind for PostgreSQL compatibility
+        existingExpense.StartDate = DateTime.SpecifyKind(expense.StartDate, DateTimeKind.Utc);
+        existingExpense.EndDate = expense.EndDate.HasValue
+            ? DateTime.SpecifyKind(expense.EndDate.Value, DateTimeKind.Utc)
+            : null;
         existingExpense.Frequency = expense.Frequency;
         existingExpense.ExpenseType = expense.ExpenseType;
         existingExpense.AutoPay = expense.AutoPay;

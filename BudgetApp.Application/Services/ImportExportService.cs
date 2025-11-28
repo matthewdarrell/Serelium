@@ -217,10 +217,7 @@ public class ImportExportService : IImportExportService
             await _unitOfWork.SaveChangesAsync();
             await _unitOfWork.CommitTransactionAsync();
 
-            // Generate projected transactions from imported recurring items
-            var transactionsCreated = await _transactionService.GenerateProjectedTransactionsAsync();
-
-            return transactionsCreated;
+            return 0; // Projections are now calculated on-demand, no transactions created
         }
         catch
         {

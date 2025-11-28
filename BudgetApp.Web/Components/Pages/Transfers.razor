@@ -73,6 +73,12 @@
                     <button type="button" class="btn-close" @onclick="HideTransferModal"></button>
                 </div>
                 <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(saveErrorMessage))
+                    {
+                        <div class="alert alert-danger" role="alert">
+                            @saveErrorMessage
+                        </div>
+                    }
                     <form>
                         <div class="row">
                             <div class="col-md-6">
@@ -312,6 +318,7 @@
     private bool showTransferModal = false;
     private bool showDeleteModal = false;
     private bool showDeleteAllModal = false;
+    private string? saveErrorMessage;
 
     // Editing states
     private Transfer? editingTransfer;
@@ -646,6 +653,7 @@
 
     private void ShowAddTransferModal()
     {
+        saveErrorMessage = null;
         editingTransfer = new Transfer
         {
             StartDate = DateTime.Today,
@@ -659,6 +667,7 @@
 
     private void ShowEditTransferModal(Transfer transfer)
     {
+        saveErrorMessage = null;
         editingTransfer = new Transfer
         {
             Id = transfer.Id,
@@ -690,6 +699,21 @@
     {
         if (editingTransfer == null) return;
 
+        saveErrorMessage = null;
+
+        // Validate required fields
+        if (string.IsNullOrWhiteSpace(editingTransfer.Name))
+        {
+            saveErrorMessage = "Name is required.";
+            return;
+        }
+
+        if (editingTransfer.CategoryId <= 0)
+        {
+            saveErrorMessage = "Please select a category.";
+            return;
+        }
+
         try
         {
             if (editingTransfer.Id > 0)
@@ -706,6 +730,7 @@
         }
         catch (Exception ex)
         {
+            saveErrorMessage = $"Error saving transfer: {ex.Message}";
             Console.WriteLine($"Error saving transfer: {ex.Message}");
         }
     }

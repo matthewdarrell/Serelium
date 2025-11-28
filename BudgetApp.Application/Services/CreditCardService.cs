@@ -118,15 +118,27 @@ public class CreditCardService : ICreditCardService
                     await _unitOfWork.Accounts.UpdateAsync(fromAccount);
 
                     // Create a one-time Transfer object to persist this payment
+                    var todayUtc = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc);
+                    // Get the first available category (prefer "Loan Repayment" or fallback to first category)
+                    var category = (await _unitOfWork.Categories.GetAllAsync())
+                        .FirstOrDefault(c => c.Name == "Loan Repayment")
+                        ?? (await _unitOfWork.Categories.GetAllAsync()).FirstOrDefault();
+
+                    if (category == null)
+                    {
+                        throw new InvalidOperationException("No categories available. Please create at least one category first.");
+                    }
+
                     var transfer = new Transfer
                     {
                         Name = $"Payment to {creditCard.Name}",
                         Description = "Credit card payment",
                         Amount = amount,
+                        CategoryId = category.Id,
                         FromAccountId = fromAccountId.Value,
                         ToAccountId = creditCardId,
-                        StartDate = DateTime.Today,
-                        EndDate = DateTime.Today, // One-time transfer
+                        StartDate = todayUtc,
+                        EndDate = todayUtc, // One-time transfer
                         Frequency = string.Empty, // Empty string means one-time
                         IsAutoPay = false,
                         IsActive = true,
@@ -142,9 +154,9 @@ public class CreditCardService : ICreditCardService
                         AccountId = creditCardId,
                         Amount = amount, // Positive because balance is increasing
                         Description = $"Payment from {fromAccount.Name}",
-                        CategoryId = 1, // TODO: Use a dedicated "Payment" category
+                        CategoryId = category.Id,
                         TransactionType = "Transfer",
-                        TransactionDate = DateTime.Today,
+                        TransactionDate = todayUtc,
                         TransferId = createdTransfer.Id,
                         CreatedDate = DateTime.UtcNow
                     };
@@ -154,9 +166,9 @@ public class CreditCardService : ICreditCardService
                         AccountId = fromAccountId.Value,
                         Amount = -amount,
                         Description = $"Payment to {creditCard.Name}",
-                        CategoryId = 1, // TODO: Use a dedicated "Payment" category
+                        CategoryId = category.Id,
                         TransactionType = "Transfer",
-                        TransactionDate = DateTime.Today,
+                        TransactionDate = todayUtc,
                         TransferId = createdTransfer.Id,
                         CreatedDate = DateTime.UtcNow
                     };
@@ -175,15 +187,25 @@ public class CreditCardService : ICreditCardService
             }
             else
             {
+                // Get the first available category for the simple transaction path
+                var category = (await _unitOfWork.Categories.GetAllAsync())
+                    .FirstOrDefault(c => c.Name == "Loan Repayment")
+                    ?? (await _unitOfWork.Categories.GetAllAsync()).FirstOrDefault();
+
+                if (category == null)
+                {
+                    throw new InvalidOperationException("No categories available. Please create at least one category first.");
+                }
+
                 // No source account specified, just create a simple transaction
                 var transaction = new Transaction
                 {
                     AccountId = creditCardId,
                     Amount = amount, // Positive because balance is increasing
                     Description = "Credit card payment",
-                    CategoryId = 1, // TODO: Use a dedicated "Payment" category
+                    CategoryId = category.Id,
                     TransactionType = "Payment",
-                    TransactionDate = DateTime.Today,
+                    TransactionDate = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc),
                     CreatedDate = DateTime.UtcNow
                 };
 

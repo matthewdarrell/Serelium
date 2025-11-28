@@ -1,18 +1,7 @@
 {
   "permissions": {
     "allow": [
-      "Bash(git add -A)",
-      "Bash(dotnet build:*)",
-      "Bash(git add:*)",
-      "Bash(git commit:*)",
-      "Bash(dotnet ef migrations add:*)",
-      "Bash(dotnet ef database update:*)",
-      "Bash(dotnet add:*)",
-      "Bash(docker-compose up:*)",
-      "Bash(docker-compose down:*)",
-      "Bash(dotnet test:*)",
-      "Bash(Select-String -Pattern \"Passed|Failed|Total tests\")",
-      "Bash(docker-compose logs:*)"
+      "Bash(Select-String -Pattern \"DEBUG|Expected at least\")"
     ],
     "deny": [],
     "ask": []

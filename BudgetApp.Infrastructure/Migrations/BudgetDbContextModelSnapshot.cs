@@ -361,6 +361,9 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("TEXT");
 
+                    b.Property<decimal?>("CurrentBalance")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -377,6 +380,9 @@ namespace BudgetApp.Infrastructure.Migrations
 
                     b.Property<string>("PaymentMethod")
                         .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal?>("StatementBalance")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("TransactionDate")

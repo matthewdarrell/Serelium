@@ -38,6 +38,13 @@ public class TransferService : ITransferService
         transfer.CreatedDate = DateTime.UtcNow;
         transfer.IsActive = true;
 
+        // Ensure DateTime fields have UTC kind for PostgreSQL compatibility
+        transfer.StartDate = DateTime.SpecifyKind(transfer.StartDate, DateTimeKind.Utc);
+        if (transfer.EndDate.HasValue)
+        {
+            transfer.EndDate = DateTime.SpecifyKind(transfer.EndDate.Value, DateTimeKind.Utc);
+        }
+
         var created = await _unitOfWork.Transfers.AddAsync(transfer);
         await _unitOfWork.SaveChangesAsync();
 
@@ -59,8 +66,11 @@ public class TransferService : ITransferService
         existingTransfer.Amount = transfer.Amount;
         existingTransfer.FromAccountId = transfer.FromAccountId;
         existingTransfer.ToAccountId = transfer.ToAccountId;
-        existingTransfer.StartDate = transfer.StartDate;
-        existingTransfer.EndDate = transfer.EndDate;
+        // Ensure DateTime fields have UTC kind for PostgreSQL compatibility
+        existingTransfer.StartDate = DateTime.SpecifyKind(transfer.StartDate, DateTimeKind.Utc);
+        existingTransfer.EndDate = transfer.EndDate.HasValue
+            ? DateTime.SpecifyKind(transfer.EndDate.Value, DateTimeKind.Utc)
+            : null;
         existingTransfer.Frequency = transfer.Frequency;
         existingTransfer.IsAutoPay = transfer.IsAutoPay;
         existingTransfer.UseDynamicAmount = transfer.UseDynamicAmount;

@@ -38,6 +38,13 @@ public class IncomeService : IIncomeService
         income.CreatedDate = DateTime.UtcNow;
         income.IsActive = true;
 
+        // Ensure DateTime fields have UTC kind for PostgreSQL compatibility
+        income.StartDate = DateTime.SpecifyKind(income.StartDate, DateTimeKind.Utc);
+        if (income.EndDate.HasValue)
+        {
+            income.EndDate = DateTime.SpecifyKind(income.EndDate.Value, DateTimeKind.Utc);
+        }
+
         var created = await _unitOfWork.Incomes.AddAsync(income);
         await _unitOfWork.SaveChangesAsync();
 
@@ -58,8 +65,11 @@ public class IncomeService : IIncomeService
         existingIncome.Description = income.Description;
         existingIncome.Category = income.Category;
         existingIncome.Amount = income.Amount;
-        existingIncome.StartDate = income.StartDate;
-        existingIncome.EndDate = income.EndDate;
+        // Ensure DateTime fields have UTC kind for PostgreSQL compatibility
+        existingIncome.StartDate = DateTime.SpecifyKind(income.StartDate, DateTimeKind.Utc);
+        existingIncome.EndDate = income.EndDate.HasValue
+            ? DateTime.SpecifyKind(income.EndDate.Value, DateTimeKind.Utc)
+            : null;
         existingIncome.Frequency = income.Frequency;
         existingIncome.DepositAccountId = income.DepositAccountId;
         existingIncome.IsAutoPay = income.IsAutoPay;
