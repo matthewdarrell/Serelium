@@ -2,7 +2,6 @@
 @using BudgetApp.Application.Interfaces
 @using BudgetApp.Core.Entities
 @inject IAccountService AccountService
-@inject ITransactionService TransactionService
 @inject IProjectionService ProjectionService
 @inject ILoanService LoanService
 @inject ICreditCardService CreditCardService
@@ -370,12 +369,7 @@
                                                         <strong>@(ccAccount.CreditLimit.HasValue ? item.RunningBalance.ToString("C") : "No Limit")</strong>
                                                     </td>
                                                     <td>
-                                                        @if (!item.IsStatementClosingDay)
-                                                        {
-                                                            <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteTransaction(item.Transaction.Id)">
-                                                                <i class="bi bi-trash"></i> Delete
-                                                            </button>
-                                                        }
+                                                        @* Transaction deletion removed - projection-only app *@
                                                     </td>
                                                 </tr>
                                             }
@@ -397,9 +391,7 @@
                                                         <strong>@item.RunningBalance.ToString("C")</strong>
                                                     </td>
                                                     <td>
-                                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteTransaction(item.Transaction.Id)">
-                                                            <i class="bi bi-trash"></i> Delete
-                                                        </button>
+                                                        @* Transaction deletion removed - projection-only app *@
                                                     </td>
                                                 </tr>
                                             }
@@ -833,9 +825,7 @@
         // Load all accounts for payment source dropdown
         allAccounts = (await AccountService.GetAllAccountsAsync()).ToList();
 
-        // Load actual transactions (not projected - projections are calculated on-demand)
-        var allTransactions = await TransactionService.GetTransactionsByAccountAsync(Id);
-        transactions = allTransactions.OrderBy(t => t.TransactionDate).ToList();
+        // No transactions to load - this is a projection-only app
 
         // Load projected balances for all timeframes
         projectedBalance30 = await ProjectionService.GetProjectedBalanceAsync(Id, DateTime.Today.AddDays(30));
@@ -864,18 +854,7 @@
         StateHasChanged();
     }
 
-    private async Task DeleteTransaction(int transactionId)
-    {
-        try
-        {
-            await TransactionService.DeleteTransactionAsync(transactionId);
-            await LoadData();
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Error deleting transaction: {ex.Message}");
-        }
-    }
+    // Transaction deletion removed - this is a projection-only app
 
     private void NavigateBack()
     {

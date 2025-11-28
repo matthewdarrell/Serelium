@@ -155,21 +155,6 @@ public class ExpenseService : IExpenseService
                 await _unitOfWork.Accounts.UpdateAsync(account);
             }
 
-            // Create transaction record
-            var transaction = new Transaction
-            {
-                AccountId = accountId,
-                ExpenseId = expenseId,
-                Amount = -expense.Amount, // Negative because it's an expense
-                Description = $"Payment for {expense.Name}",
-                Category = expense.Category,
-                TransactionType = "Expense",
-                TransactionDate = DateTime.UtcNow,
-                CreatedDate = DateTime.UtcNow
-            };
-
-            await _unitOfWork.Transactions.AddAsync(transaction);
-
             await _unitOfWork.SaveChangesAsync();
             await _unitOfWork.CommitTransactionAsync();
 

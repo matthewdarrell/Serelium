@@ -4,7 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-BudgetApp is a personal finance management application built with .NET 9 and Blazor Server. It tracks accounts, credit cards, expenses, income, transfers, and transactions with support for balance projections and automated transaction generation from recurring items.
+BudgetApp is a **projection-only** personal finance management application built with .NET 9 and Blazor Server. It calculates future balance projections from recurring items (Expenses, Incomes, Transfers, Loans) and syncs current balances from Plaid.
+
+**Key Philosophy**: This app does NOT track individual transactions. It only projects future balances based on:
+1. Current account balances (synced from Plaid)
+2. Recurring financial items (expenses, income, transfers, loans)
+3. On-demand calculations (nothing is pre-generated or cached)
 
 ## Architecture
 
@@ -40,9 +45,11 @@ Core (entities, interfaces)
 **Unit of Work**: `IUnitOfWork` coordinates repositories and provides transaction management. Access repositories via `UnitOfWork.Accounts`, `UnitOfWork.CreditCards`, etc.
 
 **Service Layer**: Application services contain business logic and use repositories through the Unit of Work pattern:
-- Core Services: `IAccountService`, `ICreditCardService`, `IExpenseService`, `IIncomeService`, `ITransferService`, `ITransactionService`, `IProjectionService`
+- Core Services: `IAccountService`, `ICreditCardService`, `IExpenseService`, `IIncomeService`, `ITransferService`, `IProjectionService`
 - Data Services: `IImportExportService`
 - Plaid Services: `IPlaidService`, `IBalanceSyncService`
+
+**IMPORTANT**: There is NO TransactionService - this is a projection-only app that does not track individual transactions.
 
 ## Database
 
@@ -151,43 +158,23 @@ Dynamic transfers calculate payment amounts based on projected account balances 
 
 ### Problem Solved
 
-When multiple dynamic transfers target the same account on different dates (e.g., statement balance payment on 15th, current balance payment on 25th), naive calculation approaches can cause exponential growth as each transfer incorrectly includes prior transfers from the same projection run in its calculation.
+**Dynamic Transfer Amount Calculation**: When multiple dynamic transfers target the same credit card (e.g., statement balance payment on 15th, current balance payment on 25th), the projection system uses a timeline-based approach to prevent exponential growth.
 
-### Timeline-Based Solution
+#### How Dynamic Amounts Work (`ProjectionService.cs`)
 
-The calculation uses a **timeline-based approach** that builds a complete chronological view of all events to answer: *"What will the balance be immediately before this payment date?"*
+**`CalculateProjectedDebtAtDate()`** - Simple balance projection
+- Starts with current `creditCard.CurrentBalance` from database
+- Applies all prior in-memory projected transactions chronologically
+- Returns projected debt at the target date
+- File location: [ProjectionService.cs:456-472](BudgetApp.Application/Services/ProjectionService.cs:456-472)
 
-#### Key Methods (`TransactionService.cs`)
-
-**`CalculateDynamicTransferAmountAsync()`** - Main entry point
-- Filters to get ALL transactions before the payment date (excluding the current transfer's own transactions)
-- Routes to appropriate calculation method based on dynamic amount type
-- File location: `BudgetApp.Application/Services/TransactionService.cs:351-384`
-
-**`CalculateCurrentBalanceAtDate()`** - Simple balance projection
-- Starts with persisted `creditCard.CurrentBalance` from database
-- Applies all prior transactions chronologically
-- Returns absolute value of projected debt
-- File location: `BudgetApp.Application/Services/TransactionService.cs:386-403`
-
-**`CalculateStatementBalanceAtDate()`** - Timeline-based calculation
-- Builds complete timeline of transactions + statement close events
+**`CalculateProjectedStatementBalanceAtDate()`** - Timeline-based calculation
+- Builds timeline of projected transactions + statement close events
 - Processes timeline chronologically, updating running balances
 - Handles statement closures (snapshot debt as new statement balance)
 - Handles payments (reduce both debt and statement balance)
-- Returns absolute value of final statement balance
-- File location: `BudgetApp.Application/Services/TransactionService.cs:405-443`
-
-**`BuildTimeline()`** - Event timeline builder
-- Combines all prior transactions with projected statement close dates
-- Sorts chronologically (statement closes before transactions on same day)
-- Creates `TimelineEvent` objects for uniform processing
-- File location: `BudgetApp.Application/Services/TransactionService.cs:460-497`
-
-**`GetNextStatementCloseDate()`** - Date calculation helper
-- Calculates next statement close date based on `StatementDay` property
-- Handles month-end edge cases (e.g., StatementDay=31 in February)
-- File location: `BudgetApp.Application/Services/TransactionService.cs:499-505`
+- Returns projected statement balance at the target date
+- File location: [ProjectionService.cs:477-532](BudgetApp.Application/Services/ProjectionService.cs:477-532)
 
 ### Example Scenario
 
@@ -196,7 +183,7 @@ The calculation uses a **timeline-based approach** that builds a complete chrono
 - Transfer A: Pay "StatementBalance" on 15th of month (monthly)
 - Transfer B: Pay "CurrentBalance" on 25th of month (monthly)
 
-**Timeline for Jan 25 (Transfer B) payment:**
+**Projection Timeline for Jan 25 (Transfer B) payment:**
 1. Event: Jan 1 - Statement close (snapshot: StatementBalance = CurrentBalance)
 2. Event: Jan 15 - Transfer A payment (+$1000)
    - Running debt: $1000 - $1000 = $0
@@ -207,29 +194,11 @@ The calculation uses a **timeline-based approach** that builds a complete chrono
 
 ### Critical Implementation Details
 
-1. **Exclude current transfer's transactions**: `t.TransferId != currentTransferId` prevents feedback loops
-2. **Start from database values**: Always begin with persisted `CurrentBalance` and `StatementBalance`
-3. **Process ALL prior events**: Include ALL projected transactions, not just those after "today"
+1. **In-memory only**: All projections calculated on-the-fly, nothing persisted
+2. **Start from current balances**: Always begin with live balances from database (synced via Plaid)
+3. **Process ALL prior events**: Include ALL projected transactions for the timeline
 4. **Chronological processing**: Statement closes BEFORE transactions on the same day
 5. **Multiple transfers**: Each transfer sees all prior transfers' payments in its calculation
-
-### Testing
-
-Comprehensive test coverage in `BudgetApp.Tests/Services/TransactionServiceTests.cs`:
-- `UserHasTwoDynamicTransfersOnSameCard_DifferentDates_ShouldNotCauseExponentialGrowth` - Tests the exact scenario above
-- `UserGeneratesProjectedTransactions_TwiceWithDynamicTransfers_ShouldProduceSameAmounts` - Tests idempotency
-
-### Migration Notes
-
-Previous implementation (commit 7f25c36 and earlier) had issues with:
-- Starting calculations from stale database values only
-- Only processing transactions `>= DateTime.UtcNow.Date` (missing past projected transactions)
-- Temporal mismatch between database values, projected transactions, and statement logic
-
-New implementation (current) fixes these by:
-- Building complete timeline from database values through all prior events
-- Processing ALL transactions chronologically regardless of their relation to "today"
-- Consistent timeline-based approach for both CurrentBalance and StatementBalance
 
 ## Common Development Commands
 
@@ -649,18 +618,9 @@ EOF
 - AccountDetail page shows projected balances but only displays actual (completed) transactions
 - No "Refresh Projections" button needed - projections are always current
 
-**TransactionService** (CRUD Only):
-- **CreateTransactionAsync()**: Create a single transaction
-- **GetAllTransactionsAsync()**: Get all actual transactions
-- **GetTransactionsByAccountAsync()**: Get actual transactions for an account
-- **GetTransactionsByExpenseIdAsync()**: Get transactions linked to an expense
-- **GetTransactionsByIncomeIdAsync()**: Get transactions linked to an income
-- **GetTransactionsByTransferIdAsync()**: Get transactions linked to a transfer
-- **UpdateTransactionAsync()**: Update a transaction
-- **DeleteTransactionAsync()**: Delete a single transaction
-- **DeleteTransactionsByIdsAsync()**: Bulk delete transactions
+**What Changed** (Architectural Refactors):
 
-**What Changed** (Architectural Refactor):
+**First Refactor** (Projection Generation → On-Demand Calculation):
 - **Removed**: `GenerateProjectedTransactionsAsync()` and all projection-generation code from TransactionService
 - **Removed**: `ClearProjectedTransactionsAsync()` - no longer needed since nothing is persisted
 - **Removed**: `GetProjectedTransactionsForAccountAsync()` - use ProjectionService instead
@@ -668,6 +628,14 @@ EOF
 - **Improved**: Projections are always accurate and never become stale
 - **Improved**: No database pollution with fake future transactions
 - **Improved**: Changing recurring items instantly affects projections
+
+**Second Refactor** (Transaction-Free Architecture):
+- **Removed**: Entire TransactionService and ITransactionService
+- **Removed**: Transaction creation from CreditCardService.MakePaymentAsync()
+- **Removed**: Transaction creation from ExpenseService.PayExpenseAsync()
+- **Removed**: Transaction deletion UI from AccountDetail page
+- **Result**: Pure projection-only app - balances updated directly, no transaction tracking
+- **Philosophy**: Use Monarch for spending tracking, use BudgetApp for projection planning
 
 ### UI Pages and Routes
 - **/** - Dashboard page with summary statistics, Import/Export functionality

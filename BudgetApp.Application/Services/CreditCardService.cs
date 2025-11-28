@@ -107,7 +107,7 @@ public class CreditCardService : ICreditCardService
             creditCard.UpdatedDate = DateTime.UtcNow;
             await _unitOfWork.Accounts.UpdateAsync(creditCard);
 
-            // If paying from an account, create a Transfer object for persistence
+            // If paying from an account, deduct from source account
             if (fromAccountId.HasValue)
             {
                 var fromAccount = await _unitOfWork.Accounts.GetByIdAsync(fromAccountId.Value);
@@ -116,100 +116,7 @@ public class CreditCardService : ICreditCardService
                     fromAccount.Balance -= amount;
                     fromAccount.UpdatedDate = DateTime.UtcNow;
                     await _unitOfWork.Accounts.UpdateAsync(fromAccount);
-
-                    // Create a one-time Transfer object to persist this payment
-                    var todayUtc = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc);
-                    // Get the first available category (prefer "Loan Repayment" or fallback to first category)
-                    var category = (await _unitOfWork.Categories.GetAllAsync())
-                        .FirstOrDefault(c => c.Name == "Loan Repayment")
-                        ?? (await _unitOfWork.Categories.GetAllAsync()).FirstOrDefault();
-
-                    if (category == null)
-                    {
-                        throw new InvalidOperationException("No categories available. Please create at least one category first.");
-                    }
-
-                    var transfer = new Transfer
-                    {
-                        Name = $"Payment to {creditCard.Name}",
-                        Description = "Credit card payment",
-                        Amount = amount,
-                        CategoryId = category.Id,
-                        FromAccountId = fromAccountId.Value,
-                        ToAccountId = creditCardId,
-                        StartDate = todayUtc,
-                        EndDate = todayUtc, // One-time transfer
-                        Frequency = string.Empty, // Empty string means one-time
-                        IsAutoPay = false,
-                        IsActive = true,
-                        CreatedDate = DateTime.UtcNow
-                    };
-
-                    var createdTransfer = await _unitOfWork.Transfers.AddAsync(transfer);
-                    await _unitOfWork.SaveChangesAsync(); // Save to get transfer ID
-
-                    // Create the two paired transactions
-                    var creditCardTransaction = new Transaction
-                    {
-                        AccountId = creditCardId,
-                        Amount = amount, // Positive because balance is increasing
-                        Description = $"Payment from {fromAccount.Name}",
-                        CategoryId = category.Id,
-                        TransactionType = "Transfer",
-                        TransactionDate = todayUtc,
-                        TransferId = createdTransfer.Id,
-                        CreatedDate = DateTime.UtcNow
-                    };
-
-                    var fromAccountTransaction = new Transaction
-                    {
-                        AccountId = fromAccountId.Value,
-                        Amount = -amount,
-                        Description = $"Payment to {creditCard.Name}",
-                        CategoryId = category.Id,
-                        TransactionType = "Transfer",
-                        TransactionDate = todayUtc,
-                        TransferId = createdTransfer.Id,
-                        CreatedDate = DateTime.UtcNow
-                    };
-
-                    // Save transactions and link them via TransferPairedId
-                    var ccTrans = await _unitOfWork.Transactions.AddAsync(creditCardTransaction);
-                    var fromTrans = await _unitOfWork.Transactions.AddAsync(fromAccountTransaction);
-                    await _unitOfWork.SaveChangesAsync(); // Save to get transaction IDs
-
-                    // Link the transactions
-                    ccTrans.TransferPairedId = fromTrans.Id;
-                    fromTrans.TransferPairedId = ccTrans.Id;
-                    await _unitOfWork.Transactions.UpdateAsync(ccTrans);
-                    await _unitOfWork.Transactions.UpdateAsync(fromTrans);
                 }
-            }
-            else
-            {
-                // Get the first available category for the simple transaction path
-                var category = (await _unitOfWork.Categories.GetAllAsync())
-                    .FirstOrDefault(c => c.Name == "Loan Repayment")
-                    ?? (await _unitOfWork.Categories.GetAllAsync()).FirstOrDefault();
-
-                if (category == null)
-                {
-                    throw new InvalidOperationException("No categories available. Please create at least one category first.");
-                }
-
-                // No source account specified, just create a simple transaction
-                var transaction = new Transaction
-                {
-                    AccountId = creditCardId,
-                    Amount = amount, // Positive because balance is increasing
-                    Description = "Credit card payment",
-                    CategoryId = category.Id,
-                    TransactionType = "Payment",
-                    TransactionDate = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc),
-                    CreatedDate = DateTime.UtcNow
-                };
-
-                await _unitOfWork.Transactions.AddAsync(transaction);
             }
 
             await _unitOfWork.SaveChangesAsync();

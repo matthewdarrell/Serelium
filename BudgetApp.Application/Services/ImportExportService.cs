@@ -10,12 +10,10 @@ namespace BudgetApp.Application.Services;
 public class ImportExportService : IImportExportService
 {
     private readonly IUnitOfWork _unitOfWork;
-    private readonly ITransactionService _transactionService;
 
-    public ImportExportService(IUnitOfWork unitOfWork, ITransactionService transactionService)
+    public ImportExportService(IUnitOfWork unitOfWork)
     {
         _unitOfWork = unitOfWork;
-        _transactionService = transactionService;
     }
 
     public async Task<string> ExportAllDataAsync()
