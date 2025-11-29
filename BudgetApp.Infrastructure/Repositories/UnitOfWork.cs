@@ -18,6 +18,7 @@ public class UnitOfWork : IUnitOfWork
         Incomes = new IncomeRepository(_context);
         Transfers = new TransferRepository(_context);
         Transactions = new TransactionRepository(_context);
+        RecurringItemExceptions = new RecurringItemExceptionRepository(_context);
         PlaidItems = new PlaidItemRepository(_context);
         PlaidAccounts = new PlaidAccountRepository(_context);
         AccountPlaidMappings = new AccountPlaidMappingRepository(_context);
@@ -29,6 +30,7 @@ public class UnitOfWork : IUnitOfWork
     public IIncomeRepository Incomes { get; }
     public ITransferRepository Transfers { get; }
     public ITransactionRepository Transactions { get; }
+    public IRecurringItemExceptionRepository RecurringItemExceptions { get; }
     public IPlaidItemRepository PlaidItems { get; }
     public IPlaidAccountRepository PlaidAccounts { get; }
     public IAccountPlaidMappingRepository AccountPlaidMappings { get; }

@@ -275,6 +275,9 @@ public class ProjectionService : IProjectionService
         var loans = (await _unitOfWork.Accounts.GetAccountsByTypeAsync<LoanAccount>()).Where(l => l.IsActive).ToList();
         var creditCards = (await _unitOfWork.Accounts.GetAccountsByTypeAsync<CreditCardAccount>()).Where(cc => cc.IsActive).ToList();
 
+        // Load all active recurring item exceptions for filtering
+        var exceptions = (await _unitOfWork.RecurringItemExceptions.GetActiveExceptionsAsync()).ToList();
+
         // Generate expense transactions
         foreach (var expense in expenses)
         {
@@ -284,6 +287,10 @@ public class ProjectionService : IProjectionService
             var dates = CalculateOccurrenceDates(expense.StartDate, expense.EndDate, expense.Frequency, startDate, endDate);
             foreach (var date in dates)
             {
+                // Skip if this occurrence is marked as an exception
+                if (exceptions.Any(e => e.ItemType == "Expense" && e.ItemId == expense.Id && e.SkipDate.Date == date.Date))
+                    continue;
+
                 projectedTransactions.Add(new Transaction
                 {
                     AccountId = expense.PaymentAccountId.Value,
@@ -307,6 +314,10 @@ public class ProjectionService : IProjectionService
             var dates = CalculateOccurrenceDates(income.StartDate, income.EndDate, income.Frequency, startDate, endDate);
             foreach (var date in dates)
             {
+                // Skip if this occurrence is marked as an exception
+                if (exceptions.Any(e => e.ItemType == "Income" && e.ItemId == income.Id && e.SkipDate.Date == date.Date))
+                    continue;
+
                 projectedTransactions.Add(new Transaction
                 {
                     AccountId = income.DepositAccountId.Value,
@@ -330,6 +341,10 @@ public class ProjectionService : IProjectionService
             var dates = CalculateOccurrenceDates(transfer.StartDate, transfer.EndDate, transfer.Frequency, startDate, endDate);
             foreach (var date in dates)
             {
+                // Skip if this occurrence is marked as an exception
+                if (exceptions.Any(e => e.ItemType == "Transfer" && e.ItemId == transfer.Id && e.SkipDate.Date == date.Date))
+                    continue;
+
                 decimal amount = transfer.Amount;
 
                 // Handle dynamic amounts (calculate based on projected credit card balances)

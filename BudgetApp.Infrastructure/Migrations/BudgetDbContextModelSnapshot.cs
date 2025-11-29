@@ -343,6 +343,36 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.ToTable("PlaidItems");
                 });
 
+            modelBuilder.Entity("BudgetApp.Core.Entities.RecurringItemException", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ItemType")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("SkipDate")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("RecurringItemExceptions");
+                });
+
             modelBuilder.Entity("BudgetApp.Core.Entities.Transaction", b =>
                 {
                     b.Property<int>("Id")

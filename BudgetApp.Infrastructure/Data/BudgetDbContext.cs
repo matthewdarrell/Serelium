@@ -20,6 +20,7 @@ public class BudgetDbContext : DbContext
     public DbSet<Income> Incomes { get; set; }
     public DbSet<Transfer> Transfers { get; set; }
     public DbSet<Transaction> Transactions { get; set; }
+    public DbSet<RecurringItemException> RecurringItemExceptions { get; set; }
 
     // Plaid entities
     public DbSet<PlaidItem> PlaidItems { get; set; }

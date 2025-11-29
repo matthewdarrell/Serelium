@@ -8,6 +8,7 @@ public interface IUnitOfWork : IDisposable
     IIncomeRepository Incomes { get; }
     ITransferRepository Transfers { get; }
     ITransactionRepository Transactions { get; }
+    IRecurringItemExceptionRepository RecurringItemExceptions { get; }
 
     // Plaid repositories
     IPlaidItemRepository PlaidItems { get; }
