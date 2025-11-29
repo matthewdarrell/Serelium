@@ -88,9 +88,10 @@
                             <h6 class="card-subtitle mb-2 text-muted">
                                 Projection
                                 <select class="form-select form-select-sm d-inline-block w-auto ms-2" @bind="selectedTimeframe" @bind:after="OnTimeframeChanged">
-                                    <option value="30">30 Days</option>
-                                    <option value="90">90 Days</option>
-                                    <option value="365">1 Year</option>
+                                    <option value="90">3 Months</option>
+                                    <option value="180">6 Months</option>
+                                    <option value="365">12 Months</option>
+                                    <option value="1095">36 Months</option>
                                 </select>
                             </h6>
                             <h4 class="card-title @(GetSelectedProjectedBalance() < 0 ? "text-danger" : "text-success")">
@@ -162,9 +163,10 @@
                             <h6 class="card-subtitle mb-2 text-muted">
                                 Projection
                                 <select class="form-select form-select-sm d-inline-block w-auto ms-2" @bind="selectedTimeframe" @bind:after="OnTimeframeChanged">
-                                    <option value="30">30 Days</option>
-                                    <option value="90">90 Days</option>
-                                    <option value="365">1 Year</option>
+                                    <option value="90">3 Months</option>
+                                    <option value="180">6 Months</option>
+                                    <option value="365">12 Months</option>
+                                    <option value="1095">36 Months</option>
                                 </select>
                             </h6>
                             <h4 class="card-title @(GetSelectedProjectedBalance() < 0 ? "text-danger" : "text-success")">
@@ -738,9 +740,10 @@
 
     private Account? account;
     private List<ProjectionItem> projectionItems = new();
-    private decimal projectedBalance30 = 0;
     private decimal projectedBalance90 = 0;
+    private decimal projectedBalance180 = 0;
     private decimal projectedBalance365 = 0;
+    private decimal projectedBalance1095 = 0;
     private bool willOverdraft = false;
     private DateTime? nextOverdraftDate = null;
 
@@ -749,7 +752,7 @@
     private int pageSize = 50;
 
     // Timeframe selection for projections
-    private string selectedTimeframe = "30"; // 30, 90, or 365
+    private string selectedTimeframe = "90"; // 90, 180, 365, or 1095 days
 
     // Balance editing
     private bool showEditBalanceModal = false;
@@ -812,17 +815,19 @@
         // Load projection items for the selected timeframe
         var daysAhead = selectedTimeframe switch
         {
-            "30" => 30,
             "90" => 90,
+            "180" => 180,
             "365" => 365,
-            _ => 30
+            "1095" => 1095,
+            _ => 90
         };
         projectionItems = (await ProjectionService.GetAccountProjectionAsync(Id, daysAhead)).ToList();
 
         // Load projected balances for all timeframes
-        projectedBalance30 = await ProjectionService.GetProjectedBalanceAsync(Id, DateTime.Today.AddDays(30));
         projectedBalance90 = await ProjectionService.GetProjectedBalanceAsync(Id, DateTime.Today.AddDays(90));
+        projectedBalance180 = await ProjectionService.GetProjectedBalanceAsync(Id, DateTime.Today.AddDays(180));
         projectedBalance365 = await ProjectionService.GetProjectedBalanceAsync(Id, DateTime.Today.AddDays(365));
+        projectedBalance1095 = await ProjectionService.GetProjectedBalanceAsync(Id, DateTime.Today.AddDays(1095));
 
         // Load warnings for all timeframes
         willOverdraft = await ProjectionService.WillAccountOverdraftAsync(Id, 365);
@@ -979,10 +984,11 @@
     {
         return selectedTimeframe switch
         {
-            "30" => projectedBalance30,
             "90" => projectedBalance90,
+            "180" => projectedBalance180,
             "365" => projectedBalance365,
-            _ => projectedBalance30
+            "1095" => projectedBalance1095,
+            _ => projectedBalance90
         };
     }
 
@@ -994,10 +1000,11 @@
         // Reload projection items for new timeframe
         var daysAhead = selectedTimeframe switch
         {
-            "30" => 30,
             "90" => 90,
+            "180" => 180,
             "365" => 365,
-            _ => 30
+            "1095" => 1095,
+            _ => 90
         };
         projectionItems = (await ProjectionService.GetAccountProjectionAsync(Id, daysAhead)).ToList();
 
