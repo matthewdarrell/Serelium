@@ -311,7 +311,7 @@
                         </div>
                     </div>
                     <div class="card-body">
-                        @if (transactions.Any())
+                        @if (projectionItems.Any())
                         {
                             <div class="table-responsive">
                                 <table class="table table-hover">
@@ -335,35 +335,23 @@
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        @foreach (var item in GetPagedTransactionsWithBalance())
+                                        @foreach (var item in GetPagedProjectionItems())
                                         {
                                             @if (account is CreditCardAccount ccAccount)
                                             {
                                                 var isOverLimit = ccAccount.CreditLimit.HasValue && item.RunningBalance < 0;
 
-                                                <tr class="@(isOverLimit ? "table-danger" : (item.IsStatementClosingDay ? "table-info" : ""))">
+                                                <tr class="@(isOverLimit ? "table-danger" : "")">
+                                                    <td>@item.Date.ToString("MM/dd/yyyy")</td>
+                                                    <td><strong>@item.Description</strong></td>
                                                     <td>
-                                                        @item.Transaction.TransactionDate.ToString("MM/dd/yyyy")
-                                                        @if (item.IsStatementClosingDay)
-                                                        {
-                                                            <span class="badge bg-info ms-2">📅</span>
-                                                        }
+                                                        <span class="badge bg-secondary">@item.Type</span>
                                                     </td>
-                                                    <td><strong>@item.Transaction.Description</strong></td>
-                                                    <td>
-                                                        @if (item.Transaction.Category != null && !string.IsNullOrEmpty(item.Transaction.Category.Name))
-                                                        {
-                                                            <span class="badge bg-secondary">@item.Transaction.Category.Name</span>
-                                                        }
+                                                    <td class="@(item.Amount < 0 ? "text-danger" : (item.Amount > 0 ? "text-success" : ""))">
+                                                        @(item.Amount != 0 ? item.Amount.ToString("C") : "")
                                                     </td>
-                                                    <td class="@(item.Transaction.Amount < 0 ? "text-danger" : (item.Transaction.Amount > 0 ? "text-success" : ""))">
-                                                        @(item.Transaction.Amount != 0 ? item.Transaction.Amount.ToString("C") : "")
-                                                    </td>
-                                                    <td class="@(item.CurrentDebt > 0 ? "text-warning" : "text-success")">
-                                                        <strong>@item.CurrentDebt.ToString("C")</strong>
-                                                    </td>
-                                                    <td class="@(item.StatementBalance > 0 ? "text-warning" : "text-success")">
-                                                        <strong>@item.StatementBalance.ToString("C")</strong>
+                                                    <td colspan="2" class="text-muted">
+                                                        <small><em>Debt tracking coming soon</em></small>
                                                     </td>
                                                     <td class="@(isOverLimit ? "text-danger" : "text-success")">
                                                         <strong>@(ccAccount.CreditLimit.HasValue ? item.RunningBalance.ToString("C") : "No Limit")</strong>
@@ -376,16 +364,13 @@
                                             else
                                             {
                                                 <tr class="@(item.RunningBalance < 0 ? "table-danger" : "")">
-                                                    <td>@item.Transaction.TransactionDate.ToString("MM/dd/yyyy")</td>
-                                                    <td>@item.Transaction.Description</td>
+                                                    <td>@item.Date.ToString("MM/dd/yyyy")</td>
+                                                    <td>@item.Description</td>
                                                     <td>
-                                                        @if (item.Transaction.Category != null && !string.IsNullOrEmpty(item.Transaction.Category.Name))
-                                                        {
-                                                            <span class="badge bg-secondary">@item.Transaction.Category.Name</span>
-                                                        }
+                                                        <span class="badge bg-secondary">@item.Type</span>
                                                     </td>
-                                                    <td class="@(item.Transaction.Amount < 0 ? "text-danger" : "text-success")">
-                                                        @item.Transaction.Amount.ToString("C")
+                                                    <td class="@(item.Amount < 0 ? "text-danger" : "text-success")">
+                                                        @item.Amount.ToString("C")
                                                     </td>
                                                     <td class="@(item.RunningBalance < 0 ? "text-danger" : "text-success")">
                                                         <strong>@item.RunningBalance.ToString("C")</strong>
@@ -403,12 +388,12 @@
                             <!-- Pagination Control -->
                             <PaginationControl CurrentPage="@currentPage"
                                              PageSize="@pageSize"
-                                             TotalItems="@transactions.Count"
+                                             TotalItems="@projectionItems.Count"
                                              OnPageChange="@OnPageChange" />
                         }
                         else
                         {
-                            <p class="text-muted">No projected transactions found. Click "Refresh Projections" on the Accounts page to generate them.</p>
+                            <p class="text-muted">No projected transactions found. Add recurring expenses, incomes, or transfers to see future balance projections.</p>
                         }
                     </div>
                 </div>
@@ -743,7 +728,7 @@
     public int Id { get; set; }
 
     private Account? account;
-    private List<Transaction> transactions = new();
+    private List<ProjectionItem> projectionItems = new();
     private decimal projectedBalance30 = 0;
     private decimal projectedBalance90 = 0;
     private decimal projectedBalance365 = 0;
@@ -756,16 +741,6 @@
 
     // Timeframe selection for projections
     private string selectedTimeframe = "30"; // 30, 90, or 365
-
-    // Helper class to combine transaction with running balance
-    private class TransactionWithBalance
-    {
-        public Transaction Transaction { get; set; } = null!;
-        public decimal RunningBalance { get; set; }  // For regular accounts OR available credit for CC
-        public decimal CurrentDebt { get; set; }      // For CC: running debt
-        public decimal StatementBalance { get; set; } // For CC: static statement balance
-        public bool IsStatementClosingDay { get; set; } // True if this transaction date is Statement Day
-    }
 
     // Balance editing
     private bool showEditBalanceModal = false;
@@ -825,7 +800,15 @@
         // Load all accounts for payment source dropdown
         allAccounts = (await AccountService.GetAllAccountsAsync()).ToList();
 
-        // No transactions to load - this is a projection-only app
+        // Load projection items for the selected timeframe
+        var daysAhead = selectedTimeframe switch
+        {
+            "30" => 30,
+            "90" => 90,
+            "365" => 365,
+            _ => 30
+        };
+        projectionItems = (await ProjectionService.GetAccountProjectionAsync(Id, daysAhead)).ToList();
 
         // Load projected balances for all timeframes
         projectedBalance30 = await ProjectionService.GetProjectedBalanceAsync(Id, DateTime.Today.AddDays(30));
@@ -994,10 +977,21 @@
         };
     }
 
-    private void OnTimeframeChanged()
+    private async Task OnTimeframeChanged()
     {
         // Reset to first page when timeframe changes
         currentPage = 1;
+
+        // Reload projection items for new timeframe
+        var daysAhead = selectedTimeframe switch
+        {
+            "30" => 30,
+            "90" => 90,
+            "365" => 365,
+            _ => 30
+        };
+        projectionItems = (await ProjectionService.GetAccountProjectionAsync(Id, daysAhead)).ToList();
+
         StateHasChanged();
     }
 
@@ -1016,118 +1010,13 @@
         return date.Day == actualStatementDay;
     }
 
-    private List<DateTime> GetStatementDaysInRange(DateTime start, DateTime end, int statementDay)
+    private IEnumerable<ProjectionItem> GetPagedProjectionItems()
     {
-        var result = new List<DateTime>();
-        var checkDate = start;
-        while (checkDate <= end)
-        {
-            if (IsStatementDay(checkDate, statementDay))
-                result.Add(checkDate);
-            checkDate = checkDate.AddDays(1);
-        }
-        return result;
-    }
-
-    private IEnumerable<TransactionWithBalance> GetPagedTransactionsWithBalance()
-    {
-        if (account == null || !transactions.Any())
-            return Enumerable.Empty<TransactionWithBalance>();
-
-        var transactionsWithBalance = new List<TransactionWithBalance>();
-
-        if (account is CreditCardAccount creditCard)
-        {
-            // For credit cards, track debt and statement balance separately
-            decimal runningDebt = creditCard.CurrentBalance;
-            decimal runningStatementBalance = creditCard.StatementBalance;
-
-            // Find all statement days in transaction range
-            var firstDate = transactions.Min(t => t.TransactionDate.Date);
-            var lastDate = transactions.Max(t => t.TransactionDate.Date);
-            var statementDays = GetStatementDaysInRange(firstDate, lastDate, creditCard.StatementDay);
-
-            // Create list combining real transactions and synthetic statement close events
-            var allItems = new List<(Transaction trans, bool isSynthetic)>();
-
-            // Add all real transactions
-            foreach (var t in transactions)
-                allItems.Add((t, false));
-
-            // Add synthetic "Statement Closes" events
-            foreach (var statementDay in statementDays)
-            {
-                allItems.Add((new Transaction
-                {
-                    TransactionDate = statementDay,
-                    Description = "Statement Closes",
-                    Amount = 0,
-                    CategoryId = 1, // Placeholder category
-                    TransactionType = "Statement"
-                }, true));
-            }
-
-            // Sort all items chronologically
-            allItems = allItems.OrderBy(x => x.trans.TransactionDate).ThenBy(x => x.isSynthetic ? 0 : 1).ToList();
-
-            // Process all items chronologically
-            foreach (var (trans, isSynthetic) in allItems)
-            {
-                if (isSynthetic)
-                {
-                    // Statement closes - snapshot debt as statement balance
-                    runningStatementBalance = runningDebt;
-                }
-                else
-                {
-                    // Normal transaction - apply to debt
-                    runningDebt -= trans.Amount;
-
-                    // Payments reduce statement balance (but never below 0)
-                    if (trans.Amount > 0)
-                    {
-                        runningStatementBalance -= trans.Amount;
-                        runningStatementBalance = Math.Max(0, runningStatementBalance);
-                    }
-                }
-
-                // Calculate available credit
-                decimal availableCredit = creditCard.CreditLimit.HasValue
-                    ? creditCard.CreditLimit.Value - runningDebt
-                    : 0; // For no-limit cards, we'll show "No Limit" in the UI
-
-                transactionsWithBalance.Add(new TransactionWithBalance
-                {
-                    Transaction = trans,
-                    RunningBalance = availableCredit,
-                    CurrentDebt = runningDebt,
-                    StatementBalance = runningStatementBalance,
-                    IsStatementClosingDay = isSynthetic
-                });
-            }
-        }
-        else
-        {
-            // For regular accounts, just track running balance
-            decimal runningBalance = account.Balance;
-
-            foreach (var transaction in transactions)
-            {
-                runningBalance += transaction.Amount;
-
-                transactionsWithBalance.Add(new TransactionWithBalance
-                {
-                    Transaction = transaction,
-                    RunningBalance = runningBalance,
-                    CurrentDebt = 0,
-                    StatementBalance = 0,
-                    IsStatementClosingDay = false
-                });
-            }
-        }
+        if (!projectionItems.Any())
+            return Enumerable.Empty<ProjectionItem>();
 
         // Return paginated results
-        return transactionsWithBalance
+        return projectionItems
             .Skip((currentPage - 1) * pageSize)
             .Take(pageSize);
     }
