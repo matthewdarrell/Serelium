@@ -333,6 +333,7 @@ public class ProjectionService : IProjectionService
                 decimal amount = transfer.Amount;
 
                 // Handle dynamic amounts (calculate based on projected credit card balances)
+                string dynamicDescription = "";
                 if (transfer.UseDynamicAmount && transfer.ToAccountId.HasValue)
                 {
                     var toAccount = await _unitOfWork.Accounts.GetByIdAsync(transfer.ToAccountId.Value);
@@ -347,6 +348,13 @@ public class ProjectionService : IProjectionService
                             "statementbalance" => await CalculateProjectedStatementBalanceAtDate(creditCard, date, projectedTransactions),
                             _ => transfer.Amount
                         };
+
+                        dynamicDescription = transfer.DynamicAmountType?.ToLower() switch
+                        {
+                            "currentbalance" => " (Current Balance)",
+                            "statementbalance" => " (Statement Balance)",
+                            _ => ""
+                        };
                     }
                 }
 
@@ -356,7 +364,7 @@ public class ProjectionService : IProjectionService
                     AccountId = transfer.FromAccountId.Value,
                     TransferId = transfer.Id,
                     Amount = -amount, // Negative for debit
-                    Description = $"Transfer to {transfer.Name}",
+                    Description = $"{transfer.Name}{dynamicDescription}",
                     CategoryId = transfer.CategoryId,
                     TransactionType = "Transfer",
                     TransactionDate = date,
@@ -369,7 +377,7 @@ public class ProjectionService : IProjectionService
                     AccountId = transfer.ToAccountId.Value,
                     TransferId = transfer.Id,
                     Amount = amount, // Positive for credit
-                    Description = $"Transfer from {transfer.Name}",
+                    Description = $"{transfer.Name}{dynamicDescription}",
                     CategoryId = transfer.CategoryId,
                     TransactionType = "Transfer",
                     TransactionDate = date,
