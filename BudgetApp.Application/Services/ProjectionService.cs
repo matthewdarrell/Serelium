@@ -124,7 +124,10 @@ public class ProjectionService : IProjectionService
                     Amount = transaction.Amount,
                     RunningBalance = runningBalance, // Available credit
                     Type = transaction.TransactionType,
-                    AccountName = account.Name
+                    AccountName = account.Name,
+                    CurrentDebt = runningDebt,
+                    StatementBalance = runningStatementBalance,
+                    IsStatementClosingDay = false
                 });
 
                 lastTransactionDate = transaction.TransactionDate;

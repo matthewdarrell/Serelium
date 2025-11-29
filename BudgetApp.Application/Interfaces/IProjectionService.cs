@@ -10,6 +10,11 @@ public class ProjectionItem
     public decimal RunningBalance { get; set; }
     public string Type { get; set; } = string.Empty; // Income, Expense, Transfer
     public string? AccountName { get; set; }
+
+    // Credit card specific fields
+    public decimal? CurrentDebt { get; set; }
+    public decimal? StatementBalance { get; set; }
+    public bool IsStatementClosingDay { get; set; }
 }
 
 public interface IProjectionService

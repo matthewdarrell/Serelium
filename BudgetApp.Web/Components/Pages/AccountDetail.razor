@@ -341,8 +341,14 @@
                                             {
                                                 var isOverLimit = ccAccount.CreditLimit.HasValue && item.RunningBalance < 0;
 
-                                                <tr class="@(isOverLimit ? "table-danger" : "")">
-                                                    <td>@item.Date.ToString("MM/dd/yyyy")</td>
+                                                <tr class="@(isOverLimit ? "table-danger" : (item.IsStatementClosingDay ? "table-info" : ""))">
+                                                    <td>
+                                                        @item.Date.ToString("MM/dd/yyyy")
+                                                        @if (item.IsStatementClosingDay)
+                                                        {
+                                                            <span class="badge bg-info ms-2">📅</span>
+                                                        }
+                                                    </td>
                                                     <td><strong>@item.Description</strong></td>
                                                     <td>
                                                         <span class="badge bg-secondary">@item.Type</span>
@@ -350,8 +356,11 @@
                                                     <td class="@(item.Amount < 0 ? "text-danger" : (item.Amount > 0 ? "text-success" : ""))">
                                                         @(item.Amount != 0 ? item.Amount.ToString("C") : "")
                                                     </td>
-                                                    <td colspan="2" class="text-muted">
-                                                        <small><em>Debt tracking coming soon</em></small>
+                                                    <td class="@(item.CurrentDebt.GetValueOrDefault() > 0 ? "text-warning" : "text-success")">
+                                                        <strong>@item.CurrentDebt.GetValueOrDefault().ToString("C")</strong>
+                                                    </td>
+                                                    <td class="@(item.StatementBalance.GetValueOrDefault() > 0 ? "text-warning" : "text-success")">
+                                                        <strong>@item.StatementBalance.GetValueOrDefault().ToString("C")</strong>
                                                     </td>
                                                     <td class="@(isOverLimit ? "text-danger" : "text-success")">
                                                         <strong>@(ccAccount.CreditLimit.HasValue ? item.RunningBalance.ToString("C") : "No Limit")</strong>
