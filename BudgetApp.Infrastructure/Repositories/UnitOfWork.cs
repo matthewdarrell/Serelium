@@ -1,7 +1,10 @@
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using BudgetApp.Core.Interfaces;
 using BudgetApp.Infrastructure.Data;
+
+[assembly: InternalsVisibleTo("BudgetApp.Tests")]
 
 namespace BudgetApp.Infrastructure.Repositories;
 
@@ -25,7 +28,7 @@ public class UnitOfWork : IUnitOfWork
     /// <summary>
     /// Constructor for testing - accepts a BudgetDbContext directly with no plan context (real budget)
     /// </summary>
-    public UnitOfWork(BudgetDbContext context)
+    internal UnitOfWork(BudgetDbContext context)
     {
         _context = context;
         _ownsContext = false;
