@@ -49,5 +49,114 @@
                 <span class="bi bi-graph-up-nav-menu" aria-hidden="true"></span> Cash Flow
             </NavLink>
         </div>
+
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="analysis">
+                <span class="bi bi-pie-chart-nav-menu" aria-hidden="true"></span> Analysis
+            </NavLink>
+        </div>
+
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="plans">
+                <span class="bi bi-lightbulb-nav-menu" aria-hidden="true"></span> Plans
+            </NavLink>
+        </div>
+
+        <hr class="my-2" />
+
+        <!-- Plan Selector -->
+        <div class="nav-item px-3">
+            <div class="dropdown">
+                <button class="btn btn-sm @(PlanContext.IsViewingPlan ? "btn-warning" : "btn-outline-light") w-100 text-start dropdown-toggle" type="button" @onclick="TogglePlanDropdown">
+                    @if (PlanContext.IsViewingPlan)
+                    {
+                        <i class="bi bi-eye"></i> <strong>@PlanContext.ActivePlanName</strong>
+                    }
+                    else
+                    {
+                        <i class="bi bi-wallet2"></i> <strong>Real Budget</strong>
+                    }
+                </button>
+                @if (showPlanDropdown)
+                {
+                    <ul class="dropdown-menu show w-100" style="position: relative;">
+                        <li>
+                            <a class="dropdown-item @(!PlanContext.IsViewingPlan ? "active" : "")" href="#" @onclick="() => SwitchToRealBudget()" @onclick:preventDefault>
+                                <i class="bi bi-wallet2"></i> Real Budget
+                            </a>
+                        </li>
+                        @if (plans.Any())
+                        {
+                            <li><hr class="dropdown-divider" /></li>
+                            @foreach (var plan in plans)
+                            {
+                                <li>
+                                    <a class="dropdown-item @(PlanContext.ActivePlanId == plan.Id ? "active" : "")" href="#" @onclick="() => SwitchToPlan(plan.Id, plan.Name)" @onclick:preventDefault>
+                                        <i class="bi bi-lightbulb"></i> @plan.Name
+                                    </a>
+                                </li>
+                            }
+                        }
+                        <li><hr class="dropdown-divider" /></li>
+                        <li>
+                            <a class="dropdown-item" href="plans">
+                                <i class="bi bi-plus-circle"></i> Manage Plans...
+                            </a>
+                        </li>
+                    </ul>
+                }
+            </div>
+        </div>
     </nav>
 </div>
+
+@code {
+    [Inject] private IPlanContextService PlanContext { get; set; } = default!;
+    [Inject] private IBudgetPlanService PlanService { get; set; } = default!;
+
+    private List<BudgetPlan> plans = new();
+    private bool showPlanDropdown = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadPlans();
+        PlanContext.OnPlanChanged += OnPlanChanged;
+    }
+
+    private async Task LoadPlans()
+    {
+        plans = (await PlanService.GetAllPlansAsync()).ToList();
+    }
+
+    private void OnPlanChanged()
+    {
+        StateHasChanged();
+    }
+
+    private void TogglePlanDropdown()
+    {
+        showPlanDropdown = !showPlanDropdown;
+    }
+
+    private void SwitchToRealBudget()
+    {
+        PlanContext.SetActivePlan(null, null);
+        showPlanDropdown = false;
+    }
+
+    private void SwitchToPlan(int planId, string planName)
+    {
+        PlanContext.SetActivePlan(planId, planName);
+        showPlanDropdown = false;
+    }
+
+    public void Dispose()
+    {
+        PlanContext.OnPlanChanged -= OnPlanChanged;
+    }
+}
+
+@using BudgetApp.Core.Interfaces
+@using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Entities
+@implements IDisposable

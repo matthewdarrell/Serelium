@@ -17,8 +17,14 @@ public class RecurringItemException
     // The specific date to skip
     public DateTime SkipDate { get; set; }
 
+    // For transfers: which account side to skip (nullable - if null, skip both sides)
+    public int? AccountId { get; set; }
+
     // Optional reason for skipping
     public string? Reason { get; set; }
+
+    // Foreign keys
+    public int? BudgetPlanId { get; set; }
 
     // Audit fields
     public DateTime CreatedDate { get; set; }

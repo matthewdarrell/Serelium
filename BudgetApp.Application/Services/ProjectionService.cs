@@ -17,10 +17,11 @@ public class ProjectionService : IProjectionService
     {
         var allAccounts = await _unitOfWork.Accounts.GetAllAsync();
         var today = DateTime.UtcNow.Date;
+        var startDate = today.AddDays(-7); // Start 7 days in the past
         var endDate = today.AddDays(daysAhead);
 
         // Generate all projected transactions in-memory
-        var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(today, endDate);
+        var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(startDate, endDate);
 
         var projectionItems = new List<ProjectionItem>();
         var totalBalance = allAccounts.Sum(a => a.Balance);
@@ -38,7 +39,9 @@ public class ProjectionService : IProjectionService
                 Amount = transaction.Amount,
                 RunningBalance = totalBalance,
                 Type = transaction.TransactionType,
-                AccountName = account?.Name
+                AccountName = account?.Name,
+                SourceItemId = transaction.ExpenseId ?? transaction.IncomeId ?? transaction.TransferId,
+                CanSkip = true // Cash flow view doesn't have statement closing days
             });
         }
 
@@ -52,10 +55,11 @@ public class ProjectionService : IProjectionService
             return Enumerable.Empty<ProjectionItem>();
 
         var today = DateTime.UtcNow.Date;
+        var startDate = today.AddDays(-7); // Start 7 days in the past
         var endDate = today.AddDays(daysAhead);
 
         // Generate all projected transactions for this account
-        var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(today, endDate);
+        var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(startDate, endDate);
         var accountTransactions = allProjectedTransactions
             .Where(t => t.AccountId == accountId)
             .OrderBy(t => t.TransactionDate)
@@ -127,7 +131,9 @@ public class ProjectionService : IProjectionService
                     AccountName = account.Name,
                     CurrentDebt = runningDebt,
                     StatementBalance = runningStatementBalance,
-                    IsStatementClosingDay = false
+                    IsStatementClosingDay = false,
+                    SourceItemId = transaction.ExpenseId ?? transaction.IncomeId ?? transaction.TransferId,
+                    CanSkip = true // Regular transactions can be skipped
                 });
 
                 lastTransactionDate = transaction.TransactionDate;
@@ -144,7 +150,9 @@ public class ProjectionService : IProjectionService
                     Amount = transaction.Amount,
                     RunningBalance = runningBalance,
                     Type = transaction.TransactionType,
-                    AccountName = account.Name
+                    AccountName = account.Name,
+                    SourceItemId = transaction.ExpenseId ?? transaction.IncomeId ?? transaction.TransferId,
+                    CanSkip = true // Regular accounts don't have statement closing constraints
                 });
             }
         }
@@ -167,9 +175,10 @@ public class ProjectionService : IProjectionService
             return 0;
 
         var today = DateTime.UtcNow.Date;
+        var startDate = today.AddDays(-7); // Start 7 days in the past
 
-        // Generate projected transactions from today to target date
-        var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(today, targetDate);
+        // Generate projected transactions from startDate to target date
+        var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(startDate, targetDate);
         var relevantTransactions = allProjectedTransactions
             .Where(t => t.AccountId == accountId && t.TransactionDate >= today && t.TransactionDate <= targetDate)
             .OrderBy(t => t.TransactionDate)
@@ -208,10 +217,11 @@ public class ProjectionService : IProjectionService
     public async Task<IEnumerable<ProjectionItem>> GetUpcomingBillsAsync(int daysAhead = 30)
     {
         var today = DateTime.UtcNow.Date;
+        var startDate = today.AddDays(-7); // Start 7 days in the past
         var endDate = today.AddDays(daysAhead);
 
         // Generate all projected transactions
-        var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(today, endDate);
+        var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(startDate, endDate);
 
         var upcomingBills = allProjectedTransactions
             .Where(t => t.TransactionDate >= today &&
@@ -341,63 +351,50 @@ public class ProjectionService : IProjectionService
             var dates = CalculateOccurrenceDates(transfer.StartDate, transfer.EndDate, transfer.Frequency, startDate, endDate);
             foreach (var date in dates)
             {
-                // Skip if this occurrence is marked as an exception
-                if (exceptions.Any(e => e.ItemType == "Transfer" && e.ItemId == transfer.Id && e.SkipDate.Date == date.Date))
+                // Check if either side of the transfer is skipped
+                var fromAccountSkipped = exceptions.Any(e => e.ItemType == "Transfer" && e.ItemId == transfer.Id && e.SkipDate.Date == date.Date && e.AccountId == transfer.FromAccountId);
+                var toAccountSkipped = exceptions.Any(e => e.ItemType == "Transfer" && e.ItemId == transfer.Id && e.SkipDate.Date == date.Date && e.AccountId == transfer.ToAccountId);
+                var bothSkipped = exceptions.Any(e => e.ItemType == "Transfer" && e.ItemId == transfer.Id && e.SkipDate.Date == date.Date && e.AccountId == null);
+
+                // If both sides are skipped, skip the entire transfer
+                if (bothSkipped)
                     continue;
 
-                decimal amount = transfer.Amount;
+                // For dynamic transfers, we'll calculate the amount later after all transactions are sorted
+                // Store placeholder amount and metadata
+                decimal amount = transfer.UseDynamicAmount ? 0 : transfer.Amount;
 
-                // Handle dynamic amounts (calculate based on projected credit card balances)
-                string dynamicDescription = "";
-                if (transfer.UseDynamicAmount && transfer.ToAccountId.HasValue)
+                // Create debit transaction (from account) - only if not skipped
+                if (!fromAccountSkipped)
                 {
-                    var toAccount = await _unitOfWork.Accounts.GetByIdAsync(transfer.ToAccountId.Value);
-                    if (toAccount is CreditCardAccount creditCard)
+                    projectedTransactions.Add(new Transaction
                     {
-                        // Calculate projected balance at this date
-                        var projectedDebt = await CalculateProjectedDebtAtDate(creditCard, date, projectedTransactions);
-
-                        amount = transfer.DynamicAmountType?.ToLower() switch
-                        {
-                            "currentbalance" => projectedDebt,
-                            "statementbalance" => await CalculateProjectedStatementBalanceAtDate(creditCard, date, projectedTransactions),
-                            _ => transfer.Amount
-                        };
-
-                        dynamicDescription = transfer.DynamicAmountType?.ToLower() switch
-                        {
-                            "currentbalance" => " (Current Balance)",
-                            "statementbalance" => " (Statement Balance)",
-                            _ => ""
-                        };
-                    }
+                        AccountId = transfer.FromAccountId.Value,
+                        TransferId = transfer.Id,
+                        Amount = transfer.UseDynamicAmount ? 0 : -amount, // Placeholder for dynamic transfers
+                        Description = transfer.Name,
+                        CategoryId = transfer.CategoryId,
+                        TransactionType = "Transfer",
+                        TransactionDate = date,
+                        CreatedDate = DateTime.UtcNow
+                    });
                 }
 
-                // Create debit transaction (from account)
-                projectedTransactions.Add(new Transaction
+                // Create credit transaction (to account) - only if not skipped
+                if (!toAccountSkipped)
                 {
-                    AccountId = transfer.FromAccountId.Value,
-                    TransferId = transfer.Id,
-                    Amount = -amount, // Negative for debit
-                    Description = $"{transfer.Name}{dynamicDescription}",
-                    CategoryId = transfer.CategoryId,
-                    TransactionType = "Transfer",
-                    TransactionDate = date,
-                    CreatedDate = DateTime.UtcNow
-                });
-
-                // Create credit transaction (to account)
-                projectedTransactions.Add(new Transaction
-                {
-                    AccountId = transfer.ToAccountId.Value,
-                    TransferId = transfer.Id,
-                    Amount = amount, // Positive for credit
-                    Description = $"{transfer.Name}{dynamicDescription}",
-                    CategoryId = transfer.CategoryId,
-                    TransactionType = "Transfer",
-                    TransactionDate = date,
-                    CreatedDate = DateTime.UtcNow
-                });
+                    projectedTransactions.Add(new Transaction
+                    {
+                        AccountId = transfer.ToAccountId.Value,
+                        TransferId = transfer.Id,
+                        Amount = transfer.UseDynamicAmount ? 0 : amount, // Placeholder for dynamic transfers
+                        Description = transfer.Name,
+                        CategoryId = transfer.CategoryId,
+                        TransactionType = "Transfer",
+                        TransactionDate = date,
+                        CreatedDate = DateTime.UtcNow
+                    });
+                }
             }
         }
 
@@ -427,6 +424,92 @@ public class ProjectionService : IProjectionService
             }
         }
 
+        // NOW calculate dynamic transfer amounts using running balances
+        // Sort all transactions by date first
+        var sortedTransactions = projectedTransactions.OrderBy(t => t.TransactionDate).ThenBy(t => t.Id).ToList();
+
+        // Track running balances for each credit card
+        var creditCardStates = new Dictionary<int, (decimal debt, decimal statement)>();
+        foreach (var card in creditCards)
+        {
+            creditCardStates[card.Id] = (card.CurrentBalance, card.StatementBalance);
+        }
+
+        // Process transactions chronologically to calculate dynamic amounts
+        foreach (var transaction in sortedTransactions)
+        {
+            // Check if this is a dynamic transfer that needs calculation
+            if (transaction.TransferId.HasValue && transaction.Amount == 0)
+            {
+                // Find the transfer definition
+                var transfer = transfers.FirstOrDefault(t => t.Id == transaction.TransferId.Value);
+                if (transfer != null && transfer.UseDynamicAmount && transfer.ToAccountId.HasValue)
+                {
+                    // Get the credit card this transfer is paying
+                    var creditCard = creditCards.FirstOrDefault(cc => cc.Id == transfer.ToAccountId.Value);
+                    if (creditCard != null && creditCardStates.ContainsKey(creditCard.Id))
+                    {
+                        var (currentDebt, currentStatement) = creditCardStates[creditCard.Id];
+
+                        // Calculate amount based on type
+                        decimal calculatedAmount = transfer.DynamicAmountType?.ToLower() switch
+                        {
+                            "currentbalance" => currentDebt,
+                            "statementbalance" => currentStatement,
+                            _ => transfer.Amount
+                        };
+
+                        // Update the transaction amount
+                        if (transaction.AccountId == transfer.FromAccountId)
+                        {
+                            transaction.Amount = -calculatedAmount; // Debit from bank account
+                        }
+                        else if (transaction.AccountId == transfer.ToAccountId)
+                        {
+                            transaction.Amount = calculatedAmount; // Credit to credit card
+                        }
+
+                        // Update description
+                        string dynamicDescription = transfer.DynamicAmountType?.ToLower() switch
+                        {
+                            "currentbalance" => " (Current Balance)",
+                            "statementbalance" => " (Statement Balance)",
+                            _ => ""
+                        };
+                        transaction.Description = $"{transfer.Name}{dynamicDescription}";
+                    }
+                }
+            }
+
+            // Update credit card running balances for next transaction
+            if (transaction.AccountId.HasValue && creditCardStates.ContainsKey(transaction.AccountId.Value))
+            {
+                var (debt, statement) = creditCardStates[transaction.AccountId.Value];
+                var creditCard = creditCards.FirstOrDefault(cc => cc.Id == transaction.AccountId.Value);
+
+                if (creditCard != null)
+                {
+                    // Check if we need to close a statement
+                    if (IsStatementDay(transaction.TransactionDate, creditCard.StatementDay))
+                    {
+                        statement = debt; // Snapshot debt before applying transaction
+                    }
+
+                    // Apply transaction
+                    debt -= transaction.Amount; // Negative amounts increase debt, positive decrease it
+
+                    // Payments reduce statement balance
+                    if (transaction.Amount > 0)
+                    {
+                        statement -= transaction.Amount;
+                        statement = Math.Max(0, statement);
+                    }
+
+                    creditCardStates[transaction.AccountId.Value] = (debt, statement);
+                }
+            }
+        }
+
         return projectedTransactions;
     }
 
@@ -436,6 +519,21 @@ public class ProjectionService : IProjectionService
     private List<DateTime> CalculateOccurrenceDates(DateTime startDate, DateTime? endDate, string frequency, DateTime rangeStart, DateTime rangeEnd)
     {
         var dates = new List<DateTime>();
+
+        // For one-time items (empty/null frequency), only return the start date if it's in range
+        if (string.IsNullOrWhiteSpace(frequency))
+        {
+            if (startDate >= rangeStart && startDate <= rangeEnd)
+            {
+                // Only add if not past the end date (if specified)
+                if (!endDate.HasValue || startDate <= endDate.Value)
+                {
+                    dates.Add(startDate);
+                }
+            }
+            return dates;
+        }
+
         var currentDate = startDate;
 
         // If the recurring item starts before our range, fast-forward to the first occurrence in range
@@ -479,7 +577,7 @@ public class ProjectionService : IProjectionService
     /// <summary>
     /// Calculates the projected debt (CurrentBalance) for a credit card at a specific date
     /// </summary>
-    private async Task<decimal> CalculateProjectedDebtAtDate(CreditCardAccount creditCard, DateTime targetDate, List<Transaction> existingProjectedTransactions)
+    private Task<decimal> CalculateProjectedDebtAtDate(CreditCardAccount creditCard, DateTime targetDate, List<Transaction> existingProjectedTransactions)
     {
         var projectedDebt = creditCard.CurrentBalance;
 
@@ -494,13 +592,13 @@ public class ProjectionService : IProjectionService
             projectedDebt -= transaction.Amount;
         }
 
-        return projectedDebt;
+        return Task.FromResult(projectedDebt);
     }
 
     /// <summary>
     /// Calculates the projected statement balance for a credit card at a specific date
     /// </summary>
-    private async Task<decimal> CalculateProjectedStatementBalanceAtDate(CreditCardAccount creditCard, DateTime targetDate, List<Transaction> existingProjectedTransactions)
+    private Task<decimal> CalculateProjectedStatementBalanceAtDate(CreditCardAccount creditCard, DateTime targetDate, List<Transaction> existingProjectedTransactions)
     {
         var projectedDebt = creditCard.CurrentBalance;
         var projectedStatementBalance = creditCard.StatementBalance;
@@ -554,7 +652,7 @@ public class ProjectionService : IProjectionService
             }
         }
 
-        return projectedStatementBalance;
+        return Task.FromResult(projectedStatementBalance);
     }
 
     /// <summary>
@@ -642,5 +740,41 @@ public class ProjectionService : IProjectionService
         }
 
         return schedule;
+    }
+
+    public async Task SkipProjectedItemAsync(string itemType, int itemId, DateTime skipDate, int? accountId = null, string? reason = null)
+    {
+        // Check if exception already exists
+        var existing = await _unitOfWork.RecurringItemExceptions.GetExceptionAsync(itemType, itemId, skipDate, accountId);
+        if (existing != null)
+        {
+            // Already skipped
+            return;
+        }
+
+        // Create new exception
+        var exception = new RecurringItemException
+        {
+            ItemType = itemType,
+            ItemId = itemId,
+            SkipDate = skipDate.Date,
+            AccountId = accountId,
+            Reason = reason,
+            CreatedDate = DateTime.UtcNow,
+            IsActive = true
+        };
+
+        await _unitOfWork.RecurringItemExceptions.AddAsync(exception);
+        await _unitOfWork.SaveChangesAsync();
+    }
+
+    public async Task UnskipProjectedItemAsync(string itemType, int itemId, DateTime skipDate, int? accountId = null)
+    {
+        var exception = await _unitOfWork.RecurringItemExceptions.GetExceptionAsync(itemType, itemId, skipDate, accountId);
+        if (exception != null)
+        {
+            exception.IsActive = false;
+            await _unitOfWork.SaveChangesAsync();
+        }
     }
 }

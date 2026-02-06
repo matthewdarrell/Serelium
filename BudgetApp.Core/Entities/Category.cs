@@ -14,7 +14,12 @@ public class Category
     public DateTime CreatedDate { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedDate { get; set; }
 
+    // Foreign keys
+    public int? BudgetPlanId { get; set; }
+
     // Navigation properties
+    [JsonIgnore]
+    public virtual BudgetPlan? BudgetPlan { get; set; }
     [JsonIgnore]
     public virtual ICollection<Expense> Expenses { get; set; } = new List<Expense>();
     [JsonIgnore]

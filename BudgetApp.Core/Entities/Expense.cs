@@ -24,8 +24,11 @@ public class Expense
     // Foreign keys
     public int CategoryId { get; set; }
     public int? PaymentAccountId { get; set; }
+    public int? BudgetPlanId { get; set; }
 
     // Navigation properties
+    [JsonIgnore]
+    public virtual BudgetPlan? BudgetPlan { get; set; }
     [JsonIgnore]
     public virtual Category Category { get; set; } = null!;
     [JsonIgnore]

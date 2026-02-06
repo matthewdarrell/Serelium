@@ -63,7 +63,7 @@ public class IncomeService : IIncomeService
         // Update properties
         existingIncome.Name = income.Name;
         existingIncome.Description = income.Description;
-        existingIncome.Category = income.Category;
+        existingIncome.CategoryId = income.CategoryId;
         existingIncome.Amount = income.Amount;
         // Ensure DateTime fields have UTC kind for PostgreSQL compatibility
         existingIncome.StartDate = DateTime.SpecifyKind(income.StartDate, DateTimeKind.Utc);

@@ -411,7 +411,9 @@
         {
             result = filter.ColumnName switch
             {
-                "Name" => result.Where(e => e.Name.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase)),
+                "Name" => result.Where(e =>
+                    e.Name.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) ||
+                    (e.Description?.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) ?? false)),
                 "Category" => ApplyCategoricalFilter(result, filter, e => e.Category?.Name ?? ""),
                 "Amount" => ApplyRangeFilter(result, filter, e => e.Amount),
                 "PaymentMethod" => ApplyCategoricalFilter(result, filter, e =>
@@ -420,6 +422,7 @@
                 "EndDate" => ApplyDateRangeFilter(result, filter, e => e.EndDate ?? DateTime.MaxValue),
                 "NextDueDate" => ApplyDateRangeFilter(result, filter, e => e.NextDueDate),
                 "Frequency" => ApplyCategoricalFilter(result, filter, e => e.Frequency ?? "One-time"),
+                "AutoPay" => ApplyCategoricalFilter(result, filter, e => e.AutoPay ? "Auto" : "Manual"),
                 "Status" => ApplyCategoricalFilter(result, filter, e => e.IsActive ? "Active" : "Inactive"),
                 _ => result
             };
@@ -440,6 +443,7 @@
                 "EndDate" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.EndDate ?? DateTime.MaxValue) : result.OrderByDescending(e => e.EndDate ?? DateTime.MaxValue),
                 "NextDueDate" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.NextDueDate) : result.OrderByDescending(e => e.NextDueDate),
                 "Frequency" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.Frequency) : result.OrderByDescending(e => e.Frequency),
+                "AutoPay" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.AutoPay) : result.OrderByDescending(e => e.AutoPay),
                 "Status" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(e => e.IsActive) : result.OrderByDescending(e => e.IsActive),
                 _ => result
             };
@@ -615,7 +619,20 @@
                 string.IsNullOrEmpty(e.Frequency) ? "bg-secondary" : "bg-info")
         });
 
-        // Status - multiple badges
+        // AutoPay
+        columns.Add(new ColumnDefinition<Expense>
+        {
+            Name = "AutoPay",
+            DisplayName = "AutoPay",
+            ValueSelector = e => e.AutoPay ? "Auto" : "Manual",
+            Type = ColumnType.Categorical,
+            AvailableOptions = new List<string> { "Auto", "Manual" },
+            CellTemplate = e => DataTableTemplates.Badge(
+                e.AutoPay ? "Auto" : "Manual",
+                e.AutoPay ? "bg-info" : "bg-warning text-dark")
+        });
+
+        // Status
         columns.Add(new ColumnDefinition<Expense>
         {
             Name = "Status",
@@ -623,9 +640,9 @@
             ValueSelector = e => e.IsActive ? "Active" : "Inactive",
             Type = ColumnType.Categorical,
             AvailableOptions = new List<string> { "Active", "Inactive" },
-            CellTemplate = e => DataTableTemplates.Badges(
-                (e.IsActive ? "Active" : "Inactive", e.IsActive ? "bg-success" : "bg-secondary"),
-                (e.AutoPay ? "Auto" : "Manual", e.AutoPay ? "bg-info" : "bg-warning text-dark"))
+            CellTemplate = e => DataTableTemplates.Badge(
+                e.IsActive ? "Active" : "Inactive",
+                e.IsActive ? "bg-success" : "bg-secondary")
         });
 
         // Actions - edit/delete buttons
@@ -682,12 +699,17 @@
 
     private void ShowAddExpenseModal()
     {
+        // Set default category to "Uncategorized" or first available category from database
+        var defaultCategoryId = categories?.FirstOrDefault(c => c.Name.Equals("Uncategorized", StringComparison.OrdinalIgnoreCase))?.Id
+                             ?? categories?.FirstOrDefault()?.Id
+                             ?? 0;
+
         editingExpense = new Expense
         {
             StartDate = DateTime.Today,
             IsActive = true,
             Frequency = "",
-            CategoryId = 0 // User must select a category
+            CategoryId = defaultCategoryId
         };
         showExpenseModal = true;
         StateHasChanged();

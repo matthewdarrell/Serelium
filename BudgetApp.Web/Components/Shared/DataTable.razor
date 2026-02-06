@@ -14,6 +14,10 @@
                             <i class="bi @(IsGroupExpanded(group.Key) ? "bi-chevron-down" : "bi-chevron-right")"></i>
                             <strong>@GroupByColumn.DisplayName:</strong> @group.Key
                             <span class="badge bg-secondary ms-2">@group.Count()</span>
+                            @foreach (var summary in GetGroupSummaries(group))
+                            {
+                                <span class="badge bg-info text-dark ms-2">@summary.DisplayName: @FormatValue(summary.Sum, summary.Column)</span>
+                            }
                         </div>
                         <button class="btn btn-sm btn-outline-secondary" @onclick:stopPropagation="true" @onclick="ClearGrouping">
                             <i class="bi bi-x"></i> Ungroup

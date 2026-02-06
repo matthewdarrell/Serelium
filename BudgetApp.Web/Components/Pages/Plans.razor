@@ -1,0 +1,342 @@
+@page "/plans"
+@using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Interfaces
+@using BudgetApp.Core.Entities
+@inject IBudgetPlanService PlanService
+@inject IPlanContextService PlanContext
+@inject NavigationManager Navigation
+
+<PageTitle>Budget Plans</PageTitle>
+
+<div class="container-fluid">
+    <div class="row mb-3">
+        <div class="col-md-12">
+            <h3>Budget Plans</h3>
+            <p class="text-muted">Create and manage what-if scenarios for your budget</p>
+        </div>
+    </div>
+
+    <!-- Create New Plan Section -->
+    <div class="row mb-4">
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0">Create New Plan</h5>
+                </div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label">Plan Name</label>
+                        <input type="text" class="form-control" @bind="newPlanName" placeholder="e.g., After Raise, Retirement Budget" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Description (optional)</label>
+                        <textarea class="form-control" @bind="newPlanDescription" rows="2" placeholder="What scenario does this plan represent?"></textarea>
+                    </div>
+                    <button class="btn btn-primary" @onclick="CreatePlan" disabled="@(string.IsNullOrWhiteSpace(newPlanName) || isCreating)">
+                        @if (isCreating)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2"></span>
+                        }
+                        Create Plan
+                    </button>
+                    @if (!string.IsNullOrWhiteSpace(createMessage))
+                    {
+                        <div class="alert @(createSuccess ? "alert-success" : "alert-danger") mt-2 mb-0">
+                            @createMessage
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Plans List -->
+    <div class="row">
+        <div class="col-md-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">My Plans</h5>
+                </div>
+                <div class="card-body">
+                    @if (plans == null)
+                    {
+                        <p class="text-center"><span class="spinner-border spinner-border-sm me-2"></span>Loading plans...</p>
+                    }
+                    else if (!plans.Any())
+                    {
+                        <p class="text-muted text-center">No plans yet. Create your first plan above!</p>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-hover">
+                                <thead>
+                                    <tr>
+                                        <th>Name</th>
+                                        <th>Description</th>
+                                        <th>Created</th>
+                                        <th class="text-end">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var plan in plans)
+                                    {
+                                        <tr>
+                                            <td>
+                                                @if (editingPlanId == plan.Id)
+                                                {
+                                                    <input type="text" class="form-control form-control-sm" @bind="editPlanName" />
+                                                }
+                                                else
+                                                {
+                                                    <strong>@plan.Name</strong>
+                                                }
+                                            </td>
+                                            <td>@plan.Description</td>
+                                            <td>@plan.CreatedDate.ToLocalTime().ToString("yyyy-MM-dd")</td>
+                                            <td class="text-end">
+                                                @if (editingPlanId == plan.Id)
+                                                {
+                                                    <button class="btn btn-sm btn-success me-1" @onclick="() => SaveRename(plan.Id)">
+                                                        <i class="bi bi-check"></i> Save
+                                                    </button>
+                                                    <button class="btn btn-sm btn-secondary" @onclick="CancelRename">
+                                                        <i class="bi bi-x"></i> Cancel
+                                                    </button>
+                                                }
+                                                else
+                                                {
+                                                    <button class="btn btn-sm btn-info me-1" @onclick="() => ViewPlan(plan.Id, plan.Name)">
+                                                        <i class="bi bi-eye"></i> View
+                                                    </button>
+                                                    <button class="btn btn-sm btn-warning me-1" @onclick="() => StartRename(plan.Id, plan.Name)">
+                                                        <i class="bi bi-pencil"></i> Rename
+                                                    </button>
+                                                    <button class="btn btn-sm btn-success me-1" @onclick="() => ShowApplyConfirmation(plan.Id, plan.Name)">
+                                                        <i class="bi bi-check2-circle"></i> Apply
+                                                    </button>
+                                                    <button class="btn btn-sm btn-danger" @onclick="() => ShowDeleteConfirmation(plan.Id, plan.Name)">
+                                                        <i class="bi bi-trash"></i> Delete
+                                                    </button>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Delete Confirmation Modal -->
+@if (showDeleteModal)
+{
+    <div class="modal show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Confirm Delete</h5>
+                    <button type="button" class="btn-close" @onclick="HideDeleteConfirmation"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to delete the plan "<strong>@deletePlanName</strong>"?</p>
+                    <p class="text-danger">This will permanently delete all data in this plan. This action cannot be undone.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideDeleteConfirmation">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="ConfirmDelete">Delete Plan</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Apply Confirmation Modal -->
+@if (showApplyModal)
+{
+    <div class="modal show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Confirm Apply Plan</h5>
+                    <button type="button" class="btn-close" @onclick="HideApplyConfirmation"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to apply the plan "<strong>@applyPlanName</strong>" to your real budget?</p>
+                    <p class="text-warning"><strong>Warning:</strong> This will:</p>
+                    <ul>
+                        <li>Archive your current real budget as a new plan</li>
+                        <li>Replace your real budget with this plan's data</li>
+                        <li>Delete this plan (its data becomes your new real budget)</li>
+                    </ul>
+                    <p>You can restore your old budget from the archived plan if needed.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideApplyConfirmation">Cancel</button>
+                    <button type="button" class="btn btn-success" @onclick="ConfirmApply">Apply Plan</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<BudgetPlan> plans = new();
+    private string newPlanName = string.Empty;
+    private string newPlanDescription = string.Empty;
+    private bool isCreating = false;
+    private string createMessage = string.Empty;
+    private bool createSuccess = false;
+
+    private int? editingPlanId;
+    private string editPlanName = string.Empty;
+
+    private bool showDeleteModal = false;
+    private int deletePlanId;
+    private string deletePlanName = string.Empty;
+
+    private bool showApplyModal = false;
+    private int applyPlanId;
+    private string applyPlanName = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadPlans();
+    }
+
+    private async Task LoadPlans()
+    {
+        plans = (await PlanService.GetAllPlansAsync()).ToList();
+    }
+
+    private async Task CreatePlan()
+    {
+        isCreating = true;
+        createMessage = string.Empty;
+        StateHasChanged();
+
+        try
+        {
+            await PlanService.CreatePlanAsync(newPlanName, newPlanDescription);
+            createMessage = $"Plan '{newPlanName}' created successfully!";
+            createSuccess = true;
+            newPlanName = string.Empty;
+            newPlanDescription = string.Empty;
+            await LoadPlans();
+        }
+        catch (Exception ex)
+        {
+            createMessage = $"Error creating plan: {ex.Message}";
+            createSuccess = false;
+        }
+        finally
+        {
+            isCreating = false;
+            StateHasChanged();
+        }
+    }
+
+    private void ViewPlan(int planId, string planName)
+    {
+        PlanContext.SetActivePlan(planId, planName);
+        Navigation.NavigateTo("/");
+    }
+
+    private void StartRename(int planId, string currentName)
+    {
+        editingPlanId = planId;
+        editPlanName = currentName;
+    }
+
+    private void CancelRename()
+    {
+        editingPlanId = null;
+        editPlanName = string.Empty;
+    }
+
+    private async Task SaveRename(int planId)
+    {
+        if (string.IsNullOrWhiteSpace(editPlanName))
+        {
+            return;
+        }
+
+        try
+        {
+            await PlanService.RenamePlanAsync(planId, editPlanName);
+            editingPlanId = null;
+            editPlanName = string.Empty;
+            await LoadPlans();
+        }
+        catch (Exception ex)
+        {
+            createMessage = $"Error renaming plan: {ex.Message}";
+            createSuccess = false;
+        }
+    }
+
+    private void ShowDeleteConfirmation(int planId, string planName)
+    {
+        deletePlanId = planId;
+        deletePlanName = planName;
+        showDeleteModal = true;
+    }
+
+    private void HideDeleteConfirmation()
+    {
+        showDeleteModal = false;
+        deletePlanId = 0;
+        deletePlanName = string.Empty;
+    }
+
+    private async Task ConfirmDelete()
+    {
+        try
+        {
+            await PlanService.DeletePlanAsync(deletePlanId);
+            await LoadPlans();
+            HideDeleteConfirmation();
+        }
+        catch (Exception ex)
+        {
+            createMessage = $"Error deleting plan: {ex.Message}";
+            createSuccess = false;
+        }
+    }
+
+    private void ShowApplyConfirmation(int planId, string planName)
+    {
+        applyPlanId = planId;
+        applyPlanName = planName;
+        showApplyModal = true;
+    }
+
+    private void HideApplyConfirmation()
+    {
+        showApplyModal = false;
+        applyPlanId = 0;
+        applyPlanName = string.Empty;
+    }
+
+    private async Task ConfirmApply()
+    {
+        try
+        {
+            await PlanService.ApplyPlanAsync(applyPlanId);
+            PlanContext.SetActivePlan(null, null); // Switch back to real budget
+            await LoadPlans();
+            HideApplyConfirmation();
+            createMessage = "Plan applied successfully! Your budget has been updated.";
+            createSuccess = true;
+        }
+        catch (Exception ex)
+        {
+            createMessage = $"Error applying plan: {ex.Message}";
+            createSuccess = false;
+        }
+    }
+}

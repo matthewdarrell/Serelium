@@ -27,8 +27,11 @@ public class Transfer
     public int CategoryId { get; set; }
     public int? FromAccountId { get; set; }
     public int? ToAccountId { get; set; }
+    public int? BudgetPlanId { get; set; }
 
     // Navigation properties
+    [JsonIgnore]
+    public virtual BudgetPlan? BudgetPlan { get; set; }
     [JsonIgnore]
     public virtual Category Category { get; set; } = null!;
     [JsonIgnore]

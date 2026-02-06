@@ -369,7 +369,9 @@
         {
             result = filter.ColumnName switch
             {
-                "Name" => result.Where(t => t.Name.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase)),
+                "Name" => result.Where(t =>
+                    t.Name.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) ||
+                    (t.Description?.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) ?? false)),
                 "Amount" => ApplyRangeFilter(result, filter, t => t.Amount),
                 "FromAccount" => ApplyCategoricalFilter(result, filter, t =>
                     t.FromAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == t.FromAccountId.Value)?.Name ?? "" : ""),
@@ -379,6 +381,7 @@
                 "EndDate" => ApplyDateRangeFilter(result, filter, t => t.EndDate ?? DateTime.MaxValue),
                 "NextDueDate" => ApplyDateRangeFilter(result, filter, t => t.NextDueDate),
                 "Frequency" => ApplyCategoricalFilter(result, filter, t => t.Frequency ?? "One-time"),
+                "AutoPay" => ApplyCategoricalFilter(result, filter, t => t.IsAutoPay ? "Auto" : "Manual"),
                 "Status" => ApplyCategoricalFilter(result, filter, t => t.IsActive ? "Active" : "Inactive"),
                 _ => result
             };
@@ -401,6 +404,7 @@
                 "EndDate" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.EndDate ?? DateTime.MaxValue) : result.OrderByDescending(t => t.EndDate ?? DateTime.MaxValue),
                 "NextDueDate" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.NextDueDate) : result.OrderByDescending(t => t.NextDueDate),
                 "Frequency" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.Frequency) : result.OrderByDescending(t => t.Frequency),
+                "AutoPay" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.IsAutoPay) : result.OrderByDescending(t => t.IsAutoPay),
                 "Status" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.IsActive) : result.OrderByDescending(t => t.IsActive),
                 _ => result
             };
@@ -458,7 +462,7 @@
             toAccounts.AddRange(accountNames);
         }
 
-        // Name (with description)
+        // Name (with description) - uses custom template
         columns.Add(new ColumnDefinition<Transfer>
         {
             Name = "Name",
@@ -586,6 +590,19 @@
                 string.IsNullOrEmpty(t.Frequency) ? "bg-secondary" : "bg-info")
         });
 
+        // AutoPay
+        columns.Add(new ColumnDefinition<Transfer>
+        {
+            Name = "AutoPay",
+            DisplayName = "AutoPay",
+            ValueSelector = t => t.IsAutoPay ? "Auto" : "Manual",
+            Type = ColumnType.Categorical,
+            AvailableOptions = new List<string> { "Auto", "Manual" },
+            CellTemplate = t => DataTableTemplates.Badge(
+                t.IsAutoPay ? "Auto" : "Manual",
+                t.IsAutoPay ? "bg-info" : "bg-warning text-dark")
+        });
+
         // Status
         columns.Add(new ColumnDefinition<Transfer>
         {
@@ -594,9 +611,9 @@
             ValueSelector = t => t.IsActive ? "Active" : "Inactive",
             Type = ColumnType.Categorical,
             AvailableOptions = new List<string> { "Active", "Inactive" },
-            CellTemplate = t => DataTableTemplates.Badges(
-                (t.IsActive ? "Active" : "Inactive", t.IsActive ? "bg-success" : "bg-secondary"),
-                (t.IsAutoPay ? "Auto" : "Manual", t.IsAutoPay ? "bg-info" : "bg-warning text-dark"))
+            CellTemplate = t => DataTableTemplates.Badge(
+                t.IsActive ? "Active" : "Inactive",
+                t.IsActive ? "bg-success" : "bg-secondary")
         });
 
         // Actions
@@ -654,11 +671,18 @@
     private void ShowAddTransferModal()
     {
         saveErrorMessage = null;
+
+        // Set default category to "Uncategorized" or first available category from database
+        var defaultCategoryId = categories?.FirstOrDefault(c => c.Name.Equals("Uncategorized", StringComparison.OrdinalIgnoreCase))?.Id
+                             ?? categories?.FirstOrDefault()?.Id
+                             ?? 0;
+
         editingTransfer = new Transfer
         {
             StartDate = DateTime.Today,
             IsActive = true,
             Frequency = "",
+            CategoryId = defaultCategoryId,
             DynamicAmountType = "StatementBalance" // Default to StatementBalance
         };
         showTransferModal = true;

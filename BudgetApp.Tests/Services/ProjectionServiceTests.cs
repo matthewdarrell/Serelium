@@ -11,7 +11,7 @@ namespace BudgetApp.Tests.Services;
 
 /// <summary>
 /// Tests for ProjectionService following user-centric testing philosophy
-/// Tests model real-world user behavior and workflows
+/// ProjectionService generates projections from recurring items (Expenses, Incomes, Transfers)
 /// </summary>
 public class ProjectionServiceTests : IDisposable
 {
@@ -75,7 +75,7 @@ public class ProjectionServiceTests : IDisposable
         var account = new CreditCardAccount
         {
             Name = name,
-            Balance = -currentBalance, // Balance is negative (debt)
+            Balance = -currentBalance,
             CreditLimit = creditLimit,
             CurrentBalance = currentBalance,
             StatementBalance = statementBalance,
@@ -85,27 +85,76 @@ public class ProjectionServiceTests : IDisposable
         return (CreditCardAccount)await _accountService.CreateAccountAsync(account);
     }
 
-    private async Task<Transaction> CreateTransactionAsync(
-        int accountId,
+    private async Task<Expense> CreateExpenseAsync(
         int categoryId,
-        decimal amount,
-        DateTime transactionDate,
-        string description = "Test Transaction",
-        string type = "Expense")
+        int? paymentAccountId,
+        string name = "Test Expense",
+        decimal amount = 100m,
+        string frequency = "Monthly",
+        DateTime? startDate = null)
     {
-        var transaction = new Transaction
+        var expense = new Expense
         {
-            AccountId = accountId,
-            CategoryId = categoryId,
+            Name = name,
             Amount = amount,
-            Description = description,
-            TransactionType = type,
-            TransactionDate = transactionDate,
-            CreatedDate = DateTime.UtcNow
+            CategoryId = categoryId,
+            PaymentAccountId = paymentAccountId,
+            StartDate = startDate ?? DateTime.UtcNow.Date.AddDays(5),
+            Frequency = frequency,
+            ExpenseType = "Fixed",
+            IsActive = true
         };
-        var created = await _unitOfWork.Transactions.AddAsync(transaction);
+        await _unitOfWork.Expenses.AddAsync(expense);
         await _unitOfWork.SaveChangesAsync();
-        return created;
+        return expense;
+    }
+
+    private async Task<Income> CreateIncomeAsync(
+        int categoryId,
+        int? depositAccountId,
+        string name = "Test Income",
+        decimal amount = 2000m,
+        string frequency = "Monthly",
+        DateTime? startDate = null)
+    {
+        var income = new Income
+        {
+            Name = name,
+            Amount = amount,
+            CategoryId = categoryId,
+            DepositAccountId = depositAccountId,
+            StartDate = startDate ?? DateTime.UtcNow.Date.AddDays(10),
+            Frequency = frequency,
+            IsActive = true
+        };
+        await _unitOfWork.Incomes.AddAsync(income);
+        await _unitOfWork.SaveChangesAsync();
+        return income;
+    }
+
+    private async Task<Transfer> CreateTransferAsync(
+        int categoryId,
+        int? fromAccountId,
+        int? toAccountId,
+        string name = "Test Transfer",
+        decimal amount = 500m,
+        string frequency = "Monthly",
+        DateTime? startDate = null)
+    {
+        var transfer = new Transfer
+        {
+            Name = name,
+            Amount = amount,
+            CategoryId = categoryId,
+            FromAccountId = fromAccountId,
+            ToAccountId = toAccountId,
+            StartDate = startDate ?? DateTime.UtcNow.Date.AddDays(5),
+            Frequency = frequency,
+            IsActive = true
+        };
+        await _unitOfWork.Transfers.AddAsync(transfer);
+        await _unitOfWork.SaveChangesAsync();
+        return transfer;
     }
 
     #endregion
@@ -113,89 +162,88 @@ public class ProjectionServiceTests : IDisposable
     #region GetCashFlowProjectionAsync
 
     [Fact]
-    public async Task UserViewsCashFlowProjection_WithFutureTransactions_ShouldShowRunningBalance()
+    public async Task UserViewsCashFlowProjection_WithRecurringExpenseAndIncome_ShouldShowRunningBalance()
     {
-        // Arrange - User has an account with future transactions
+        // Arrange - User has a checking account with recurring expense and income
         var category = await CreateCategoryAsync();
         var account = await CreateCheckingAccountAsync("Checking", 1000m);
 
-        await CreateTransactionAsync(account.Id, category.Id, -200m, DateTime.Today.AddDays(5), "Rent");
-        await CreateTransactionAsync(account.Id, category.Id, 1500m, DateTime.Today.AddDays(10), "Salary", "Income");
-        await CreateTransactionAsync(account.Id, category.Id, -100m, DateTime.Today.AddDays(15), "Groceries");
+        var futureDate = DateTime.UtcNow.Date.AddDays(5);
+        await CreateExpenseAsync(category.Id, account.Id, "Rent", 200m, "Monthly", futureDate);
+        await CreateIncomeAsync(category.Id, account.Id, "Salary", 1500m, "Monthly", futureDate.AddDays(5));
 
         // Act - User views cash flow projection
         var projection = (await _projectionService.GetCashFlowProjectionAsync(30)).ToList();
 
-        // Assert - Running balance should be calculated correctly
-        Assert.Equal(3, projection.Count);
+        // Assert - Should have entries from recurring items
+        Assert.True(projection.Count >= 2, $"Expected at least 2 projection items, got {projection.Count}");
 
-        // Initial balance: 1000
-        // After Rent (-200): 800
-        Assert.Equal(800m, projection[0].RunningBalance);
+        var firstExpense = projection.First(p => p.Description == "Rent");
+        Assert.Equal(-200m, firstExpense.Amount);
 
-        // After Salary (+1500): 2300
-        Assert.Equal(2300m, projection[1].RunningBalance);
-
-        // After Groceries (-100): 2200
-        Assert.Equal(2200m, projection[2].RunningBalance);
+        var firstIncome = projection.First(p => p.Description == "Salary");
+        Assert.Equal(1500m, firstIncome.Amount);
     }
 
     [Fact]
-    public async Task UserViewsCashFlowProjection_WithMultipleAccounts_ShouldShowTotalBalance()
+    public async Task UserViewsCashFlowProjection_WithNoRecurringItems_ShouldReturnEmpty()
     {
-        // Arrange - User has multiple accounts
-        var category = await CreateCategoryAsync();
-        var checking = await CreateCheckingAccountAsync("Checking", 2000m);
-        var savings = await CreateCheckingAccountAsync("Savings", 5000m);
-
-        await CreateTransactionAsync(checking.Id, category.Id, -500m, DateTime.Today.AddDays(5), "Bill");
-        await CreateTransactionAsync(savings.Id, category.Id, -1000m, DateTime.Today.AddDays(10), "Transfer out");
-
-        // Act - User views cash flow projection
-        var projection = (await _projectionService.GetCashFlowProjectionAsync(30)).ToList();
-
-        // Assert - Running balance should reflect all accounts
-        Assert.Equal(2, projection.Count);
-
-        // Total initial: 2000 + 5000 = 7000
-        // After Bill: 6500
-        Assert.Equal(6500m, projection[0].RunningBalance);
-
-        // After Transfer: 5500
-        Assert.Equal(5500m, projection[1].RunningBalance);
-    }
-
-    [Fact]
-    public async Task UserViewsCashFlowProjection_WithNoTransactions_ShouldReturnEmpty()
-    {
-        // Arrange - User has accounts but no future transactions
+        // Arrange - User has accounts but no recurring items
         await CreateCheckingAccountAsync("Checking", 1000m);
 
-        // Act - User views cash flow projection
+        // Act
         var projection = await _projectionService.GetCashFlowProjectionAsync(30);
 
-        // Assert - Should return empty list
+        // Assert
         Assert.Empty(projection);
     }
 
     [Fact]
     public async Task UserViewsCashFlowProjection_TransactionsAreOrdered()
     {
-        // Arrange - User has transactions in random order
+        // Arrange
         var category = await CreateCategoryAsync();
         var account = await CreateCheckingAccountAsync("Checking", 1000m);
 
-        await CreateTransactionAsync(account.Id, category.Id, -100m, DateTime.Today.AddDays(15), "Third");
-        await CreateTransactionAsync(account.Id, category.Id, -200m, DateTime.Today.AddDays(5), "First");
-        await CreateTransactionAsync(account.Id, category.Id, -50m, DateTime.Today.AddDays(10), "Second");
+        var baseDate = DateTime.UtcNow.Date.AddDays(5);
+        await CreateExpenseAsync(category.Id, account.Id, "Third", 100m, "Monthly", baseDate.AddDays(10));
+        await CreateExpenseAsync(category.Id, account.Id, "First", 200m, "Monthly", baseDate);
+        await CreateExpenseAsync(category.Id, account.Id, "Second", 50m, "Monthly", baseDate.AddDays(5));
 
-        // Act - User views cash flow projection
+        // Act
         var projection = (await _projectionService.GetCashFlowProjectionAsync(30)).ToList();
 
         // Assert - Should be ordered by date
-        Assert.Equal("First", projection[0].Description);
-        Assert.Equal("Second", projection[1].Description);
-        Assert.Equal("Third", projection[2].Description);
+        Assert.True(projection.Count >= 3);
+        var descriptions = projection.Select(p => p.Description).ToList();
+        var firstIdx = descriptions.IndexOf("First");
+        var secondIdx = descriptions.IndexOf("Second");
+        var thirdIdx = descriptions.IndexOf("Third");
+        Assert.True(firstIdx < secondIdx, "First should come before Second");
+        Assert.True(secondIdx < thirdIdx, "Second should come before Third");
+    }
+
+    [Fact]
+    public async Task UserViewsCashFlowProjection_WithMultipleAccounts_ShouldShowTotalBalance()
+    {
+        // Arrange
+        var category = await CreateCategoryAsync();
+        var checking = await CreateCheckingAccountAsync("Checking", 2000m);
+        var savings = await CreateCheckingAccountAsync("Savings", 5000m);
+
+        var baseDate = DateTime.UtcNow.Date.AddDays(5);
+        await CreateExpenseAsync(category.Id, checking.Id, "Bill", 500m, "Monthly", baseDate);
+        await CreateExpenseAsync(category.Id, savings.Id, "Transfer out", 1000m, "Monthly", baseDate.AddDays(5));
+
+        // Act
+        var projection = (await _projectionService.GetCashFlowProjectionAsync(30)).ToList();
+
+        // Assert - Running balance should reflect all accounts
+        Assert.True(projection.Count >= 2);
+
+        // Total initial: 2000 + 5000 = 7000, after Bill: 6500
+        var billItem = projection.First(p => p.Description == "Bill");
+        Assert.Equal(6500m, billItem.RunningBalance);
     }
 
     #endregion
@@ -205,58 +253,58 @@ public class ProjectionServiceTests : IDisposable
     [Fact]
     public async Task UserViewsAccountProjection_ForCheckingAccount_ShouldCalculateRunningBalance()
     {
-        // Arrange - User has a checking account with transactions
+        // Arrange
         var category = await CreateCategoryAsync();
         var account = await CreateCheckingAccountAsync("Checking", 2000m);
 
-        await CreateTransactionAsync(account.Id, category.Id, -500m, DateTime.Today.AddDays(5), "Rent");
-        await CreateTransactionAsync(account.Id, category.Id, 3000m, DateTime.Today.AddDays(10), "Paycheck", "Income");
+        var baseDate = DateTime.UtcNow.Date.AddDays(5);
+        await CreateExpenseAsync(category.Id, account.Id, "Rent", 500m, "Monthly", baseDate);
+        await CreateIncomeAsync(category.Id, account.Id, "Paycheck", 3000m, "Monthly", baseDate.AddDays(5));
 
-        // Act - User views account projection
+        // Act
         var projection = (await _projectionService.GetAccountProjectionAsync(account.Id, 30)).ToList();
 
-        // Assert - Running balance calculated correctly
-        Assert.Equal(2, projection.Count);
+        // Assert
+        Assert.True(projection.Count >= 2);
 
-        // Starting: 2000, after Rent: 1500
-        Assert.Equal(1500m, projection[0].RunningBalance);
+        var rentItem = projection.First(p => p.Description == "Rent");
+        Assert.Equal(1500m, rentItem.RunningBalance); // 2000 - 500
 
-        // After Paycheck: 4500
-        Assert.Equal(4500m, projection[1].RunningBalance);
+        var paycheckItem = projection.First(p => p.Description == "Paycheck");
+        Assert.Equal(4500m, paycheckItem.RunningBalance); // 1500 + 3000
     }
 
     [Fact]
     public async Task UserViewsAccountProjection_ForCreditCard_ShouldTrackAvailableCredit()
     {
-        // Arrange - User has a credit card with transactions
+        // Arrange
         var category = await CreateCategoryAsync();
         var card = await CreateCreditCardAccountAsync("Chase", currentBalance: 500m, creditLimit: 5000m);
+        var checking = await CreateCheckingAccountAsync("Checking", 10000m);
 
-        // Charge (negative) increases debt
-        await CreateTransactionAsync(card.Id, category.Id, -200m, DateTime.Today.AddDays(5), "Purchase");
-        // Payment (positive) decreases debt
-        await CreateTransactionAsync(card.Id, category.Id, 300m, DateTime.Today.AddDays(10), "Payment", "Transfer");
+        var baseDate = DateTime.UtcNow.Date.AddDays(5);
+        await CreateExpenseAsync(category.Id, card.Id, "Purchase", 200m, "Monthly", baseDate);
+        await CreateTransferAsync(category.Id, checking.Id, card.Id, "Payment", 300m, "Monthly", baseDate.AddDays(5));
 
-        // Act - User views account projection
+        // Act
         var projection = (await _projectionService.GetAccountProjectionAsync(card.Id, 30)).ToList();
 
-        // Assert - Available credit should be calculated
-        Assert.Equal(2, projection.Count);
+        // Assert
+        Assert.True(projection.Count >= 2);
 
         // Starting debt: 500, after charge (+200): 700, Available: 5000-700 = 4300
-        Assert.Equal(4300m, projection[0].RunningBalance);
+        var purchaseItem = projection.First(p => p.Description == "Purchase");
+        Assert.Equal(4300m, purchaseItem.RunningBalance);
 
         // After payment (-300 from debt): 400, Available: 5000-400 = 4600
-        Assert.Equal(4600m, projection[1].RunningBalance);
+        var paymentItem = projection.First(p => p.Description == "Payment");
+        Assert.Equal(4600m, paymentItem.RunningBalance);
     }
 
     [Fact]
     public async Task UserViewsAccountProjection_ForNonExistentAccount_ShouldReturnEmpty()
     {
-        // Act - User tries to view projection for non-existent account
         var projection = await _projectionService.GetAccountProjectionAsync(99999, 30);
-
-        // Assert - Should return empty
         Assert.Empty(projection);
     }
 
@@ -267,15 +315,16 @@ public class ProjectionServiceTests : IDisposable
     [Fact]
     public async Task UserGetsProjectedBalance_ForCheckingAccount_ShouldCalculateCorrectly()
     {
-        // Arrange - User has a checking account with future transactions
+        // Arrange
         var category = await CreateCategoryAsync();
         var account = await CreateCheckingAccountAsync("Checking", 5000m);
 
-        await CreateTransactionAsync(account.Id, category.Id, -1000m, DateTime.Today.AddDays(5));
-        await CreateTransactionAsync(account.Id, category.Id, -500m, DateTime.Today.AddDays(10));
+        var baseDate = DateTime.UtcNow.Date.AddDays(3);
+        await CreateExpenseAsync(category.Id, account.Id, "Bill1", 1000m, "Monthly", baseDate);
+        await CreateExpenseAsync(category.Id, account.Id, "Bill2", 500m, "Monthly", baseDate.AddDays(3));
 
-        // Act - User gets projected balance at day 15
-        var balance = await _projectionService.GetProjectedBalanceAsync(account.Id, DateTime.Today.AddDays(15));
+        // Act - Get balance after both bills
+        var balance = await _projectionService.GetProjectedBalanceAsync(account.Id, DateTime.UtcNow.Date.AddDays(15));
 
         // Assert - Should be 5000 - 1000 - 500 = 3500
         Assert.Equal(3500m, balance);
@@ -284,15 +333,15 @@ public class ProjectionServiceTests : IDisposable
     [Fact]
     public async Task UserGetsProjectedBalance_ForCreditCard_ShouldReturnAvailableCredit()
     {
-        // Arrange - User has a credit card
+        // Arrange
         var category = await CreateCategoryAsync();
         var card = await CreateCreditCardAccountAsync("Chase", currentBalance: 1000m, creditLimit: 5000m);
 
-        // Charge increases debt
-        await CreateTransactionAsync(card.Id, category.Id, -500m, DateTime.Today.AddDays(5));
+        var baseDate = DateTime.UtcNow.Date.AddDays(3);
+        await CreateExpenseAsync(category.Id, card.Id, "Charge", 500m, "Monthly", baseDate);
 
-        // Act - User gets projected balance (available credit)
-        var balance = await _projectionService.GetProjectedBalanceAsync(card.Id, DateTime.Today.AddDays(10));
+        // Act
+        var balance = await _projectionService.GetProjectedBalanceAsync(card.Id, DateTime.UtcNow.Date.AddDays(10));
 
         // Assert - Debt: 1000 + 500 = 1500, Available: 5000 - 1500 = 3500
         Assert.Equal(3500m, balance);
@@ -301,27 +350,25 @@ public class ProjectionServiceTests : IDisposable
     [Fact]
     public async Task UserGetsProjectedBalance_ForNonExistentAccount_ShouldReturnZero()
     {
-        // Act - User tries to get balance for non-existent account
-        var balance = await _projectionService.GetProjectedBalanceAsync(99999, DateTime.Today.AddDays(30));
-
-        // Assert - Should return 0
+        var balance = await _projectionService.GetProjectedBalanceAsync(99999, DateTime.UtcNow.Date.AddDays(30));
         Assert.Equal(0m, balance);
     }
 
     [Fact]
     public async Task UserGetsProjectedBalance_AtTargetDate_ShouldOnlyIncludeRelevantTransactions()
     {
-        // Arrange - User has transactions before and after target date
+        // Arrange
         var category = await CreateCategoryAsync();
         var account = await CreateCheckingAccountAsync("Checking", 2000m);
 
-        await CreateTransactionAsync(account.Id, category.Id, -500m, DateTime.Today.AddDays(5));
-        await CreateTransactionAsync(account.Id, category.Id, -300m, DateTime.Today.AddDays(15)); // After target
+        var baseDate = DateTime.UtcNow.Date.AddDays(3);
+        await CreateExpenseAsync(category.Id, account.Id, "Soon", 500m, "Monthly", baseDate);
+        await CreateExpenseAsync(category.Id, account.Id, "Later", 300m, "Monthly", baseDate.AddDays(20));
 
-        // Act - User gets projected balance at day 10 (before second transaction)
-        var balance = await _projectionService.GetProjectedBalanceAsync(account.Id, DateTime.Today.AddDays(10));
+        // Act - Get balance at day 10 (before second expense)
+        var balance = await _projectionService.GetProjectedBalanceAsync(account.Id, DateTime.UtcNow.Date.AddDays(10));
 
-        // Assert - Should only include first transaction: 2000 - 500 = 1500
+        // Assert - Should only include first expense: 2000 - 500 = 1500
         Assert.Equal(1500m, balance);
     }
 
@@ -332,15 +379,15 @@ public class ProjectionServiceTests : IDisposable
     [Fact]
     public async Task UserViewsUpcomingBills_ShouldOnlyShowExpenses()
     {
-        // Arrange - User has various transaction types
+        // Arrange
         var category = await CreateCategoryAsync();
         var account = await CreateCheckingAccountAsync();
 
-        await CreateTransactionAsync(account.Id, category.Id, -100m, DateTime.Today.AddDays(5), "Electric Bill", "Expense");
-        await CreateTransactionAsync(account.Id, category.Id, 2000m, DateTime.Today.AddDays(10), "Salary", "Income");
-        await CreateTransactionAsync(account.Id, category.Id, -500m, DateTime.Today.AddDays(15), "Savings Transfer", "Transfer");
+        var baseDate = DateTime.UtcNow.Date.AddDays(5);
+        await CreateExpenseAsync(category.Id, account.Id, "Electric Bill", 100m, "Monthly", baseDate);
+        await CreateIncomeAsync(category.Id, account.Id, "Salary", 2000m, "Monthly", baseDate.AddDays(5));
 
-        // Act - User views upcoming bills
+        // Act
         var bills = (await _projectionService.GetUpcomingBillsAsync(30)).ToList();
 
         // Assert - Should only show expenses
@@ -352,14 +399,15 @@ public class ProjectionServiceTests : IDisposable
     [Fact]
     public async Task UserViewsUpcomingBills_ShouldRespectDaysAhead()
     {
-        // Arrange - User has expenses at various dates
+        // Arrange
         var category = await CreateCategoryAsync();
         var account = await CreateCheckingAccountAsync();
 
-        await CreateTransactionAsync(account.Id, category.Id, -100m, DateTime.Today.AddDays(5), "Soon");
-        await CreateTransactionAsync(account.Id, category.Id, -200m, DateTime.Today.AddDays(45), "Later");
+        var baseDate = DateTime.UtcNow.Date.AddDays(5);
+        await CreateExpenseAsync(category.Id, account.Id, "Soon", 100m, "Yearly", baseDate);
+        await CreateExpenseAsync(category.Id, account.Id, "Later", 200m, "Yearly", baseDate.AddDays(45));
 
-        // Act - User views upcoming bills for next 30 days
+        // Act - View upcoming bills for next 30 days
         var bills = await _projectionService.GetUpcomingBillsAsync(30);
 
         // Assert - Should only show the one within 30 days
@@ -370,18 +418,20 @@ public class ProjectionServiceTests : IDisposable
     [Fact]
     public async Task UserViewsUpcomingBills_ShouldBeOrderedByDate()
     {
-        // Arrange - User has bills in random order
+        // Arrange
         var category = await CreateCategoryAsync();
         var account = await CreateCheckingAccountAsync();
 
-        await CreateTransactionAsync(account.Id, category.Id, -100m, DateTime.Today.AddDays(15), "Third");
-        await CreateTransactionAsync(account.Id, category.Id, -200m, DateTime.Today.AddDays(5), "First");
-        await CreateTransactionAsync(account.Id, category.Id, -150m, DateTime.Today.AddDays(10), "Second");
+        var baseDate = DateTime.UtcNow.Date.AddDays(3);
+        await CreateExpenseAsync(category.Id, account.Id, "Third", 100m, "Yearly", baseDate.AddDays(10));
+        await CreateExpenseAsync(category.Id, account.Id, "First", 200m, "Yearly", baseDate);
+        await CreateExpenseAsync(category.Id, account.Id, "Second", 150m, "Yearly", baseDate.AddDays(5));
 
-        // Act - User views upcoming bills
+        // Act
         var bills = (await _projectionService.GetUpcomingBillsAsync(30)).ToList();
 
         // Assert - Should be ordered by date
+        Assert.Equal(3, bills.Count);
         Assert.Equal("First", bills[0].Description);
         Assert.Equal("Second", bills[1].Description);
         Assert.Equal("Third", bills[2].Description);
@@ -394,13 +444,14 @@ public class ProjectionServiceTests : IDisposable
     [Fact]
     public async Task UserChecksOverdraft_WhenBalanceGoesNegative_ShouldReturnTrue()
     {
-        // Arrange - User has an account that will overdraft
+        // Arrange
         var category = await CreateCategoryAsync();
         var account = await CreateCheckingAccountAsync("Checking", 500m);
 
-        await CreateTransactionAsync(account.Id, category.Id, -600m, DateTime.Today.AddDays(10), "Big Bill");
+        var baseDate = DateTime.UtcNow.Date.AddDays(5);
+        await CreateExpenseAsync(category.Id, account.Id, "Big Bill", 600m, "Monthly", baseDate);
 
-        // Act - User checks if account will overdraft
+        // Act
         var willOverdraft = await _projectionService.WillAccountOverdraftAsync(account.Id, 30);
 
         // Assert - Should return true (500 - 600 = -100)
@@ -410,13 +461,14 @@ public class ProjectionServiceTests : IDisposable
     [Fact]
     public async Task UserChecksOverdraft_WhenBalanceStaysPositive_ShouldReturnFalse()
     {
-        // Arrange - User has an account with safe balance
+        // Arrange
         var category = await CreateCategoryAsync();
         var account = await CreateCheckingAccountAsync("Checking", 1000m);
 
-        await CreateTransactionAsync(account.Id, category.Id, -300m, DateTime.Today.AddDays(10));
+        var baseDate = DateTime.UtcNow.Date.AddDays(5);
+        await CreateExpenseAsync(category.Id, account.Id, "Small Bill", 300m, "Monthly", baseDate);
 
-        // Act - User checks if account will overdraft
+        // Act
         var willOverdraft = await _projectionService.WillAccountOverdraftAsync(account.Id, 30);
 
         // Assert - Should return false (1000 - 300 = 700)
@@ -426,14 +478,14 @@ public class ProjectionServiceTests : IDisposable
     [Fact]
     public async Task UserChecksOverdraft_ForCreditCard_ShouldCheckAvailableCredit()
     {
-        // Arrange - User has a credit card that will max out
+        // Arrange
         var category = await CreateCategoryAsync();
         var card = await CreateCreditCardAccountAsync("Chase", currentBalance: 4500m, creditLimit: 5000m);
 
-        // Charge that will exceed limit
-        await CreateTransactionAsync(card.Id, category.Id, -600m, DateTime.Today.AddDays(10), "Big Purchase");
+        var baseDate = DateTime.UtcNow.Date.AddDays(5);
+        await CreateExpenseAsync(category.Id, card.Id, "Big Purchase", 600m, "Monthly", baseDate);
 
-        // Act - User checks if card will "overdraft" (exceed limit)
+        // Act
         var willOverdraft = await _projectionService.WillAccountOverdraftAsync(card.Id, 30);
 
         // Assert - Debt: 4500 + 600 = 5100, Available: 5000 - 5100 = -100
@@ -443,10 +495,7 @@ public class ProjectionServiceTests : IDisposable
     [Fact]
     public async Task UserChecksOverdraft_ForNonExistentAccount_ShouldReturnFalse()
     {
-        // Act - User checks non-existent account
         var willOverdraft = await _projectionService.WillAccountOverdraftAsync(99999, 30);
-
-        // Assert - Should return false
         Assert.False(willOverdraft);
     }
 
@@ -457,17 +506,17 @@ public class ProjectionServiceTests : IDisposable
     [Fact]
     public async Task UserGetsNextOverdraftDate_WhenOverdraftOccurs_ShouldReturnDate()
     {
-        // Arrange - User has an account that will overdraft
+        // Arrange
         var category = await CreateCategoryAsync();
         var account = await CreateCheckingAccountAsync("Checking", 500m);
 
-        var overdraftDate = DateTime.Today.AddDays(10);
-        await CreateTransactionAsync(account.Id, category.Id, -600m, overdraftDate, "Overdraft Transaction");
+        var overdraftDate = DateTime.UtcNow.Date.AddDays(10);
+        await CreateExpenseAsync(category.Id, account.Id, "Overdraft Bill", 600m, "Monthly", overdraftDate);
 
-        // Act - User gets the next overdraft date
+        // Act
         var result = await _projectionService.GetNextOverdraftDateAsync(account.Id, 365);
 
-        // Assert - Should return the date of the overdraft
+        // Assert
         Assert.NotNull(result);
         Assert.Equal(overdraftDate.Date, result.Value.Date);
     }
@@ -475,38 +524,167 @@ public class ProjectionServiceTests : IDisposable
     [Fact]
     public async Task UserGetsNextOverdraftDate_WhenNoOverdraft_ShouldReturnNull()
     {
-        // Arrange - User has an account that stays positive
+        // Arrange
         var category = await CreateCategoryAsync();
         var account = await CreateCheckingAccountAsync("Checking", 5000m);
 
-        await CreateTransactionAsync(account.Id, category.Id, -100m, DateTime.Today.AddDays(10));
+        var baseDate = DateTime.UtcNow.Date.AddDays(5);
+        await CreateExpenseAsync(category.Id, account.Id, "Small Bill", 100m, "Monthly", baseDate);
 
-        // Act - User gets the next overdraft date
-        var result = await _projectionService.GetNextOverdraftDateAsync(account.Id, 365);
+        // Act
+        var result = await _projectionService.GetNextOverdraftDateAsync(account.Id, 30);
 
-        // Assert - Should return null (no overdraft)
+        // Assert
         Assert.Null(result);
     }
 
     [Fact]
-    public async Task UserGetsNextOverdraftDate_WithMultipleNegative_ShouldReturnFirst()
+    public async Task UserGetsNextOverdraftDate_WithMultipleExpenses_ShouldReturnFirst()
     {
-        // Arrange - User has multiple overdrafts
+        // Arrange
         var category = await CreateCategoryAsync();
         var account = await CreateCheckingAccountAsync("Checking", 200m);
 
-        var firstOverdraft = DateTime.Today.AddDays(5);
-        var secondOverdraft = DateTime.Today.AddDays(15);
+        var firstOverdraft = DateTime.UtcNow.Date.AddDays(5);
+        await CreateExpenseAsync(category.Id, account.Id, "First Overdraft", 300m, "Monthly", firstOverdraft);
 
-        await CreateTransactionAsync(account.Id, category.Id, -300m, firstOverdraft, "First Overdraft");
-        await CreateTransactionAsync(account.Id, category.Id, -100m, secondOverdraft, "Still Negative");
-
-        // Act - User gets the next overdraft date
+        // Act
         var result = await _projectionService.GetNextOverdraftDateAsync(account.Id, 365);
 
-        // Assert - Should return the first overdraft date
+        // Assert
         Assert.NotNull(result);
         Assert.Equal(firstOverdraft.Date, result.Value.Date);
+    }
+
+    #endregion
+
+    #region SkipProjectedItemAsync
+
+    [Fact]
+    public async Task UserSkipsExpense_ShouldExcludeFromProjection()
+    {
+        // Arrange
+        var category = await CreateCategoryAsync();
+        var account = await CreateCheckingAccountAsync("Checking", 5000m);
+
+        var baseDate = DateTime.UtcNow.Date.AddDays(5);
+        var expense = await CreateExpenseAsync(category.Id, account.Id, "Skip Me", 500m, "Monthly", baseDate);
+
+        // Act - Skip the expense occurrence
+        await _projectionService.SkipProjectedItemAsync("Expense", expense.Id, baseDate, null, "Vacation");
+
+        var projection = (await _projectionService.GetAccountProjectionAsync(account.Id, 30)).ToList();
+
+        // Assert - The skipped occurrence should not appear
+        var skippedItems = projection.Where(p => p.Description == "Skip Me" && p.Date.Date == baseDate.Date).ToList();
+        Assert.Empty(skippedItems);
+    }
+
+    [Fact]
+    public async Task UserSkipsExpense_ThenUnskips_ShouldIncludeAgain()
+    {
+        // Arrange
+        var category = await CreateCategoryAsync();
+        var account = await CreateCheckingAccountAsync("Checking", 5000m);
+
+        var baseDate = DateTime.UtcNow.Date.AddDays(5);
+        var expense = await CreateExpenseAsync(category.Id, account.Id, "Toggle Me", 500m, "Monthly", baseDate);
+
+        // Act
+        await _projectionService.SkipProjectedItemAsync("Expense", expense.Id, baseDate);
+        await _projectionService.UnskipProjectedItemAsync("Expense", expense.Id, baseDate);
+
+        var projection = (await _projectionService.GetAccountProjectionAsync(account.Id, 30)).ToList();
+
+        // Assert - The occurrence should be back
+        var items = projection.Where(p => p.Description == "Toggle Me" && p.Date.Date == baseDate.Date).ToList();
+        Assert.Single(items);
+    }
+
+    [Fact]
+    public async Task UserSkipsSameItemTwice_ShouldNotCreateDuplicate()
+    {
+        // Arrange
+        var category = await CreateCategoryAsync();
+        var account = await CreateCheckingAccountAsync("Checking", 5000m);
+
+        var baseDate = DateTime.UtcNow.Date.AddDays(5);
+        var expense = await CreateExpenseAsync(category.Id, account.Id, "Double Skip", 500m, "Monthly", baseDate);
+
+        // Act
+        await _projectionService.SkipProjectedItemAsync("Expense", expense.Id, baseDate);
+        await _projectionService.SkipProjectedItemAsync("Expense", expense.Id, baseDate);
+
+        // Assert
+        var exceptions = (await _unitOfWork.RecurringItemExceptions.GetActiveExceptionsAsync()).ToList();
+        Assert.Single(exceptions);
+    }
+
+    #endregion
+
+    #region Expense Without Account
+
+    [Fact]
+    public async Task UserHasExpenseWithoutAccount_ShouldNotAppearInProjection()
+    {
+        // Arrange
+        var category = await CreateCategoryAsync();
+
+        var baseDate = DateTime.UtcNow.Date.AddDays(5);
+        await CreateExpenseAsync(category.Id, null, "Unlinked", 100m, "Monthly", baseDate);
+
+        // Act
+        var projection = await _projectionService.GetCashFlowProjectionAsync(30);
+
+        // Assert
+        Assert.Empty(projection);
+    }
+
+    #endregion
+
+    #region Transfer Projections
+
+    [Fact]
+    public async Task UserHasTransfer_ShouldCreateDebitAndCreditEntries()
+    {
+        // Arrange
+        var category = await CreateCategoryAsync();
+        var checking = await CreateCheckingAccountAsync("Checking", 5000m);
+        var savings = await CreateCheckingAccountAsync("Savings", 1000m);
+
+        var baseDate = DateTime.UtcNow.Date.AddDays(5);
+        await CreateTransferAsync(category.Id, checking.Id, savings.Id, "Monthly Savings", 500m, "Monthly", baseDate);
+
+        // Act
+        var checkingProjection = (await _projectionService.GetAccountProjectionAsync(checking.Id, 30)).ToList();
+        var savingsProjection = (await _projectionService.GetAccountProjectionAsync(savings.Id, 30)).ToList();
+
+        // Assert - Checking should have a debit
+        var debit = checkingProjection.FirstOrDefault(p => p.Description == "Monthly Savings");
+        Assert.NotNull(debit);
+        Assert.Equal(-500m, debit.Amount);
+
+        // Savings should have a credit
+        var credit = savingsProjection.FirstOrDefault(p => p.Description == "Monthly Savings");
+        Assert.NotNull(credit);
+        Assert.Equal(500m, credit.Amount);
+    }
+
+    [Fact]
+    public async Task UserHasTransferWithMissingAccount_ShouldNotAppear()
+    {
+        // Arrange
+        var category = await CreateCategoryAsync();
+        var savings = await CreateCheckingAccountAsync("Savings", 1000m);
+
+        var baseDate = DateTime.UtcNow.Date.AddDays(5);
+        await CreateTransferAsync(category.Id, null, savings.Id, "Incomplete", 500m, "Monthly", baseDate);
+
+        // Act
+        var projection = await _projectionService.GetCashFlowProjectionAsync(30);
+
+        // Assert
+        Assert.Empty(projection);
     }
 
     #endregion

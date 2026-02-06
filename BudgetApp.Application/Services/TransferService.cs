@@ -64,6 +64,7 @@ public class TransferService : ITransferService
         existingTransfer.Name = transfer.Name;
         existingTransfer.Description = transfer.Description;
         existingTransfer.Amount = transfer.Amount;
+        existingTransfer.CategoryId = transfer.CategoryId;
         existingTransfer.FromAccountId = transfer.FromAccountId;
         existingTransfer.ToAccountId = transfer.ToAccountId;
         // Ensure DateTime fields have UTC kind for PostgreSQL compatibility

@@ -12,6 +12,11 @@ public abstract class Account
     public DateTime CreatedDate { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedDate { get; set; }
 
+    // Budget Plan relationship
+    public int? BudgetPlanId { get; set; }
+    [JsonIgnore]
+    public virtual BudgetPlan? BudgetPlan { get; set; }
+
     // Navigation properties
     [JsonIgnore]
     public virtual ICollection<Transaction> Transactions { get; set; } = new List<Transaction>();

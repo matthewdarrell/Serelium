@@ -10,6 +10,20 @@
             <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
         </div>
 
+        @if (PlanContext.IsViewingPlan)
+        {
+            <div class="alert alert-warning mb-0 rounded-0 d-flex justify-content-between align-items-center" role="alert">
+                <div>
+                    <i class="bi bi-lightbulb-fill"></i>
+                    <strong>Viewing Plan:</strong> @PlanContext.ActivePlanName
+                    <span class="ms-2 text-muted">All changes affect only this plan, not your real budget</span>
+                </div>
+                <button class="btn btn-sm btn-outline-dark" @onclick="SwitchToRealBudget">
+                    <i class="bi bi-arrow-left"></i> Back to Real Budget
+                </button>
+            </div>
+        }
+
         <article class="content px-4">
             @Body
         </article>
@@ -21,3 +35,30 @@
     <a href="." class="reload">Reload</a>
     <span class="dismiss">🗙</span>
 </div>
+
+@code {
+    [Inject] private IPlanContextService PlanContext { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        PlanContext.OnPlanChanged += OnPlanChanged;
+    }
+
+    private void OnPlanChanged()
+    {
+        StateHasChanged();
+    }
+
+    private void SwitchToRealBudget()
+    {
+        PlanContext.SetActivePlan(null, null);
+    }
+
+    public void Dispose()
+    {
+        PlanContext.OnPlanChanged -= OnPlanChanged;
+    }
+}
+
+@using BudgetApp.Core.Interfaces
+@implements IDisposable

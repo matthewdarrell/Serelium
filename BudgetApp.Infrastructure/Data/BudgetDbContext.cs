@@ -6,10 +6,22 @@ namespace BudgetApp.Infrastructure.Data;
 
 public class BudgetDbContext : DbContext
 {
+    // Plan context for query filtering
+    public int? CurrentPlanId { get; private set; }
+
     public BudgetDbContext(DbContextOptions<BudgetDbContext> options) : base(options)
     {
     }
 
+    /// <summary>
+    /// Set the active plan context for global query filters
+    /// </summary>
+    public void SetPlanContext(int? planId)
+    {
+        CurrentPlanId = planId;
+    }
+
+    public DbSet<BudgetPlan> BudgetPlans { get; set; }
     public DbSet<Account> Accounts { get; set; }
     public DbSet<CreditCardAccount> CreditCardAccounts { get; set; }
     public DbSet<CheckingAccount> CheckingAccounts { get; set; }
@@ -272,5 +284,51 @@ public class BudgetDbContext : DbContext
             // Ensure one-to-one mapping between Account and PlaidAccount
             entity.HasIndex(e => e.AccountId).IsUnique();
         });
+
+        // BudgetPlan configuration (no query filter - always visible)
+        modelBuilder.Entity<BudgetPlan>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Description).HasMaxLength(500);
+
+            entity.HasMany(e => e.Accounts)
+                  .WithOne(e => e.BudgetPlan)
+                  .HasForeignKey(e => e.BudgetPlanId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasMany(e => e.Expenses)
+                  .WithOne(e => e.BudgetPlan)
+                  .HasForeignKey(e => e.BudgetPlanId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasMany(e => e.Incomes)
+                  .WithOne(e => e.BudgetPlan)
+                  .HasForeignKey(e => e.BudgetPlanId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasMany(e => e.Transfers)
+                  .WithOne(e => e.BudgetPlan)
+                  .HasForeignKey(e => e.BudgetPlanId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasMany(e => e.Categories)
+                  .WithOne(e => e.BudgetPlan)
+                  .HasForeignKey(e => e.BudgetPlanId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasMany(e => e.RecurringItemExceptions)
+                  .WithOne()
+                  .HasForeignKey(e => e.BudgetPlanId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Global query filters for plan isolation
+        modelBuilder.Entity<Account>().HasQueryFilter(e => e.BudgetPlanId == CurrentPlanId);
+        modelBuilder.Entity<Expense>().HasQueryFilter(e => e.BudgetPlanId == CurrentPlanId);
+        modelBuilder.Entity<Income>().HasQueryFilter(e => e.BudgetPlanId == CurrentPlanId);
+        modelBuilder.Entity<Transfer>().HasQueryFilter(e => e.BudgetPlanId == CurrentPlanId);
+        modelBuilder.Entity<Category>().HasQueryFilter(e => e.BudgetPlanId == CurrentPlanId);
+        modelBuilder.Entity<RecurringItemException>().HasQueryFilter(e => e.BudgetPlanId == CurrentPlanId);
     }
 }

@@ -368,7 +368,14 @@
                                                         <strong>@(ccAccount.CreditLimit.HasValue ? item.RunningBalance.ToString("C") : "No Limit")</strong>
                                                     </td>
                                                     <td>
-                                                        @* Transaction deletion removed - projection-only app *@
+                                                        @if (item.CanSkip && item.SourceItemId.HasValue)
+                                                        {
+                                                            <button class="btn btn-sm btn-outline-secondary"
+                                                                    @onclick="() => SkipProjectedItem(item)"
+                                                                    title="Skip this occurrence">
+                                                                <i class="bi bi-skip-forward"></i>
+                                                            </button>
+                                                        }
                                                     </td>
                                                 </tr>
                                             }
@@ -387,7 +394,14 @@
                                                         <strong>@item.RunningBalance.ToString("C")</strong>
                                                     </td>
                                                     <td>
-                                                        @* Transaction deletion removed - projection-only app *@
+                                                        @if (item.CanSkip && item.SourceItemId.HasValue)
+                                                        {
+                                                            <button class="btn btn-sm btn-outline-secondary"
+                                                                    @onclick="() => SkipProjectedItem(item)"
+                                                                    title="Skip this occurrence">
+                                                                <i class="bi bi-skip-forward"></i>
+                                                            </button>
+                                                        }
                                                     </td>
                                                 </tr>
                                             }
@@ -1171,6 +1185,41 @@
         {
             Console.WriteLine($"Error deleting account: {ex.Message}");
             HideDeleteConfirmModal();
+        }
+    }
+
+    private async Task SkipProjectedItem(ProjectionItem item)
+    {
+        if (!item.SourceItemId.HasValue || !item.CanSkip || account == null)
+            return;
+
+        try
+        {
+            // Determine the item type based on the projection item type
+            string itemType = item.Type switch
+            {
+                "Expense" => "Expense",
+                "Income" => "Income",
+                "Transfer" => "Transfer",
+                _ => ""
+            };
+
+            if (string.IsNullOrEmpty(itemType))
+                return;
+
+            // For transfers, pass the current account ID so we only skip this side
+            // For expenses/incomes, pass null (skip the entire item)
+            int? accountId = itemType == "Transfer" ? account.Id : null;
+
+            // Skip this occurrence
+            await ProjectionService.SkipProjectedItemAsync(itemType, item.SourceItemId.Value, item.Date, accountId);
+
+            // Reload data to reflect the skip
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error skipping projected item: {ex.Message}");
         }
     }
 }

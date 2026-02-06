@@ -31,6 +31,11 @@ public class Repository<T> : IRepository<T> where T : class
         return await _dbSet.Where(predicate).ToListAsync();
     }
 
+    public virtual async Task<IEnumerable<T>> FindUnfilteredAsync(Expression<Func<T, bool>> predicate)
+    {
+        return await _dbSet.IgnoreQueryFilters().Where(predicate).ToListAsync();
+    }
+
     public virtual async Task<T?> FirstOrDefaultAsync(Expression<Func<T, bool>> predicate)
     {
         return await _dbSet.FirstOrDefaultAsync(predicate);

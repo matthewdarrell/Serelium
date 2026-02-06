@@ -6,6 +6,12 @@ using BudgetApp.Application.Interfaces;
 using BudgetApp.Core.Interfaces;
 using BudgetApp.Core.Configuration;
 using Microsoft.EntityFrameworkCore;
+using System.Globalization;
+
+// Set default culture to en-US for consistent currency formatting
+var culture = new CultureInfo("en-US");
+CultureInfo.DefaultThreadCurrentCulture = culture;
+CultureInfo.DefaultThreadCurrentUICulture = culture;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -20,7 +26,11 @@ builder.Services.Configure<PlaidConfiguration>(
 // Configure Entity Framework with database provider selection
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") ?? "Data Source=budget.db";
 
-builder.Services.AddDbContext<BudgetDbContext>(options =>
+// Register Plan services
+builder.Services.AddScoped<IPlanContextService, PlanContextService>();
+builder.Services.AddScoped<IBudgetPlanService, BudgetPlanService>();
+
+builder.Services.AddDbContextFactory<BudgetDbContext>(options =>
 {
     // Use PostgreSQL if connection string contains "Host=" (PostgreSQL format)
     // Otherwise use SQLite for local development
@@ -38,7 +48,7 @@ builder.Services.AddDbContext<BudgetDbContext>(options =>
 builder.Services.AddScoped<IAccountRepository, AccountRepository>();
 builder.Services.AddScoped<IExpenseRepository, ExpenseRepository>();
 builder.Services.AddScoped<ITransactionRepository, TransactionRepository>();
-builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
+builder.Services.AddTransient<IUnitOfWork, UnitOfWork>();
 
 // Register services
 builder.Services.AddScoped<IAccountService, AccountService>();
@@ -52,14 +62,26 @@ builder.Services.AddScoped<IProjectionService, ProjectionService>();
 builder.Services.AddScoped<IImportExportService, ImportExportService>();
 builder.Services.AddScoped<IPlaidService, PlaidService>();
 builder.Services.AddScoped<IBalanceSyncService, BalanceSyncService>();
+builder.Services.AddScoped<IBudgetAnalysisService, BudgetAnalysisService>();
 
 var app = builder.Build();
 
 // Ensure database is created and updated
 using (var scope = app.Services.CreateScope())
 {
-    var context = scope.ServiceProvider.GetRequiredService<BudgetDbContext>();
-    context.Database.EnsureCreated();
+    var contextFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<BudgetDbContext>>();
+    using var context = contextFactory.CreateDbContext();
+    // Use Migrate() to automatically apply pending migrations
+    // Falls back to EnsureCreated() if no migrations exist
+    try
+    {
+        context.Database.Migrate();
+    }
+    catch
+    {
+        // Fallback to EnsureCreated if Migrate fails (e.g., no migrations table)
+        context.Database.EnsureCreated();
+    }
 }
 
 // Configure the HTTP request pipeline.

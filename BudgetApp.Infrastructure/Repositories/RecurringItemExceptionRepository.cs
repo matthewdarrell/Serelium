@@ -19,12 +19,13 @@ public class RecurringItemExceptionRepository : Repository<RecurringItemExceptio
             .ToListAsync();
     }
 
-    public async Task<RecurringItemException?> GetExceptionAsync(string itemType, int itemId, DateTime skipDate)
+    public async Task<RecurringItemException?> GetExceptionAsync(string itemType, int itemId, DateTime skipDate, int? accountId = null)
     {
         return await _context.RecurringItemExceptions
             .FirstOrDefaultAsync(e => e.ItemType == itemType
                 && e.ItemId == itemId
                 && e.SkipDate.Date == skipDate.Date
+                && e.AccountId == accountId
                 && e.IsActive);
     }
 

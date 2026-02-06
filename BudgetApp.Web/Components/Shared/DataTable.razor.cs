@@ -318,6 +318,23 @@ public partial class DataTable<TItem>
         return expandedGroups.Contains(groupKey);
     }
 
+    private IEnumerable<(string DisplayName, decimal Sum, ColumnDefinition<TItem> Column)> GetGroupSummaries(IEnumerable<TItem> groupItems)
+    {
+        var items = groupItems.ToList();
+        var numericColumns = Columns.Where(c => c.Type == ColumnType.Currency || c.Type == ColumnType.Numeric);
+
+        foreach (var column in numericColumns)
+        {
+            var sum = items.Sum(item =>
+            {
+                var value = column.ValueSelector(item);
+                return value is decimal d ? d : 0m;
+            });
+
+            yield return (column.DisplayName, sum, column);
+        }
+    }
+
     // Editing
     private async Task HandleValueChange(TItem item, ColumnDefinition<TItem> column, string? newValue)
     {

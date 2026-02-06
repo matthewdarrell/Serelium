@@ -46,6 +46,7 @@ Core (entities, interfaces)
 
 **Service Layer**: Application services contain business logic and use repositories through the Unit of Work pattern:
 - Core Services: `IAccountService`, `ICreditCardService`, `IExpenseService`, `IIncomeService`, `ITransferService`, `IProjectionService`
+- Plan Services: `IBudgetPlanService`, `IBudgetAnalysisService`, `IPlanContextService`
 - Data Services: `IImportExportService`
 - Plaid Services: `IPlaidService`, `IBalanceSyncService`
 
@@ -237,6 +238,8 @@ docker-compose logs -f postgres
 # Access at: http://localhost:5000
 ```
 
+**IMPORTANT**: Any code changes (Blazor components, services, etc.) require a full Docker rebuild (`docker-compose up --build`) to take effect, since the app is compiled inside the container. Using `docker-compose up` alone will run the previously built image.
+
 ### Entity Framework Migrations
 ```bash
 # Create migration
@@ -388,6 +391,10 @@ public async Task UserCreatesExpenseAndLinksToAccount_ShouldGenerateProjectedTra
 - ✅ Foreign key remapping: CategoryId and AccountId remapping during import
 - ✅ PostgreSQL compatibility: DateTime UTC handling, FK constraints
 - ✅ Round-trip testing: Export→Import preserves all data
+- ✅ Budget Plans: Plan CRUD, data copying with FK remapping, apply/archive, RecurringItemException ItemId remapping
+- ✅ Budget Analysis: Monthly normalization for all frequencies, category type grouping, allocation percentages
+- ✅ Plan Context: State management, plan switching, event notifications
+- ✅ Projection Service: Recurring item-based projections, skip/unskip, account projections, cash flow
 - 🔄 **Need to add**: Plaid integration tests, balance sync workflows, UI component tests
 
 #### Before Committing
@@ -654,6 +661,8 @@ EOF
 - **/transfers** - Transfers page with sorting, grouping, from/to account assignment
 - **/creditcards** - Credit cards page with payment tracking and projections
 - **/projection** - Cash flow projection page
+- **/plans** - Budget Plans page for what-if scenario planning (create, rename, apply, delete plans)
+- **/analysis** - Budget Analysis page showing monthly breakdown by category type
 - **Note**: Income page uses route `/incomes` (plural) to avoid naming conflict with Income entity class
 
 ### Import/Export Feature
@@ -709,6 +718,36 @@ EOF
     - Calling `ApplyFiltersAndSort()` for filters and sorting
     - Setting `currentGroupByColumn` which is passed to DataTable's `GroupByColumnName` parameter
 - **Benefits**: User can navigate away from a page and return to see the same filtered/sorted/grouped view
+
+### Budget Plans (What-If Scenarios)
+
+Budget Plans allow users to create independent copies of their entire budget for scenario planning without affecting the real budget.
+
+**Entity**: `BudgetPlan` - Id, Name, Description, IsActive, CreatedDate, UpdatedDate, navigation properties to all core entities
+
+**Plan Isolation**: All core entities (Account, Expense, Income, Transfer, Category, RecurringItemException) have a nullable `BudgetPlanId` FK:
+- `BudgetPlanId == null` → real budget data
+- `BudgetPlanId == planId` → plan-specific data
+- **Global Query Filters** on `BudgetDbContext` automatically scope all queries to the active plan context (`e.BudgetPlanId == CurrentPlanId`)
+- Use `FindUnfilteredAsync()` to bypass query filters when querying across plan boundaries
+
+**Services**:
+- **PlanContextService** (`IPlanContextService`): Scoped service tracking which plan is active. `SetActivePlan(id, name)` switches context. Fires `OnPlanChanged` event for UI updates.
+- **BudgetPlanService** (`IBudgetPlanService`): CRUD for plans plus data copying and applying
+  - `CreatePlanAsync()`: Creates plan and deep-copies all real budget data with FK remapping (categories, accounts with TPT inheritance, expenses, incomes, transfers, recurring item exceptions)
+  - `ApplyPlanAsync()`: Archives real budget as new plan, moves plan data to real budget, deletes applied plan
+  - `DeletePlanAsync()`: Cascade deletes plan and all associated data
+  - `RenamePlanAsync()`: Validates name uniqueness
+- **BudgetAnalysisService** (`IBudgetAnalysisService`): Analyzes budget by normalizing all recurring items to monthly amounts and grouping by `CategoryType` (Income, Fixed, Flexible, Savings, Investing, Exempt). Calculates allocation percentages excluding exempt items.
+
+**Data Copying Details** (in `CopyRealBudgetToPlanAsync`):
+- Categories and Accounts are copied first (with `SaveChangesAsync` after each to get new IDs)
+- ID maps track old→new IDs for FK remapping
+- Expenses, Incomes, Transfers are copied with remapped CategoryId and AccountId FKs
+- RecurringItemExceptions are copied with remapped `ItemId` based on `ItemType` ("Expense"→expenseIdMap, "Income"→incomeIdMap, "Transfer"→transferIdMap)
+- Account TPT inheritance is preserved (CreditCardAccount, LoanAccount, SavingsAccount, CheckingAccount)
+
+**DbContext Factory Pattern**: `Program.cs` uses `AddDbContextFactory<BudgetDbContext>` instead of `AddDbContext` to prevent concurrent operation errors in Blazor Server. Each `UnitOfWork` creates its own DbContext from the factory.
 
 ### Plaid Integration for Balance Syncing
 - **Architecture**: Plaid data is kept separate from core BudgetApp data using isolated tables

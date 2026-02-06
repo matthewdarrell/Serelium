@@ -1,13 +1,11 @@
 using System.Text.Json;
 using BudgetApp.Application.DTOs;
-using BudgetApp.Application.Interfaces;
 using BudgetApp.Application.Services;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Interfaces;
 using BudgetApp.Infrastructure.Data;
 using BudgetApp.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
-using Moq;
 using Xunit;
 
 namespace BudgetApp.Tests.Services;
@@ -16,7 +14,6 @@ public class ImportExportServiceTests : IDisposable
 {
     private readonly BudgetDbContext _context;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly Mock<ITransactionService> _transactionServiceMock;
     private readonly ImportExportService _importExportService;
 
     public ImportExportServiceTests()
@@ -29,12 +26,8 @@ public class ImportExportServiceTests : IDisposable
 
         _context = new BudgetDbContext(options);
         _unitOfWork = new UnitOfWork(_context);
-        _transactionServiceMock = new Mock<ITransactionService>();
-        _transactionServiceMock
-            .Setup(x => x.GenerateProjectedTransactionsAsync(It.IsAny<int>()))
-            .ReturnsAsync(0);
 
-        _importExportService = new ImportExportService(_unitOfWork, _transactionServiceMock.Object);
+        _importExportService = new ImportExportService(_unitOfWork);
     }
 
     public void Dispose()
