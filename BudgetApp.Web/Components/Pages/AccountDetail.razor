@@ -4,7 +4,6 @@
 @inject IAccountService AccountService
 @inject IProjectionService ProjectionService
 @inject ILoanService LoanService
-@inject ICreditCardService CreditCardService
 @inject NavigationManager Navigation
 @rendermode InteractiveServer
 
@@ -24,29 +23,25 @@
         <!-- Header -->
         <div class="row mb-4">
             <div class="col-12">
-                <div class="d-flex justify-content-between align-items-center">
+                <div class="page-header">
                     <div>
-                        <button class="btn btn-outline-secondary" @onclick="NavigateBack">
-                            <i class="bi bi-arrow-left"></i> Back to Accounts
+                        <button class="btn btn-outline-secondary btn-sm mb-2" @onclick="NavigateBack">
+                            <i class="bi bi-arrow-left"></i> Accounts
                         </button>
+                        <h1>
+                            @account.Name
+                            <span class="badge @(account is CreditCardAccount ? "bg-warning" : "bg-primary") fs-6 align-middle">
+                                @GetAccountTypeName(account)
+                            </span>
+                        </h1>
                     </div>
-                    <h1 class="display-5 mb-0">@account.Name</h1>
-                    <div>
-                        @if (account is CreditCardAccount)
-                        {
-                            <button class="btn btn-success me-2" @onclick="ShowPaymentModal">
-                                <i class="bi bi-credit-card"></i> Make Payment
-                            </button>
-                        }
-                        <button class="btn btn-outline-primary me-2" @onclick="ShowEditAccountModal">
-                            <i class="bi bi-pencil"></i> Edit Account
+                    <div class="page-header-actions">
+                        <button class="btn btn-outline-primary" @onclick="ShowEditAccountModal">
+                            <i class="bi bi-pencil"></i> Edit
                         </button>
-                        <button class="btn btn-outline-danger me-2" @onclick="ShowDeleteConfirmModal">
+                        <button class="btn btn-outline-danger" @onclick="ShowDeleteConfirmModal">
                             <i class="bi bi-trash"></i> Delete
                         </button>
-                        <span class="badge @(account is CreditCardAccount ? "bg-warning" : "bg-primary") fs-6">
-                            @GetAccountTypeName(account)
-                        </span>
                     </div>
                 </div>
             </div>
@@ -298,11 +293,10 @@
             <div class="col-12">
                 <div class="card">
                     <div class="card-header">
-                        <div class="d-flex justify-content-between align-items-center">
-                            <h4 class="mb-0">Balance Projection & Transactions</h4>
-                            <div class="d-flex align-items-center gap-2">
-                                <label class="mb-0 me-2">Show:</label>
-                                <select class="form-select form-select-sm" style="width: auto;" @bind="pageSize" @bind:after="OnPageSizeChanged">
+                        <div class="page-header mb-0">
+                            <h4 class="mb-0">Balance Projection</h4>
+                            <div class="page-header-actions">
+                                <select class="form-select form-select-sm" @bind="pageSize" @bind:after="OnPageSizeChanged" aria-label="Rows per page">
                                     <option value="50">50 per page</option>
                                     <option value="100">100 per page</option>
                                     <option value="1000">1000 per page</option>
@@ -485,7 +479,7 @@
 @if (showEditBalanceModal && account != null && account is not CreditCardAccount)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog">
+        <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">Update Balance - @account.Name</h5>
@@ -512,7 +506,7 @@
 @if (showEditCreditCardModal && account is CreditCardAccount editCreditCard)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog">
+        <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">Update Credit Card Balance - @account.Name</h5>
@@ -561,7 +555,7 @@
 @if (showLoanAmortizationModal && account is LoanAccount)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-xl">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">Amortization Schedule - @account.Name</h5>
@@ -633,52 +627,11 @@
     </div>
 }
 
-<!-- Payment Modal -->
-@if (showPaymentModal && account is CreditCardAccount paymentCard)
-{
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">Make Payment - @account.Name</h5>
-                    <button type="button" class="btn-close" @onclick="HidePaymentModal"></button>
-                </div>
-                <div class="modal-body">
-                    <div class="mb-3">
-                        <label class="form-label">Payment Amount</label>
-                        <input type="number" class="form-control" @bind="paymentAmount" placeholder="0.00" step="0.01" />
-                        <div class="form-text">Current Balance: @paymentCard.CurrentBalance.ToString("C")</div>
-                        <div class="form-text">Statement Balance: @paymentCard.StatementBalance.ToString("C")</div>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label">Pay From Account (Optional)</label>
-                        <select class="form-select" @bind="selectedPaymentAccountId">
-                            <option value="">Select account (optional)</option>
-                            @foreach (var acct in allAccounts)
-                            {
-                                <option value="@acct.Id">@acct.Name - @acct.Balance.ToString("C")</option>
-                            }
-                        </select>
-                    </div>
-
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-secondary" @onclick="HidePaymentModal">Cancel</button>
-                        <button type="button" class="btn btn-success" @onclick="ProcessPayment">
-                            Make Payment
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-}
-
 <!-- Edit Account Modal -->
 @if (showEditAccountModal && account != null)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-lg">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">Edit Account - @account.Name</h5>
@@ -775,7 +728,7 @@
 @if (showDeleteConfirmModal && account != null)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog">
+        <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header bg-danger text-white">
                     <h5 class="modal-title">Delete Account</h5>
@@ -811,7 +764,7 @@
 @if (showLockModal && lockingItem != null && account != null)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog">
+        <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">
@@ -882,12 +835,6 @@
     private decimal loanTotalInterest = 0;
     private List<LoanPayment>? loanAmortizationSchedule;
 
-    // Payment modal
-    private bool showPaymentModal = false;
-    private decimal paymentAmount = 0;
-    private int? selectedPaymentAccountId = null;
-    private List<Account> allAccounts = new();
-
     // Edit Account modal
     private bool showEditAccountModal = false;
     private string editAccountName = "";
@@ -927,9 +874,6 @@
             Navigation.NavigateTo("accounts");
             return;
         }
-
-        // Load all accounts for payment source dropdown
-        allAccounts = (await AccountService.GetAllAccountsAsync()).ToList();
 
         // Load projection items for the selected timeframe
         var daysAhead = selectedTimeframe switch
@@ -1158,48 +1102,6 @@
     {
         currentPage = newPage;
         await InvokeAsync(StateHasChanged);
-    }
-
-    private void ShowPaymentModal()
-    {
-        if (account is CreditCardAccount)
-        {
-            paymentAmount = 0;
-            selectedPaymentAccountId = null;
-            showPaymentModal = true;
-            StateHasChanged();
-        }
-    }
-
-    private void HidePaymentModal()
-    {
-        showPaymentModal = false;
-        paymentAmount = 0;
-        selectedPaymentAccountId = null;
-    }
-
-    private async Task ProcessPayment()
-    {
-        if (account is not CreditCardAccount creditCard || paymentAmount <= 0)
-            return;
-
-        try
-        {
-            var success = await CreditCardService.MakePaymentAsync(creditCard.Id, paymentAmount, selectedPaymentAccountId);
-            if (success)
-            {
-                await LoadData();
-                HidePaymentModal();
-            }
-            else
-            {
-                Console.WriteLine("Payment failed");
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Error processing payment: {ex.Message}");
-        }
     }
 
     private void ShowEditAccountModal()

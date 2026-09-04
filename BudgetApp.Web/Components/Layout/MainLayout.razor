@@ -20,11 +20,11 @@
 
         @if (PlanContext.IsViewingPlan)
         {
-            <div class="alert alert-warning mb-0 rounded-0 d-flex justify-content-between align-items-center" role="alert">
+            <div class="alert alert-warning mb-0 rounded-0 plan-banner" role="alert">
                 <div>
                     <i class="bi bi-lightbulb-fill"></i>
                     <strong>Viewing Plan:</strong> @PlanContext.ActivePlanName
-                    <span class="ms-2 text-muted">All changes affect only this plan, not your real budget</span>
+                    <span class="d-none d-sm-inline ms-2 text-muted">All changes affect only this plan, not your real budget</span>
                 </div>
                 <button class="btn btn-sm btn-outline-light" @onclick="SwitchToRealBudget">
                     <i class="bi bi-arrow-left"></i> Back to Real Budget

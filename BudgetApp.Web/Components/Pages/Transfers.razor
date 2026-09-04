@@ -16,14 +16,14 @@
 <div class="container-fluid">
     <div class="row">
         <div class="col-12">
-            <div class="d-flex justify-content-between align-items-center mb-4">
+            <div class="page-header">
                 <h1>Transfers</h1>
-                <div>
-                    <button class="btn btn-outline-danger me-2" @onclick="ShowDeleteAllModal">
-                        <i class="bi bi-trash"></i> Delete All
-                    </button>
+                <div class="page-header-actions">
                     <button class="btn btn-primary" @onclick="ShowAddTransferModal">
                         <i class="bi bi-plus-circle"></i> Add Transfer
+                    </button>
+                    <button class="btn btn-outline-danger" @onclick="ShowDeleteAllModal">
+                        <i class="bi bi-trash"></i> Delete All
                     </button>
                 </div>
             </div>
@@ -66,7 +66,7 @@
 @if (showTransferModal)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-lg">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">@(editingTransfer?.Id > 0 ? "Edit Transfer" : "Add New Transfer")</h5>
@@ -272,7 +272,7 @@
 @if (showDeleteModal)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog">
+        <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">Delete Transfer</h5>
@@ -295,7 +295,7 @@
 @if (showDeleteAllModal)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog">
+        <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header bg-danger text-white">
                     <h5 class="modal-title">Delete All Transfers</h5>

@@ -48,6 +48,13 @@ anonymous requests are challenged to `/login` and never see budget UI. Login is 
 Password fields (login, `/admin/users`, `/workspace-users`) have a show/hide button **beside**
 the input so it does not cover the 1Password icon.
 
+**Mobile:** shell breakpoint is 641px (same as the hamburger). Page headers use `.page-header` /
+`.page-header-actions` so titles and buttons stack on phones. Tables stay `table-responsive`
+(horizontal scroll), not card lists. Modals use `modal-fullscreen-sm-down`. Dead leftover
+actions removed from the UI: credit-card **Make Payment**, unused **Pay Expense** modal,
+Dashboard **Quick Actions**, and the **Cash Flow** nav item (no `/projection` page). CC
+paydown is a Transfer; do not reintroduce Make Payment.
+
 **Where things run:**
 - **Staging** is the development target. Deploy with `make staging-restart` and exercise the app at http://staging.budget.local (or http://localhost:8091). This is where you verify a change actually works.
 - **Production** is only touched deliberately, via `make prod-restart`.
@@ -1046,7 +1053,7 @@ warns about it and the results are surprising.
 - **/incomes** - Income page with sorting, grouping, deposit account assignment
 - **/transfers** - Transfers page with sorting, grouping, from/to account assignment
 - **/creditcards** - Credit cards page with payment tracking and projections
-- **/projection** - Cash flow projection page
+- ~~**/projection**~~ - removed; use `/all-projections`
 - **/plans** - Budget Plans page for what-if scenario planning (create, rename, apply, delete plans)
 - **/analysis** - Budget Analysis page showing monthly breakdown by category type
 - **/pantry**, **/recipes**, **/household** — **unregistered** (404). Page files and services remain.

@@ -65,7 +65,10 @@ public static class DataTableTemplates
             builder.OpenElement(6, "i");
             builder.AddAttribute(7, "class", "bi bi-pencil");
             builder.CloseElement();
-            builder.AddContent(8, $" {editText}");
+            builder.OpenElement(8, "span");
+            builder.AddAttribute(81, "class", "action-label");
+            builder.AddContent(82, $" {editText}");
+            builder.CloseElement();
             builder.CloseElement();
 
             // Duplicate button (optional)
@@ -77,7 +80,10 @@ public static class DataTableTemplates
                 builder.OpenElement(12, "i");
                 builder.AddAttribute(13, "class", "bi bi-copy");
                 builder.CloseElement();
-                builder.AddContent(14, $" {duplicateText}");
+                builder.OpenElement(14, "span");
+                builder.AddAttribute(141, "class", "action-label");
+                builder.AddContent(142, $" {duplicateText}");
+                builder.CloseElement();
                 builder.CloseElement();
             }
 
@@ -88,7 +94,10 @@ public static class DataTableTemplates
             builder.OpenElement(18, "i");
             builder.AddAttribute(19, "class", "bi bi-trash");
             builder.CloseElement();
-            builder.AddContent(20, $" {deleteText}");
+            builder.OpenElement(20, "span");
+            builder.AddAttribute(201, "class", "action-label");
+            builder.AddContent(202, $" {deleteText}");
+            builder.CloseElement();
             builder.CloseElement();
 
             builder.CloseElement(); // Close btn-group

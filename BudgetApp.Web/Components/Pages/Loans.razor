@@ -10,9 +10,9 @@
 <div class="container-fluid">
     <div class="row">
         <div class="col-12">
-            <div class="d-flex justify-content-between align-items-center mb-4">
+            <div class="page-header">
                 <h1>Loans</h1>
-                <div>
+                <div class="page-header-actions">
                     <button class="btn btn-primary" @onclick="ShowAddLoanModal">
                         <i class="bi bi-plus-circle"></i> Add Loan
                     </button>
@@ -161,7 +161,7 @@
 @if (showLoanModal)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-lg">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">@(editingLoan?.Id > 0 ? "Edit Loan" : "Add New Loan")</h5>
@@ -256,7 +256,7 @@
 @if (showAmortizationModal && selectedLoan != null)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-xl">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">Amortization Schedule - @selectedLoan.Name</h5>
@@ -332,7 +332,7 @@
 @if (showDeleteModal)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog">
+        <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">Delete Loan</h5>

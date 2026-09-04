@@ -8,7 +8,6 @@
 @inject IExpenseService ExpenseService
 @inject IAccountService AccountService
 @inject ICategoryService CategoryService
-@inject ICreditCardService CreditCardService
 @inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
 
@@ -17,17 +16,17 @@
 <div class="container-fluid">
     <div class="row">
         <div class="col-12">
-            <div class="d-flex justify-content-between align-items-center mb-4">
+            <div class="page-header">
                 <h1>Expenses</h1>
-                <div>
-                    <button class="btn btn-outline-danger me-2" @onclick="ShowDeleteAllModal">
-                        <i class="bi bi-trash"></i> Delete All
-                    </button>
-                    <button class="btn btn-outline-secondary me-2" @onclick="ShowImportModal">
-                        <i class="bi bi-upload"></i> Import
-                    </button>
+                <div class="page-header-actions">
                     <button class="btn btn-primary" @onclick="ShowAddExpenseModal">
                         <i class="bi bi-plus-circle"></i> Add Expense
+                    </button>
+                    <button class="btn btn-outline-secondary" @onclick="ShowImportModal">
+                        <i class="bi bi-upload"></i> Import
+                    </button>
+                    <button class="btn btn-outline-danger" @onclick="ShowDeleteAllModal">
+                        <i class="bi bi-trash"></i> Delete All
                     </button>
                 </div>
             </div>
@@ -70,7 +69,7 @@
 @if (showExpenseModal)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-lg">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">@(editingExpense?.Id > 0 ? "Edit Expense" : "Add New Expense")</h5>
@@ -203,67 +202,11 @@
     </div>
 }
 
-<!-- Pay Expense Modal -->
-@if (showPayModal)
-{
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">Pay Expense: @payingExpense?.Name</h5>
-                    <button type="button" class="btn-close" @onclick="HidePayModal"></button>
-                </div>
-                <div class="modal-body">
-                    <div class="mb-3">
-                        <label class="form-label">Amount</label>
-                        <input type="number" step="0.01" class="form-control" @bind="paymentAmount" />
-                        <div class="form-text">Expense amount: @payingExpense?.Amount.ToString("C")</div>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Payment Account</label>
-                        <select class="form-select" @bind="selectedPaymentAccountId">
-                            <option value="">Select payment account...</option>
-                            @if (accounts != null)
-                            {
-                                @foreach (var account in accounts.Where(a => a.IsActive))
-                                {
-                                    @if (account is CreditCardAccount creditCard)
-                                    {
-                                        <option value="@account.Id">@account.Name (Available: @(creditCard.AvailableCredit.HasValue ? creditCard.AvailableCredit.Value.ToString("C") : "No Limit"))</option>
-                                    }
-                                    else
-                                    {
-                                        <option value="@account.Id">@account.Name (@account.Balance.ToString("C"))</option>
-                                    }
-                                }
-                            }
-                        </select>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Payment Date</label>
-                        <input type="date" class="form-control" @bind="paymentDate" />
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Notes</label>
-                        <textarea class="form-control" rows="2" @bind="paymentNotes"></textarea>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" @onclick="HidePayModal">Cancel</button>
-                    <button type="button" class="btn btn-success" @onclick="ProcessPayment" disabled="@(!selectedPaymentAccountId.HasValue)">
-                        Process Payment
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-}
-
 <!-- Delete Confirmation Modal -->
 @if (showDeleteModal)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog">
+        <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">Delete Expense</h5>
@@ -286,7 +229,7 @@
 @if (showImportModal)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-lg">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">Import Expenses</h5>
@@ -323,7 +266,7 @@
 @if (showDeleteAllModal)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog">
+        <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header bg-danger text-white">
                     <h5 class="modal-title">Delete All Expenses</h5>
@@ -359,14 +302,12 @@
 
     // Modal states
     private bool showExpenseModal = false;
-    private bool showPayModal = false;
     private bool showDeleteModal = false;
     private bool showImportModal = false;
     private bool showDeleteAllModal = false;
 
     // Editing states
     private Expense? editingExpense;
-    private Expense? payingExpense;
     private Expense? deletingExpense;
 
     // Frequency picker: true when the "Custom… every N" inputs are shown
@@ -410,12 +351,6 @@
             editingExpense.FrequencyInterval = null;
         }
     }
-
-    // Payment form
-    private decimal paymentAmount;
-    private int? selectedPaymentAccountId;
-    private DateTime paymentDate = DateTime.Today;
-    private string paymentNotes = "";
 
     // Import form
     private string importData = "";
@@ -852,39 +787,7 @@
         }
     }
 
-    private void ShowPayExpenseModal(Expense expense)
-    {
-        payingExpense = expense;
-        paymentAmount = expense.Amount;
-        paymentDate = DateTime.Today;
-        paymentNotes = "";
-        selectedPaymentAccountId = null;
-        showPayModal = true;
-        StateHasChanged();
-    }
 
-    private void HidePayModal()
-    {
-        showPayModal = false;
-        payingExpense = null;
-    }
-
-    private async Task ProcessPayment()
-    {
-        if (payingExpense == null || !selectedPaymentAccountId.HasValue) return;
-
-        try
-        {
-            await ExpenseService.PayExpenseAsync(payingExpense.Id, selectedPaymentAccountId.Value);
-            await LoadData();
-            HidePayModal();
-        }
-        catch (Exception ex)
-        {
-            // Handle error - in a real app, you'd show a proper error message
-            Console.WriteLine($"Error processing payment: {ex.Message}");
-        }
-    }
 
     private void ShowDeleteExpenseModal(Expense expense)
     {

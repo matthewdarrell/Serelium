@@ -11,21 +11,23 @@
 
 <div class="container-fluid">
     <div class="row">
-        <div class="col-12 d-flex justify-content-between align-items-center mb-4">
-            <h1 class="display-4 mb-0">Budget Dashboard</h1>
-            <div>
-                <button class="btn btn-outline-primary me-2" @onclick="ShowImportModal">
-                    <i class="bi bi-upload"></i> Import Data
-                </button>
-                <button class="btn btn-primary" @onclick="ExportData">
-                    <i class="bi bi-download"></i> Export Data
-                </button>
+        <div class="col-12">
+            <div class="page-header">
+                <h1>Dashboard</h1>
+                <div class="page-header-actions">
+                    <button class="btn btn-outline-primary" @onclick="ShowImportModal">
+                        <i class="bi bi-upload"></i> Import
+                    </button>
+                    <button class="btn btn-primary" @onclick="ExportData">
+                        <i class="bi bi-download"></i> Export
+                    </button>
+                </div>
             </div>
         </div>
     </div>
 
     <div class="row mb-4">
-        <div class="col-md-4">
+        <div class="col-md-6">
             <div class="card bg-primary text-white">
                 <div class="card-body">
                     <div class="d-flex justify-content-between">
@@ -34,13 +36,13 @@
                             <h2 class="mb-0">@totalBalance.ToString("C")</h2>
                         </div>
                         <div class="align-self-center">
-                            <i class="fas fa-wallet fa-2x"></i>
+                            <i class="bi bi-wallet2 fs-1"></i>
                         </div>
                     </div>
                 </div>
             </div>
         </div>
-        <div class="col-md-4">
+        <div class="col-md-6">
             <div class="card bg-success text-white">
                 <div class="card-body">
                     <div class="d-flex justify-content-between">
@@ -49,22 +51,7 @@
                             <h2 class="mb-0">@accounts.Count()</h2>
                         </div>
                         <div class="align-self-center">
-                            <i class="fas fa-university fa-2x"></i>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="card bg-info text-white">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between">
-                        <div>
-                            <h4 class="card-title">Quick Actions</h4>
-                            <p class="mb-0 text-light">Manage your budget</p>
-                        </div>
-                        <div class="align-self-center">
-                            <i class="fas fa-chart-line fa-2x"></i>
+                            <i class="bi bi-bank fs-1"></i>
                         </div>
                     </div>
                 </div>
@@ -88,7 +75,7 @@
                                 <h3 class="mb-0">@totalAvailableCredit.ToString("C")</h3>
                             </div>
                             <div class="align-self-center">
-                                <i class="bi bi-credit-card fa-2x"></i>
+                                <i class="bi bi-credit-card fs-1"></i>
                             </div>
                         </div>
                     </div>
@@ -103,7 +90,7 @@
                                 <h3 class="mb-0">@totalCreditCardDebt.ToString("C")</h3>
                             </div>
                             <div class="align-self-center">
-                                <i class="bi bi-exclamation-triangle fa-2x"></i>
+                                <i class="bi bi-exclamation-triangle fs-1"></i>
                             </div>
                         </div>
                     </div>
@@ -119,7 +106,7 @@
                                 <small>Within 7 days</small>
                             </div>
                             <div class="align-self-center">
-                                <i class="bi bi-calendar-check fa-2x"></i>
+                                <i class="bi bi-calendar-check fs-1"></i>
                             </div>
                         </div>
                     </div>
@@ -134,7 +121,7 @@
                                 <h3 class="mb-0">@creditCards.Count()</h3>
                             </div>
                             <div class="align-self-center">
-                                <i class="bi bi-credit-card-2-front fa-2x"></i>
+                                <i class="bi bi-credit-card-2-front fs-1"></i>
                             </div>
                         </div>
                     </div>
@@ -198,7 +185,7 @@
 @if (showImportModal)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-lg">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">Import Budget Data</h5>

@@ -20,11 +20,10 @@
 <div class="container-fluid">
     <div class="row">
         <div class="col-12">
-            <div class="d-flex justify-content-between align-items-center mb-4">
-                <h1 class="display-5">Accounts</h1>
-                <div class="d-flex align-items-center gap-2">
-                    <label class="mb-0 me-2">Projection:</label>
-                    <select class="form-select form-select-sm" style="width: auto;" @bind="selectedProjectionDays" @bind:after="OnProjectionTimeframeChanged">
+            <div class="page-header">
+                <h1>Accounts</h1>
+                <div class="page-header-actions">
+                    <select class="form-select" @bind="selectedProjectionDays" @bind:after="OnProjectionTimeframeChanged" aria-label="Projection timeframe">
                         <option value="180">6 Months</option>
                         <option value="365">1 Year</option>
                         <option value="1095">3 Years</option>
@@ -170,7 +169,7 @@
 @if (showModal)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog">
+        <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">@(editingAccount != null && editingAccount.Id > 0 ? "Edit Account" : "Add New Account")</h5>
@@ -605,8 +604,8 @@
                                 </span>
                             </td>
                             <td>
-                                <button class="btn btn-sm btn-outline-info" @onclick="() => ViewDetails(account.Id)">
-                                    <i class="bi bi-eye"></i> View Details
+                                <button class="btn btn-sm btn-outline-info" @onclick="() => ViewDetails(account.Id)" title="View details">
+                                    <i class="bi bi-eye"></i><span class="action-label"> Details</span>
                                 </button>
                             </td>
                         </tr>
@@ -715,8 +714,8 @@
                                 </span>
                             </td>
                             <td>
-                                <button class="btn btn-sm btn-outline-info" @onclick="() => ViewDetails(creditCard.Id)">
-                                    <i class="bi bi-eye"></i> View Details
+                                <button class="btn btn-sm btn-outline-info" @onclick="() => ViewDetails(creditCard.Id)" title="View details">
+                                    <i class="bi bi-eye"></i><span class="action-label"> Details</span>
                                 </button>
                             </td>
                         </tr>
