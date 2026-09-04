@@ -60,12 +60,12 @@
                         <th>Date</th>
                         <th>Account</th>
                         <th>Description</th>
-                        <th>Type</th>
+                        <th class="hide-mobile">Type</th>
                         <th class="text-end">Amount</th>
                         <th class="text-end">Balance</th>
-                        <th class="text-end">Current Debt</th>
-                        <th class="text-end">Statement</th>
-                        <th class="text-end">Available</th>
+                        <th class="hide-mobile text-end">Debt</th>
+                        <th class="hide-mobile text-end">Statement</th>
+                        <th class="hide-mobile text-end">Available</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -95,7 +95,7 @@
                                     </span>
                                 }
                             </td>
-                            <td>
+                            <td class="hide-mobile">
                                 <span class="badge bg-@GetTypeBadgeColor(item.Type)">
                                     @item.Type
                                 </span>
@@ -124,7 +124,7 @@
                                     </strong>
                                 }
                             </td>
-                            <td class="text-end">
+                            <td class="hide-mobile text-end">
                                 @if (item.CurrentDebt.HasValue)
                                 {
                                     <strong class="@(item.CurrentDebt.Value > 0 ? "text-danger" : "text-success")">
@@ -136,7 +136,7 @@
                                     <span class="text-muted">—</span>
                                 }
                             </td>
-                            <td class="text-end">
+                            <td class="hide-mobile text-end">
                                 @if (item.StatementBalance.HasValue)
                                 {
                                     @item.StatementBalance.Value.ToString("C2")
@@ -146,7 +146,7 @@
                                     <span class="text-muted">—</span>
                                 }
                             </td>
-                            <td class="text-end">
+                            <td class="hide-mobile text-end">
                                 @if (item.AvailableCredit.HasValue)
                                 {
                                     <strong class="@(item.AvailableCredit.Value < 0 ? "text-danger" : "")">

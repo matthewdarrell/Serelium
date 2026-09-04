@@ -5,6 +5,7 @@
 @inject IAccountService AccountService
 @inject IImportExportService ImportExportService
 @inject IJSRuntime JSRuntime
+@inject NavigationManager Navigation
 @rendermode InteractiveServer
 
 <PageTitle>Budget Dashboard</PageTitle>
@@ -139,7 +140,7 @@
                 <div class="card-body">
                     @if (accounts.Any())
                     {
-                        <div class="table-responsive">
+                        <div class="hide-mobile table-responsive">
                             <table class="table">
                                 <thead>
                                     <tr>
@@ -167,6 +168,20 @@
                                     }
                                 </tbody>
                             </table>
+                        </div>
+                        <div class="show-mobile">
+                            @foreach (var account in accounts)
+                            {
+                                <div class="entity-card" @onclick="() => OpenAccount(account.Id)">
+                                    <div class="entity-card-main">
+                                        <div class="entity-card-title">@account.Name</div>
+                                        <div class="entity-card-meta">@GetAccountTypeName(account)</div>
+                                    </div>
+                                    <div class="entity-card-amount @(account.Balance < 0 ? "text-danger" : "text-success")">
+                                        @account.Balance.ToString("C")
+                                    </div>
+                                </div>
+                            }
                         </div>
                     }
                     else
@@ -336,6 +351,8 @@
 
         StateHasChanged();
     }
+
+    private void OpenAccount(int accountId) => Navigation.NavigateTo($"accounts/{accountId}");
 
     private string GetAccountTypeName(Account account)
     {

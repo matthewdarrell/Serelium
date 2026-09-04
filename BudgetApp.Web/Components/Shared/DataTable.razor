@@ -69,7 +69,7 @@
                     <tr>
                         @foreach (var column in Columns)
                         {
-                            <th style="@(column.Width != null ? $"width: {column.Width}" : "")">
+                            <th class="@(column.HideOnMobile ? "hide-mobile" : null)" style="@(column.Width != null ? $"width: {column.Width}" : "")">
                                 <div class="d-flex align-items-center justify-content-between">
                                     <span>@column.DisplayName</span>
                                     @if (column.Type != ColumnType.Action && (column.IsSortable || column.IsFilterable || column.IsGroupable))
@@ -113,7 +113,7 @@
                             <tr>
                                 @foreach (var column in Columns)
                                 {
-                                    <td class="@column.CssClass">
+                                    <td class="@column.CssClass @(column.HideOnMobile ? "hide-mobile" : "")">
                                         @if (column.CellTemplate != null)
                                         {
                                             @column.CellTemplate(item)

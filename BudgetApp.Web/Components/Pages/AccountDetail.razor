@@ -313,19 +313,19 @@
                                         <tr>
                                             <th>Date</th>
                                             <th>Description</th>
-                                            <th>Category</th>
+                                            <th class="hide-mobile">Category</th>
                                             <th>Amount</th>
                                             @if (account is CreditCardAccount)
                                             {
-                                                <th>Current Balance (Debt)</th>
-                                                <th>Statement Balance</th>
-                                                <th>Available Credit</th>
+                                                <th>Debt</th>
+                                                <th class="hide-mobile">Statement</th>
+                                                <th class="hide-mobile">Available</th>
                                             }
                                             else
                                             {
                                                 <th>Balance</th>
                                             }
-                                            <th>Actions</th>
+                                            <th></th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -344,7 +344,7 @@
                                                         }
                                                     </td>
                                                     <td><strong>@item.Description</strong></td>
-                                                    <td>
+                                                    <td class="hide-mobile">
                                                         <span class="badge bg-secondary">@item.Type</span>
                                                     </td>
                                                     <td class="@(item.Amount < 0 ? "text-danger" : (item.Amount > 0 ? "text-success" : ""))">
@@ -357,54 +357,22 @@
                                                     <td class="@(item.CurrentDebt.GetValueOrDefault() > 0 ? "text-warning" : "text-success")">
                                                         <strong>@item.CurrentDebt.GetValueOrDefault().ToString("C")</strong>
                                                     </td>
-                                                    <td class="@(item.StatementBalance.GetValueOrDefault() > 0 ? "text-warning" : "text-success")">
+                                                    <td class="hide-mobile @(item.StatementBalance.GetValueOrDefault() > 0 ? "text-warning" : "text-success")">
                                                         <strong>@item.StatementBalance.GetValueOrDefault().ToString("C")</strong>
                                                     </td>
-                                                    <td class="@(isOverLimit ? "text-danger" : "text-success")">
+                                                    <td class="hide-mobile @(isOverLimit ? "text-danger" : "text-success")">
                                                         <strong>@(ccAccount.CreditLimit.HasValue ? item.RunningBalance.ToString("C") : "No Limit")</strong>
                                                     </td>
-                                                    <td>
-                                                        @if (item.CanSkip && item.SourceItemId.HasValue)
-                                                        {
-                                                            <button class="btn btn-sm btn-outline-secondary"
-                                                                    @onclick="() => SkipProjectedItem(item)"
-                                                                    title="Skip this occurrence">
-                                                                <i class="bi bi-skip-forward"></i>
-                                                            </button>
-                                                        }
-                                                        @if (item.SourceItemId.HasValue && item.Type == "Transfer")
-                                                        {
-                                                            @if (item.IsLocked)
-                                                            {
-                                                                <button class="btn btn-sm btn-outline-info ms-1"
-                                                                        @onclick="() => ShowLockModal(item)"
-                                                                        title="@($"Locked at {item.LockedAmount?.ToString("C")} — click to edit")">
-                                                                    <i class="bi bi-lock-fill"></i>
-                                                                </button>
-                                                                <button class="btn btn-sm btn-outline-secondary ms-1"
-                                                                        @onclick="() => UnlockProjectedItem(item)"
-                                                                        title="Unlock amount">
-                                                                    <i class="bi bi-unlock"></i>
-                                                                </button>
-                                                            }
-                                                            else if (item.CanSkip)
-                                                            {
-                                                                <button class="btn btn-sm btn-outline-secondary ms-1"
-                                                                        @onclick="() => ShowLockModal(item)"
-                                                                        title="Lock amount at projected value">
-                                                                    <i class="bi bi-lock"></i>
-                                                                </button>
-                                                            }
-                                                        }
-                                                    </td>
+                                                    <td class="text-nowrap">@RenderProjectionActions(item)</td>
                                                 </tr>
+                                                @RenderProjectionActionRow(item)
                                             }
                                             else
                                             {
                                                 <tr class="@(item.RunningBalance < 0 ? "table-danger" : "")">
                                                     <td>@item.Date.ToString("MM/dd/yyyy")</td>
                                                     <td>@item.Description</td>
-                                                    <td>
+                                                    <td class="hide-mobile">
                                                         <span class="badge bg-secondary">@item.Type</span>
                                                     </td>
                                                     <td class="@(item.Amount < 0 ? "text-danger" : "text-success")">
@@ -417,41 +385,9 @@
                                                     <td class="@(item.RunningBalance < 0 ? "text-danger" : "text-success")">
                                                         <strong>@item.RunningBalance.ToString("C")</strong>
                                                     </td>
-                                                    <td>
-                                                        @if (item.CanSkip && item.SourceItemId.HasValue)
-                                                        {
-                                                            <button class="btn btn-sm btn-outline-secondary"
-                                                                    @onclick="() => SkipProjectedItem(item)"
-                                                                    title="Skip this occurrence">
-                                                                <i class="bi bi-skip-forward"></i>
-                                                            </button>
-                                                        }
-                                                        @if (item.SourceItemId.HasValue && item.Type == "Transfer")
-                                                        {
-                                                            @if (item.IsLocked)
-                                                            {
-                                                                <button class="btn btn-sm btn-outline-info ms-1"
-                                                                        @onclick="() => ShowLockModal(item)"
-                                                                        title="@($"Locked at {item.LockedAmount?.ToString("C")} — click to edit")">
-                                                                    <i class="bi bi-lock-fill"></i>
-                                                                </button>
-                                                                <button class="btn btn-sm btn-outline-secondary ms-1"
-                                                                        @onclick="() => UnlockProjectedItem(item)"
-                                                                        title="Unlock amount">
-                                                                    <i class="bi bi-unlock"></i>
-                                                                </button>
-                                                            }
-                                                            else if (item.CanSkip)
-                                                            {
-                                                                <button class="btn btn-sm btn-outline-secondary ms-1"
-                                                                        @onclick="() => ShowLockModal(item)"
-                                                                        title="Lock amount at projected value">
-                                                                    <i class="bi bi-lock"></i>
-                                                                </button>
-                                                            }
-                                                        }
-                                                    </td>
+                                                    <td class="text-nowrap">@RenderProjectionActions(item)</td>
                                                 </tr>
+                                                @RenderProjectionActionRow(item)
                                             }
                                         }
                                     </tbody>
@@ -816,6 +752,7 @@
 
     // Pagination for transaction timeline
     private int currentPage = 1;
+    private string? openActionKey;
     private int pageSize = 50;
 
     // Timeframe selection for projections
@@ -1192,6 +1129,69 @@
             HideDeleteConfirmModal();
         }
     }
+
+    private string ProjectionActionKey(ProjectionItem item) =>
+        $"{item.Date:yyyyMMdd}-{item.SourceItemId}-{item.Type}-{item.Description}";
+
+    private bool HasProjectionActions(ProjectionItem item) =>
+        (item.CanSkip && item.SourceItemId.HasValue)
+        || (item.SourceItemId.HasValue && item.Type == "Transfer");
+
+    private void ToggleActionMenu(string key)
+    {
+        openActionKey = openActionKey == key ? null : key;
+    }
+
+    private RenderFragment RenderProjectionActionButtons(ProjectionItem item) => __builder =>
+    {
+        @if (item.CanSkip && item.SourceItemId.HasValue)
+        {
+            <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => SkipProjectedItem(item)" title="Skip this occurrence">
+                <i class="bi bi-skip-forward"></i> Skip
+            </button>
+        }
+        @if (item.SourceItemId.HasValue && item.Type == "Transfer")
+        {
+            @if (item.IsLocked)
+            {
+                <button class="btn btn-sm btn-outline-info me-1" @onclick="() => ShowLockModal(item)" title="Edit lock">
+                    <i class="bi bi-lock-fill"></i> Edit lock
+                </button>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => UnlockProjectedItem(item)" title="Unlock amount">
+                    <i class="bi bi-unlock"></i> Unlock
+                </button>
+            }
+            else if (item.CanSkip)
+            {
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => ShowLockModal(item)" title="Lock amount">
+                    <i class="bi bi-lock"></i> Lock
+                </button>
+            }
+        }
+    };
+
+    private RenderFragment RenderProjectionActions(ProjectionItem item) => __builder =>
+    {
+        @if (!HasProjectionActions(item))
+        {
+            <span class="text-muted">—</span>
+            return;
+        }
+        var key = ProjectionActionKey(item);
+        <div class="hide-mobile">@RenderProjectionActionButtons(item)</div>
+        <button type="button" class="btn btn-sm btn-outline-secondary show-mobile" @onclick="() => ToggleActionMenu(key)" title="Actions" aria-expanded="@(openActionKey == key)">
+            <i class="bi bi-three-dots-vertical"></i>
+        </button>
+    };
+
+    private RenderFragment RenderProjectionActionRow(ProjectionItem item) => __builder =>
+    {
+        @if (!HasProjectionActions(item) || openActionKey != ProjectionActionKey(item))
+            return;
+        <tr class="show-mobile projection-action-row">
+            <td colspan="5">@RenderProjectionActionButtons(item)</td>
+        </tr>
+    };
 
     private async Task SkipProjectedItem(ProjectionItem item)
     {

@@ -49,11 +49,13 @@ Password fields (login, `/admin/users`, `/workspace-users`) have a show/hide but
 the input so it does not cover the 1Password icon.
 
 **Mobile:** shell breakpoint is 641px (same as the hamburger). Page headers use `.page-header` /
-`.page-header-actions` so titles and buttons stack on phones. Tables stay `table-responsive`
-(horizontal scroll), not card lists. Modals use `modal-fullscreen-sm-down`. Dead leftover
-actions removed from the UI: credit-card **Make Payment**, unused **Pay Expense** modal,
-Dashboard **Quick Actions**, and the **Cash Flow** nav item (no `/projection` page). CC
-paydown is a Transfer; do not reintroduce Make Payment.
+`.page-header-actions` so titles and buttons stack on phones. Modals use `modal-fullscreen-sm-down`.
+**Accounts / Dashboard** use tappable `.entity-card` lists on phones (desktop keeps tables).
+**Projections** keep a table but hide extra columns (`.hide-mobile`); skip/lock sit behind a ⋯
+row. **Expenses / Incomes / Transfers** DataTable columns set `HideOnMobile` so phones see
+name, amount, next due, and actions. Dead leftover actions removed: credit-card **Make Payment**,
+unused **Pay Expense** modal, Dashboard **Quick Actions**, and the **Cash Flow** nav item
+(no `/projection` page). CC paydown is a Transfer; do not reintroduce Make Payment.
 
 **Where things run:**
 - **Staging** is the development target. Deploy with `make staging-restart` and exercise the app at http://staging.budget.local (or http://localhost:8091). This is where you verify a change actually works.

@@ -89,7 +89,8 @@
                             </h4>
                         </div>
                         <div class="card-body">
-                            @RenderAccountTable(GetAccountsByType<CheckingAccount>())
+                            <div class="hide-mobile">@RenderAccountTable(GetAccountsByType<CheckingAccount>())</div>
+                            <div class="show-mobile">@RenderAccountCards(GetAccountsByType<CheckingAccount>())</div>
                         </div>
                     </div>
                 </div>
@@ -108,7 +109,8 @@
                             </h4>
                         </div>
                         <div class="card-body">
-                            @RenderAccountTable(GetAccountsByType<SavingsAccount>())
+                            <div class="hide-mobile">@RenderAccountTable(GetAccountsByType<SavingsAccount>())</div>
+                            <div class="show-mobile">@RenderAccountCards(GetAccountsByType<SavingsAccount>())</div>
                         </div>
                     </div>
                 </div>
@@ -127,7 +129,8 @@
                             </h4>
                         </div>
                         <div class="card-body">
-                            @RenderCreditCardTable(GetAccountsByType<CreditCardAccount>().Cast<CreditCardAccount>())
+                            <div class="hide-mobile">@RenderCreditCardTable(GetAccountsByType<CreditCardAccount>().Cast<CreditCardAccount>())</div>
+                            <div class="show-mobile">@RenderCreditCardCards(GetAccountsByType<CreditCardAccount>().Cast<CreditCardAccount>())</div>
                         </div>
                     </div>
                 </div>
@@ -146,7 +149,8 @@
                             </h4>
                         </div>
                         <div class="card-body">
-                            @RenderAccountTable(GetAccountsByType<LoanAccount>())
+                            <div class="hide-mobile">@RenderAccountTable(GetAccountsByType<LoanAccount>())</div>
+                            <div class="show-mobile">@RenderAccountCards(GetAccountsByType<LoanAccount>())</div>
                         </div>
                     </div>
                 </div>
@@ -540,6 +544,117 @@
     {
         return accounts.OfType<T>();
     }
+
+    private string? ShortOverdraft(AccountProjectionSummary? summary, bool isCreditCard)
+    {
+        if (summary?.FirstOverdraftDate is not DateTime date)
+            return null;
+        var noun = isCreditCard ? "Over-limit" : "Overdraws";
+        return $"{noun} {date:MMM d}";
+    }
+
+    private RenderFragment RenderAccountCards(IEnumerable<Account> accountList) => __builder =>
+    {
+        @foreach (var account in accountList)
+        {
+            var summary = projectionSummaries.GetValueOrDefault(account.Id);
+            var warn = ShortOverdraft(summary, false);
+            <div class="entity-card" @onclick="() => ViewDetails(account.Id)">
+                <div class="entity-card-main">
+                    <div class="entity-card-title">
+                        @account.Name
+                        @if (!account.IsActive)
+                        {
+                            <span class="badge bg-secondary ms-1">Inactive</span>
+                        }
+                    </div>
+                    <div class="entity-card-meta">
+                        @if (warn != null)
+                        {
+                            <span class="text-danger">@warn</span>
+                        }
+                        else
+                        {
+                            <span>No overdraw next @GetWindowLabel()</span>
+                        }
+                    </div>
+                </div>
+                <div class="entity-card-amount" @onclick:stopPropagation="true">
+                    @if (inlineEditingMode.GetValueOrDefault(account.Id))
+                    {
+                        <input type="number" step="0.01"
+                               class="form-control form-control-sm"
+                               style="width: 7rem;"
+                               @bind="editingBalances[account.Id]"
+                               @onblur="() => SaveInlineBalance(account.Id)"
+                               @onkeydown="@((e) => HandleKeyDown(e, account.Id, "balance"))" />
+                    }
+                    else
+                    {
+                        <span class="@(account.Balance < 0 ? "text-danger" : "text-success")"
+                              @onclick="() => EnterEditMode(account.Id, account)">
+                            @account.Balance.ToString("C")
+                        </span>
+                    }
+                </div>
+            </div>
+        }
+    };
+
+    private RenderFragment RenderCreditCardCards(IEnumerable<CreditCardAccount> creditCards) => __builder =>
+    {
+        @foreach (var creditCard in creditCards)
+        {
+            var summary = projectionSummaries.GetValueOrDefault(creditCard.Id);
+            var warn = ShortOverdraft(summary, true);
+            <div class="entity-card" @onclick="() => ViewDetails(creditCard.Id)">
+                <div class="entity-card-main">
+                    <div class="entity-card-title">
+                        @creditCard.Name
+                        @if (HasStatementBalanceMismatch(creditCard))
+                        {
+                            <span class="badge bg-warning ms-1">Mismatch</span>
+                        }
+                        @if (!creditCard.IsActive)
+                        {
+                            <span class="badge bg-secondary ms-1">Inactive</span>
+                        }
+                    </div>
+                    <div class="entity-card-meta">
+                        @(creditCard.AvailableCredit.HasValue ? creditCard.AvailableCredit.Value.ToString("C") : "No limit") available
+                        @if (creditCard.CreditLimit.HasValue)
+                        {
+                            <span> · @creditCard.CreditLimit.Value.ToString("C") limit</span>
+                        }
+                    </div>
+                    <div class="entity-card-meta">
+                        @if (warn != null)
+                        {
+                            <span class="text-danger">@warn</span>
+                        }
+                    </div>
+                </div>
+                <div class="entity-card-amount" @onclick:stopPropagation="true">
+                    @if (inlineEditingMode.GetValueOrDefault(creditCard.Id))
+                    {
+                        <input type="number" step="0.01"
+                               class="form-control form-control-sm"
+                               style="width: 7rem;"
+                               @bind="editingCurrentBalances[creditCard.Id]"
+                               @onblur="() => SaveInlineCreditCardBalance(creditCard.Id)"
+                               @onkeydown="@((e) => HandleKeyDown(e, creditCard.Id, "creditcard"))" />
+                    }
+                    else
+                    {
+                        <span class="text-warning" @onclick="() => EnterCreditCardEditMode(creditCard.Id, creditCard)">
+                            @creditCard.CurrentBalance.ToString("C")
+                        </span>
+                        <div class="small text-muted">debt</div>
+                    }
+                </div>
+            </div>
+        }
+    };
 
     private RenderFragment RenderAccountTable(IEnumerable<Account> accountList) => __builder =>
     {

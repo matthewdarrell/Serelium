@@ -512,6 +512,7 @@
         {
             Name = "Category",
             DisplayName = "Category",
+            HideOnMobile = true,
             ValueSelector = e => e.Category?.Name ?? "",
             Type = ColumnType.Categorical,
             IsGroupable = true,
@@ -547,6 +548,7 @@
         {
             Name = "PaymentMethod",
             DisplayName = "Payment Method",
+            HideOnMobile = true,
             ValueSelector = e => e.PaymentAccountId.HasValue ?
                 accounts?.FirstOrDefault(a => a.Id == e.PaymentAccountId.Value)?.Name ?? "" : "",
             Type = ColumnType.Categorical,
@@ -571,6 +573,7 @@
         {
             Name = "StartDate",
             DisplayName = "Start Date",
+            HideOnMobile = true,
             ValueSelector = e => e.StartDate,
             Type = ColumnType.Date
         });
@@ -580,6 +583,7 @@
         {
             Name = "EndDate",
             DisplayName = "End Date",
+            HideOnMobile = true,
             ValueSelector = e => e.EndDate ?? DateTime.MaxValue,
             Type = ColumnType.Date,
             CellTemplate = e => DataTableTemplates.NullableDisplay(e.EndDate, "Ongoing", "text-muted")
@@ -603,6 +607,7 @@
         {
             Name = "Frequency",
             DisplayName = "Frequency",
+            HideOnMobile = true,
             ValueSelector = e => FrequencyDisplay.Describe(e.Frequency, e.FrequencyInterval),
             Type = ColumnType.Categorical,
             IsGroupable = true,
@@ -617,6 +622,7 @@
         {
             Name = "AutoPay",
             DisplayName = "AutoPay",
+            HideOnMobile = true,
             ValueSelector = e => e.AutoPay ? "Auto" : "Manual",
             Type = ColumnType.Categorical,
             AvailableOptions = new List<string> { "Auto", "Manual" },
@@ -630,6 +636,7 @@
         {
             Name = "Status",
             DisplayName = "Status",
+            HideOnMobile = true,
             ValueSelector = e => e.IsActive ? "Active" : "Inactive",
             Type = ColumnType.Categorical,
             AvailableOptions = new List<string> { "Active", "Inactive" },

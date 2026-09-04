@@ -48,6 +48,9 @@ public class ColumnDefinition<TItem>
     /// <summary>Optional width for the column</summary>
     public string? Width { get; set; }
 
+    /// <summary>Hide this column under the 641px shell breakpoint.</summary>
+    public bool HideOnMobile { get; set; }
+
     /// <summary>Callback when editable value changes</summary>
     public EventCallback<(TItem Item, object? NewValue)> OnValueChanged { get; set; }
 
