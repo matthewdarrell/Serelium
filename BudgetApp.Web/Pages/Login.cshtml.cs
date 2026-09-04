@@ -50,7 +50,7 @@ public class LoginModel : PageModel
         {
             if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
                 return LocalRedirect(returnUrl);
-            return LocalRedirect("/");
+            return LocalRedirect("~/");
         }
 
         if (result.IsLockedOut)

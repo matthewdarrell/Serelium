@@ -15,5 +15,14 @@ athenity.ddns.net {
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	}
-	reverse_proxy budget-prod-web:8080
+
+	# One public hostname, path-routed apps. LAN budget.local stays at /.
+	# Future apps (Jellyfin, etc.) get their own handle_path block here.
+	redir / /budget/ 302
+	redir /budget /budget/ 308
+	handle_path /budget/* {
+		reverse_proxy budget-prod-web:8080 {
+			header_up X-Forwarded-Prefix /budget
+		}
+	}
 }

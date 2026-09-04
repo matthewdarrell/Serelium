@@ -87,9 +87,16 @@ network `budget_proxy` (create once: `make net-create`), so Caddy resolves `budg
 
 **Hostnames**:
 - `http://budget.local` / `http://staging.budget.local` — explicit HTTP in the Caddyfile (LAN).
-- `https://athenity.ddns.net` — production, Let's Encrypt (No-IP DDNS). Requires Deco
-  port-forward of **80 and 443** to this PC. Staging is never published on the DDNS name.
-  Other homelab apps stay on their own ports.
+  App is served at `/` (no path prefix).
+- `https://athenity.ddns.net/budget` — production on the public hostname, Let's Encrypt
+  (No-IP DDNS). Requires Deco port-forward of **80 and 443** to this PC. Staging is never
+  published on the DDNS name. `/` on that host redirects to `/budget/`. Other homelab apps
+  (Jellyfin, etc.) get their own `handle_path` block on the same hostname.
+
+**Public path prefix (`/budget`)**: Caddy `handle_path /budget/*` strips the prefix and sets
+`X-Forwarded-Prefix: /budget`. `Program.cs` copies that into `Request.PathBase` so cookies,
+login redirects, and Blazor `<base href>` all emit `/budget/...`. LAN requests have no such
+header, so PathBase stays empty. Do not hard-code `/budget` in the app.
 
 **HTTPS/HSTS**: the app process stays HTTP on 8080. Caddy terminates TLS for the public hostname
 and sets HSTS **only** on that site. Do **not** set `Security:EnableHttpsRedirect` — that would
@@ -570,7 +577,7 @@ make help                            # Print all targets
 ```
 
 **URLs**: staging http://staging.budget.local (or http://localhost:8091) · production
-http://budget.local (or http://localhost:8090) · public https://athenity.ddns.net.
+http://budget.local (or http://localhost:8090) · public https://athenity.ddns.net/budget.
 
 **IMPORTANT**: The app is compiled *inside* the container, so any code change needs a rebuild.
 Use `make staging-restart`, never `make staging-up` alone — the latter reuses the previously

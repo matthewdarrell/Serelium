@@ -1,10 +1,11 @@
-﻿<!DOCTYPE html>
+@using Microsoft.AspNetCore.Http
+<!DOCTYPE html>
 <html lang="en" data-bs-theme="dark">
 
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <base href="/" />
+    <base href="@BaseHref" />
     <link rel="stylesheet" href="@Assets["lib/bootstrap/dist/css/bootstrap.min.css"]" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
     <link rel="stylesheet" href="@Assets["app.css"]" />
@@ -22,3 +23,18 @@
 </body>
 
 </html>
+
+@code {
+    [Inject] private IHttpContextAccessor HttpContextAccessor { get; set; } = default!;
+
+    private string baseHref = "/";
+
+    private string BaseHref => baseHref;
+
+    protected override void OnInitialized()
+    {
+        var pathBase = HttpContextAccessor.HttpContext?.Request.PathBase;
+        if (pathBase is { HasValue: true } pb && pb.Value != "/")
+            baseHref = pb.Value.TrimEnd('/') + "/";
+    }
+}

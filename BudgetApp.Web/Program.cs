@@ -5,6 +5,7 @@ using BudgetApp.Infrastructure;
 using BudgetApp.Infrastructure.Data;
 using BudgetApp.Infrastructure.Identity;
 using BudgetApp.Web.Components;
+using BudgetApp.Web.Hosting;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -97,6 +98,19 @@ var forwardedHeaders = new ForwardedHeadersOptions
 forwardedHeaders.KnownNetworks.Clear();
 forwardedHeaders.KnownProxies.Clear();
 app.UseForwardedHeaders(forwardedHeaders);
+
+// Public Caddy site strips /budget and sets X-Forwarded-Prefix so the app generates
+// /budget/... URLs (cookies, redirects, Blazor <base>). LAN hostnames send no prefix.
+app.Use(async (context, next) =>
+{
+    if (context.Request.Headers.TryGetValue("X-Forwarded-Prefix", out var values)
+        && ForwardedPrefix.TryParse(values.ToString(), out var pathBase))
+    {
+        context.Request.PathBase = pathBase;
+    }
+
+    await next();
+});
 
 if (!app.Environment.IsDevelopment())
 {

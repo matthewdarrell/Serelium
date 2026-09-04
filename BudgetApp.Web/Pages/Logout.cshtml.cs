@@ -20,6 +20,6 @@ public class LogoutModel : PageModel
     public async Task<IActionResult> OnPostAsync()
     {
         await _signInManager.SignOutAsync();
-        return Redirect("/login");
+        return LocalRedirect("~/login");
     }
 }

@@ -11,7 +11,7 @@
             <AuthorizeView>
                 <Authorized>
                     <span class="me-3 text-secondary">@context.User.Identity?.Name</span>
-                    <form method="post" action="/logout" data-enhance="false">
+                    <form method="post" action="@LogoutAction" data-enhance="false">
                         <button type="submit" class="btn btn-link p-0">Sign out</button>
                     </form>
                 </Authorized>
@@ -48,6 +48,9 @@
 
 @code {
     [Inject] private IPlanContextService PlanContext { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+
+    private string LogoutAction => new Uri(new Uri(Nav.BaseUri), "logout").AbsolutePath;
 
     protected override void OnInitialized()
     {

@@ -924,7 +924,7 @@
 
         if (account == null)
         {
-            Navigation.NavigateTo("/accounts");
+            Navigation.NavigateTo("accounts");
             return;
         }
 
@@ -972,7 +972,7 @@
 
     private void NavigateBack()
     {
-        Navigation.NavigateTo("/accounts");
+        Navigation.NavigateTo("accounts");
     }
 
     private string GetAccountTypeName(Account account)
@@ -1282,7 +1282,7 @@
         try
         {
             await AccountService.DeleteAccountAsync(account.Id);
-            Navigation.NavigateTo("/accounts");
+            Navigation.NavigateTo("accounts");
         }
         catch (Exception ex)
         {
