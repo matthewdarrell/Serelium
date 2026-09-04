@@ -1,16 +1,15 @@
-using BudgetApp.Application.Interfaces;
 using BudgetApp.Core.Configuration;
 using BudgetApp.Core.Entities.Plaid;
 using BudgetApp.Core.Interfaces;
 using Going.Plaid;
-using Going.Plaid.Entity;
-using Going.Plaid.Link;
-using Going.Plaid.Item;
 using Going.Plaid.Accounts;
+using Going.Plaid.Entity;
+using Going.Plaid.Item;
+using Going.Plaid.Link;
 using Microsoft.Extensions.Options;
 using PlaidEnvironment = Going.Plaid.Environment;
 
-namespace BudgetApp.Application.Services;
+namespace BudgetApp.Infrastructure.Plaid;
 
 public class PlaidService : IPlaidService
 {
@@ -23,7 +22,6 @@ public class PlaidService : IPlaidService
         _config = config.Value;
         _unitOfWork = unitOfWork;
 
-        // Initialize Plaid client based on environment
         var environment = _config.Environment.ToLower() switch
         {
             "sandbox" => PlaidEnvironment.Sandbox,
@@ -89,7 +87,6 @@ public class PlaidService : IPlaidService
         var accessToken = response.AccessToken ?? throw new Exception("Access token is null");
         var itemId = response.ItemId ?? throw new Exception("Item ID is null");
 
-        // Get institution info
         var itemRequest = new ItemGetRequest
         {
             ClientId = _config.ClientId,
@@ -100,11 +97,10 @@ public class PlaidService : IPlaidService
         var itemResponse = await _plaidClient.ItemGetAsync(itemRequest);
         var institutionId = itemResponse.Item?.InstitutionId ?? "unknown";
 
-        // Store PlaidItem in database
         var plaidItem = new PlaidItem
         {
             ItemId = itemId,
-            AccessToken = accessToken, // TODO: Encrypt in production
+            AccessToken = accessToken,
             InstitutionId = institutionId,
             CreatedDate = DateTime.UtcNow,
             IsActive = true
@@ -112,8 +108,6 @@ public class PlaidService : IPlaidService
 
         await _unitOfWork.PlaidItems.AddAsync(plaidItem);
         await _unitOfWork.SaveChangesAsync();
-
-        // Immediately sync accounts for this item
         await SyncPlaidAccountsAsync(plaidItem.Id);
 
         return plaidItem.Id;
@@ -144,7 +138,6 @@ public class PlaidService : IPlaidService
             throw new Exception($"Plaid error: {response.Error.ErrorMessage}");
         }
 
-        // Store or update accounts
         if (response.Accounts != null)
         {
             foreach (var account in response.Accounts)
@@ -153,7 +146,6 @@ public class PlaidService : IPlaidService
 
                 if (existing != null)
                 {
-                    // Update existing account
                     existing.Name = account.Name;
                     existing.OfficialName = account.OfficialName;
                     existing.Type = account.Type.ToString();
@@ -166,7 +158,6 @@ public class PlaidService : IPlaidService
                 }
                 else
                 {
-                    // Create new account
                     var plaidAccount = new PlaidAccount
                     {
                         PlaidItemId = plaidItemId,
@@ -219,7 +210,6 @@ public class PlaidService : IPlaidService
             throw new Exception($"Plaid error: {response.Error.ErrorMessage}");
         }
 
-        // Update balances
         if (response.Accounts != null)
         {
             foreach (var account in response.Accounts)

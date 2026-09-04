@@ -13,12 +13,22 @@ BudgetApp is a **projection-only** personal finance management application built
 
 ## Architecture
 
-The solution follows Clean Architecture with 4 projects:
+The solution follows Clean Architecture (Uncle Bob): **dependencies point inward**. Inner
+projects never mention EF, Identity, Plaid, Blazor, or Docker.
 
-- **BudgetApp.Core**: Domain entities and repository interfaces (no dependencies)
-- **BudgetApp.Application**: Business logic services and service interfaces (depends on Core)
-- **BudgetApp.Infrastructure**: EF Core implementation, PostgreSQL only (depends on Core)
-- **BudgetApp.Web**: Blazor Server UI (depends on all three)
+| Circle | Project | Owns |
+|---|---|---|
+| Entities / policy | **Core** | Entities, domain calculators, **ports** that adapters implement (`I*Repository`, `IUnitOfWork`, `IPlaidService`, `IUserAdministrationService`, session ports) |
+| Use cases | **Application** | `IAccountService` / `AccountService` and the rest of the use-case pair. Core only — no EF, Identity, or vendor SDKs |
+| Interface adapters | **Infrastructure** | EF, ASP.NET Identity, Going.Plaid. Implements Core ports |
+| Interface adapters | **Web** | Blazor, Razor Pages, cookie host, `Program.cs` |
+
+Use-case **interfaces** live in Application. Ports **Infrastructure implements** live in Core (same
+idea as repositories). Web injects Core or Application interfaces — never `DbContext` or `UserManager`.
+
+`AddApplication()` / `AddInfrastructure(connectionString)` are the composition-root helpers.
+Architecture tests in `BudgetApp.Tests/Architecture/LayeringTests.cs` fail the build if a layer
+reaches outward.
 
 ### Deployment Options
 
@@ -115,11 +125,11 @@ the router (works for all devices) or add them to each device's hosts file
 
 ### Dependency Flow
 ```
-Core (entities, interfaces)
+Core (entities + ports)
   ↑
-  Infrastructure (EF Core, repos) + Application (services)
+  Application (use cases)     Infrastructure (EF, Identity, Plaid)
   ↑
-  Web (Blazor UI)
+  Web (UI + composition root)
 ```
 
 ### Key Patterns
