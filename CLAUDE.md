@@ -87,8 +87,9 @@ network `budget_proxy` (create once: `make net-create`), so Caddy resolves `budg
 
 **Hostnames**:
 - `http://budget.local` / `http://staging.budget.local` — explicit HTTP in the Caddyfile (LAN).
-- `https://budget.athenity.tplinkdns.com` — production, Let's Encrypt. Requires Deco port-forward
-  of **80 and 443** to this PC. Staging is never published on the DDNS name.
+- `https://athenity.tplinkdns.com` — production, Let's Encrypt. Deco DDNS is a single hostname
+  (no `budget.` subdomain). Requires Deco port-forward of **80 and 443** to this PC. Staging is
+  never published on the DDNS name. Other homelab apps stay on their own ports.
 
 **HTTPS/HSTS**: the app process stays HTTP on 8080. Caddy terminates TLS for the public hostname
 and sets HSTS **only** on that site. Do **not** set `Security:EnableHttpsRedirect` — that would
@@ -569,7 +570,7 @@ make help                            # Print all targets
 ```
 
 **URLs**: staging http://staging.budget.local (or http://localhost:8091) · production
-http://budget.local (or http://localhost:8090) · public https://budget.athenity.tplinkdns.com.
+http://budget.local (or http://localhost:8090) · public https://athenity.tplinkdns.com.
 
 **IMPORTANT**: The app is compiled *inside* the container, so any code change needs a rebuild.
 Use `make staging-restart`, never `make staging-up` alone — the latter reuses the previously
