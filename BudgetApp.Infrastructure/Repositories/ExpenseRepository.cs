@@ -74,7 +74,8 @@ public class ExpenseRepository : Repository<Expense>, IExpenseRepository
     public async Task<decimal> GetTotalMonthlyExpensesAsync()
     {
         return await _dbSet
-            .Where(e => e.IsActive && e.Frequency.ToLower() == "monthly")
+            .Where(e => e.IsActive && e.Frequency.ToLower() == "monthly"
+                && (e.FrequencyInterval == null || e.FrequencyInterval == 1))
             .SumAsync(e => e.Amount);
     }
 

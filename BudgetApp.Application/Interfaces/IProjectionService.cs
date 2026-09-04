@@ -14,15 +14,34 @@ public class ProjectionItem
     // Credit card specific fields
     public decimal? CurrentDebt { get; set; }
     public decimal? StatementBalance { get; set; }
+    public decimal? AvailableCredit { get; set; }
     public bool IsStatementClosingDay { get; set; }
 
     // Source item info for creating exceptions
     public int? SourceItemId { get; set; } // The ID of the expense/income/transfer
     public bool CanSkip { get; set; } // True if this can be skipped (not statement closing days)
+
+    // Per-side amount lock (Transfer occurrences only)
+    public bool IsLocked { get; set; }
+    public decimal? LockedAmount { get; set; }
+}
+
+public class AccountProjectionSummary
+{
+    public decimal ProjectedBalance { get; set; }
+    public bool WillOverdraft { get; set; }
+
+    // Overdraft warning details (null when the account never goes negative in the window)
+    public DateTime? FirstOverdraftDate { get; set; }    // first date the running balance drops below 0
+    public decimal? FirstOverdraftAmount { get; set; }   // running balance on that date (negative)
+    public DateTime? WorstOverdraftDate { get; set; }    // date of the deepest (most negative) balance
+    public decimal? WorstOverdraftAmount { get; set; }   // most negative balance reached in the window
 }
 
 public interface IProjectionService
 {
+    Task<Dictionary<int, AccountProjectionSummary>> GetAllAccountProjectionSummariesAsync(int daysAhead);
+    Task<IEnumerable<ProjectionItem>> GetAllAccountsProjectionAsync(int daysAhead = 365);
     Task<IEnumerable<ProjectionItem>> GetCashFlowProjectionAsync(int daysAhead = 365);
     Task<IEnumerable<ProjectionItem>> GetAccountProjectionAsync(int accountId, int daysAhead = 365);
     Task<decimal> GetProjectedBalanceAsync(int accountId, DateTime targetDate);
@@ -31,4 +50,6 @@ public interface IProjectionService
     Task<DateTime?> GetNextOverdraftDateAsync(int accountId, int daysAhead = 365);
     Task SkipProjectedItemAsync(string itemType, int itemId, DateTime skipDate, int? accountId = null, string? reason = null);
     Task UnskipProjectedItemAsync(string itemType, int itemId, DateTime skipDate, int? accountId = null);
+    Task LockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int accountId, decimal amount, string? reason = null);
+    Task UnlockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int accountId);
 }

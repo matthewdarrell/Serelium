@@ -7,29 +7,41 @@ namespace BudgetApp.Application.Services;
 public class ExpenseService : IExpenseService
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IPlanContextService _planContext;
+    private readonly IPlanOverlayService _overlay;
 
-    public ExpenseService(IUnitOfWork unitOfWork)
+    public ExpenseService(IUnitOfWork unitOfWork, IPlanContextService planContext, IPlanOverlayService overlay)
     {
         _unitOfWork = unitOfWork;
+        _planContext = planContext;
+        _overlay = overlay;
     }
 
     public async Task<IEnumerable<Expense>> GetAllExpensesAsync()
     {
-        return await _unitOfWork.Expenses.GetAllAsync();
+        var all = (await _unitOfWork.Expenses.GetAllAsync()).ToList();
+        return await MergeWithOverridesAsync(all);
     }
 
     public async Task<IEnumerable<Expense>> GetActiveExpensesAsync()
     {
-        return await _unitOfWork.Expenses.GetActiveExpensesAsync();
+        var all = (await _unitOfWork.Expenses.GetAllAsync()).ToList();
+        var merged = await MergeWithOverridesAsync(all);
+        return merged.Where(e => e.IsActive);
     }
 
     public async Task<Expense?> GetExpenseByIdAsync(int id)
     {
-        return await _unitOfWork.Expenses.GetByIdAsync(id);
+        var entity = await _unitOfWork.Expenses.GetByIdAsync(id);
+        if (entity == null) return null;
+        var merged = (await MergeWithOverridesAsync(new[] { entity })).FirstOrDefault();
+        return merged;
     }
 
     public async Task<Expense?> GetExpenseWithTransactionsAsync(int id)
     {
+        // Transactions belong to the real entity; we return the real entity (not merged) so
+        // navigation is consistent. UI generally doesn't need overlay on this path.
         return await _unitOfWork.Expenses.GetExpenseWithTransactionsAsync(id);
     }
 
@@ -37,71 +49,100 @@ public class ExpenseService : IExpenseService
     {
         expense.CreatedDate = DateTime.UtcNow;
         expense.IsActive = true;
+        expense.BudgetPlanId = _planContext.ActivePlanId;
 
-        // Ensure DateTime fields have UTC kind for PostgreSQL compatibility
         expense.StartDate = DateTime.SpecifyKind(expense.StartDate, DateTimeKind.Utc);
         if (expense.EndDate.HasValue)
         {
             expense.EndDate = DateTime.SpecifyKind(expense.EndDate.Value, DateTimeKind.Utc);
         }
 
-        var createdExpense = await _unitOfWork.Expenses.AddAsync(expense);
+        var created = await _unitOfWork.Expenses.AddAsync(expense);
         await _unitOfWork.SaveChangesAsync();
 
-        return createdExpense;
+        return created;
     }
 
     public async Task<Expense> UpdateExpenseAsync(Expense expense)
     {
-        // Fetch the existing tracked entity
-        var existingExpense = await _unitOfWork.Expenses.GetByIdAsync(expense.Id);
-        if (existingExpense == null)
-        {
+        var existing = await _unitOfWork.Expenses.GetByIdAsync(expense.Id);
+        if (existing == null)
             throw new InvalidOperationException($"Expense with ID {expense.Id} not found.");
+
+        var planId = _planContext.ActivePlanId;
+
+        // Direct write paths: real budget (no plan) OR plan-only entity in plan context
+        if (planId == null || existing.BudgetPlanId == planId)
+        {
+            ApplyFieldsToEntity(existing, expense);
+            await _unitOfWork.Expenses.UpdateAsync(existing);
+            await _unitOfWork.SaveChangesAsync();
+            return existing;
         }
 
-        // Update properties
-        existingExpense.Name = expense.Name;
-        existingExpense.Description = expense.Description;
-        existingExpense.CategoryId = expense.CategoryId;
-        existingExpense.Amount = expense.Amount;
-        // Ensure DateTime fields have UTC kind for PostgreSQL compatibility
-        existingExpense.StartDate = DateTime.SpecifyKind(expense.StartDate, DateTimeKind.Utc);
-        existingExpense.EndDate = expense.EndDate.HasValue
-            ? DateTime.SpecifyKind(expense.EndDate.Value, DateTimeKind.Utc)
-            : null;
-        existingExpense.Frequency = expense.Frequency;
-        existingExpense.ExpenseType = expense.ExpenseType;
-        existingExpense.AutoPay = expense.AutoPay;
-        existingExpense.PaymentAccountId = expense.PaymentAccountId;
-        existingExpense.IsActive = expense.IsActive;
-        existingExpense.UpdatedDate = DateTime.UtcNow;
-
-        await _unitOfWork.Expenses.UpdateAsync(existingExpense);
-        await _unitOfWork.SaveChangesAsync();
-
-        return existingExpense;
+        // Plan context + target is real → write override
+        return await UpsertOverrideAsync(planId.Value, existing, expense);
     }
 
     public async Task DeleteExpenseAsync(int id)
     {
-        await _unitOfWork.Expenses.DeleteAsync(id);
+        var existing = await _unitOfWork.Expenses.GetByIdAsync(id);
+        if (existing == null) return;
+
+        var planId = _planContext.ActivePlanId;
+
+        // Direct delete: real budget OR plan-only entity
+        if (planId == null || existing.BudgetPlanId == planId)
+        {
+            await _unitOfWork.Expenses.DeleteAsync(id);
+            await _unitOfWork.SaveChangesAsync();
+            return;
+        }
+
+        // Plan context + real target → tombstone
+        var existingOverride = (await _unitOfWork.ExpenseOverrides.FindAsync(
+            o => o.BudgetPlanId == planId.Value && o.ExpenseId == id)).FirstOrDefault();
+
+        if (existingOverride == null)
+        {
+            await _unitOfWork.ExpenseOverrides.AddAsync(new ExpenseOverride
+            {
+                BudgetPlanId = planId.Value,
+                ExpenseId = id,
+                IsTombstone = true,
+                OverriddenFields = string.Empty,
+                CreatedDate = DateTime.UtcNow
+            });
+        }
+        else
+        {
+            existingOverride.IsTombstone = true;
+            existingOverride.UpdatedDate = DateTime.UtcNow;
+            await _unitOfWork.ExpenseOverrides.UpdateAsync(existingOverride);
+        }
+
         await _unitOfWork.SaveChangesAsync();
     }
 
     public async Task<IEnumerable<Expense>> GetUpcomingExpensesAsync(int daysAhead = 30)
     {
-        return await _unitOfWork.Expenses.GetUpcomingExpensesAsync(daysAhead);
+        var all = (await _unitOfWork.Expenses.GetAllAsync()).ToList();
+        var merged = await MergeWithOverridesAsync(all);
+        var cutoff = DateTime.UtcNow.Date.AddDays(daysAhead);
+        return merged.Where(e => e.IsActive && e.NextDueDate <= cutoff);
     }
 
     public async Task<IEnumerable<Expense>> GetExpensesByCategoryAsync(string category)
     {
+        // Delegated to repo (joins to Category); rare path, leave un-merged for now.
         return await _unitOfWork.Expenses.GetExpensesByCategoryAsync(category);
     }
 
     public async Task<IEnumerable<Expense>> GetRecurringExpensesAsync()
     {
-        return await _unitOfWork.Expenses.GetRecurringExpensesAsync();
+        var all = (await _unitOfWork.Expenses.GetAllAsync()).ToList();
+        var merged = await MergeWithOverridesAsync(all);
+        return merged.Where(e => !string.IsNullOrWhiteSpace(e.Frequency));
     }
 
     public async Task<decimal> GetTotalMonthlyExpensesAsync()
@@ -126,28 +167,25 @@ public class ExpenseService : IExpenseService
                 return false;
             }
 
-            // Check if it's a credit card account
             if (account is CreditCardAccount creditCard)
             {
-                // For credit cards, check available credit
                 if (creditCard.AvailableCredit < expense.Amount)
                 {
                     await _unitOfWork.RollbackTransactionAsync();
-                    return false; // Insufficient credit
+                    return false;
                 }
 
                 creditCard.CurrentBalance += expense.Amount;
-                creditCard.Balance -= expense.Amount; // Balance decreases (more debt)
+                creditCard.Balance -= expense.Amount;
                 creditCard.UpdatedDate = DateTime.UtcNow;
                 await _unitOfWork.Accounts.UpdateAsync(creditCard);
             }
             else
             {
-                // For regular accounts, check balance
                 if (account.Balance < expense.Amount)
                 {
                     await _unitOfWork.RollbackTransactionAsync();
-                    return false; // Insufficient funds
+                    return false;
                 }
 
                 account.Balance -= expense.Amount;
@@ -171,44 +209,37 @@ public class ExpenseService : IExpenseService
     {
         var expenses = new List<Expense>();
         var lines = tabSeparatedData.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-
-        // Get all accounts for matching payment methods
         var allAccounts = (await _unitOfWork.Accounts.GetAllAsync()).ToList();
-
-        // Skip header row if present
         var dataLines = lines.Skip(1);
+        var planId = _planContext.ActivePlanId;
 
         foreach (var line in dataLines)
         {
             var columns = line.Split('\t');
-            if (columns.Length < 15) continue; // Ensure we have enough columns
+            if (columns.Length < 15) continue;
 
             try
             {
-                // Parse the expense data based on your format:
-                // Name, Description, Category, Amount, Due Date, Frequency, First Due, Next Due, Balance, Payoff Date, Interest, Type, Payment Method, AutoPay, Notes
                 var expense = new Expense
                 {
-                    Name = string.IsNullOrWhiteSpace(columns[0]) ? columns[1] : columns[0], // Use Description if Name is empty
+                    Name = string.IsNullOrWhiteSpace(columns[0]) ? columns[1] : columns[0],
                     Description = columns[1],
-                    CategoryId = 1, // TODO: Look up or create category by name from columns[2]
+                    CategoryId = 1,
                     Amount = ParseDecimal(columns[3]),
-                    ExpenseType = columns[11], // Type column
+                    ExpenseType = columns[11],
                     AutoPay = ParseBoolean(columns[13]),
-                    Frequency = string.IsNullOrWhiteSpace(columns[5]) ? "Monthly" : columns[5], // Default to Monthly if empty
+                    Frequency = string.IsNullOrWhiteSpace(columns[5]) ? "Monthly" : columns[5],
                     IsActive = true,
-                    CreatedDate = DateTime.UtcNow
+                    CreatedDate = DateTime.UtcNow,
+                    BudgetPlanId = planId
                 };
 
-                // Parse Due Date (column 4) - this appears to be the day of month
                 if (int.TryParse(columns[4], out int dueDay) && dueDay > 0)
                 {
-                    // Set StartDate to the first occurrence of this day in the current month
                     var today = DateTime.Today;
                     var startDate = new DateTime(today.Year, today.Month, Math.Min(dueDay, DateTime.DaysInMonth(today.Year, today.Month)));
                     if (startDate < today)
                     {
-                        // If the date has passed this month, start next month
                         startDate = startDate.AddMonths(1);
                     }
                     expense.StartDate = startDate;
@@ -218,7 +249,6 @@ public class ExpenseService : IExpenseService
                     expense.StartDate = DateTime.Today;
                 }
 
-                // Match Payment Method (column 12) to account by name
                 if (!string.IsNullOrWhiteSpace(columns[12]))
                 {
                     var paymentMethodName = columns[12].Trim();
@@ -231,7 +261,6 @@ public class ExpenseService : IExpenseService
                     }
                 }
 
-                // Only add if we have a valid name and amount
                 if (!string.IsNullOrWhiteSpace(expense.Name) && expense.Amount > 0)
                 {
                     expenses.Add(expense);
@@ -239,12 +268,10 @@ public class ExpenseService : IExpenseService
             }
             catch (Exception)
             {
-                // Skip malformed rows
                 continue;
             }
         }
 
-        // Save all expenses
         foreach (var expense in expenses)
         {
             await _unitOfWork.Expenses.AddAsync(expense);
@@ -259,12 +286,9 @@ public class ExpenseService : IExpenseService
         if (string.IsNullOrWhiteSpace(value))
             return 0;
 
-        // Remove currency symbols and commas
         var cleanValue = value.Replace("$", "").Replace(",", "").Trim();
-        
         if (decimal.TryParse(cleanValue, out decimal result))
             return result;
-            
         return 0;
     }
 
@@ -290,4 +314,104 @@ public class ExpenseService : IExpenseService
         await _unitOfWork.SaveChangesAsync();
         return expenseList.Count;
     }
+
+    // ---- Overlay helpers ----
+
+    /// <summary>
+    /// Splits the loaded entities into real and plan-only, loads overrides if a plan is active,
+    /// and returns the merged list.
+    /// </summary>
+    private async Task<IReadOnlyList<Expense>> MergeWithOverridesAsync(IList<Expense> entities)
+    {
+        var planId = _planContext.ActivePlanId;
+        if (planId == null)
+        {
+            // No plan active — entities are already filtered to real-only by the query filter.
+            return (IReadOnlyList<Expense>)entities;
+        }
+
+        var reals = entities.Where(e => e.BudgetPlanId == null).ToList();
+        var planOnly = entities.Where(e => e.BudgetPlanId == planId.Value).ToList();
+        var overrides = (await _unitOfWork.ExpenseOverrides.GetAllAsync()).ToList();
+
+        // Explicit nav-property hydration: load Categories/Accounts and pass lookups so the
+        // returned clones have .Category and .PaymentAccount populated for UI display.
+        var categoriesById = (await _unitOfWork.Categories.GetAllAsync()).ToDictionary(c => c.Id);
+        var accountsById = (await _unitOfWork.Accounts.GetAllAsync()).ToDictionary(a => a.Id);
+
+        return _overlay.MergeExpenses(reals, planOnly, overrides, categoriesById, accountsById);
+    }
+
+    private static void ApplyFieldsToEntity(Expense target, Expense incoming)
+    {
+        target.Name = incoming.Name;
+        target.Description = incoming.Description;
+        target.CategoryId = incoming.CategoryId;
+        target.Amount = incoming.Amount;
+        target.StartDate = DateTime.SpecifyKind(incoming.StartDate, DateTimeKind.Utc);
+        target.EndDate = incoming.EndDate.HasValue
+            ? DateTime.SpecifyKind(incoming.EndDate.Value, DateTimeKind.Utc)
+            : null;
+        target.Frequency = incoming.Frequency;
+        target.FrequencyInterval = incoming.FrequencyInterval;
+        target.ExpenseType = incoming.ExpenseType;
+        target.AutoPay = incoming.AutoPay;
+        target.PaymentAccountId = incoming.PaymentAccountId;
+        target.IsActive = incoming.IsActive;
+        target.UpdatedDate = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Diffs the incoming entity against the real entity and persists the result as an
+    /// ExpenseOverride row. Returns the merged view (what the plan sees after the write).
+    /// </summary>
+    private async Task<Expense> UpsertOverrideAsync(int planId, Expense real, Expense incoming)
+    {
+        var existing = (await _unitOfWork.ExpenseOverrides.FindAsync(
+            o => o.BudgetPlanId == planId && o.ExpenseId == real.Id)).FirstOrDefault();
+
+        var ov = existing ?? new ExpenseOverride
+        {
+            BudgetPlanId = planId,
+            ExpenseId = real.Id,
+            CreatedDate = DateTime.UtcNow,
+            OverriddenFields = string.Empty
+        };
+
+        // Tombstoned overrides become un-tombstoned when re-edited
+        ov.IsTombstone = false;
+
+        var incomingStart = DateTime.SpecifyKind(incoming.StartDate, DateTimeKind.Utc);
+        var incomingEnd = incoming.EndDate.HasValue
+            ? DateTime.SpecifyKind(incoming.EndDate.Value, DateTimeKind.Utc)
+            : (DateTime?)null;
+
+        var fields = PlanOverlayService.ParseOverriddenFields(ov.OverriddenFields);
+
+        PlanOverlayService.DiffField(real.Name, incoming.Name, nameof(Expense.Name), fields, v => ov.Name = v);
+        PlanOverlayService.DiffField(real.Description, incoming.Description, nameof(Expense.Description), fields, v => ov.Description = v);
+        PlanOverlayService.DiffField(real.Amount, incoming.Amount, nameof(Expense.Amount), fields, v => ov.Amount = v);
+        PlanOverlayService.DiffField(real.StartDate, incomingStart, nameof(Expense.StartDate), fields, v => ov.StartDate = v);
+        PlanOverlayService.DiffField(real.EndDate, incomingEnd, nameof(Expense.EndDate), fields, v => ov.EndDate = v);
+        PlanOverlayService.DiffField(real.Frequency, incoming.Frequency, nameof(Expense.Frequency), fields, v => ov.Frequency = v);
+        PlanOverlayService.DiffField(real.FrequencyInterval, incoming.FrequencyInterval, nameof(Expense.FrequencyInterval), fields, v => ov.FrequencyInterval = v);
+        PlanOverlayService.DiffField(real.ExpenseType, incoming.ExpenseType, nameof(Expense.ExpenseType), fields, v => ov.ExpenseType = v);
+        PlanOverlayService.DiffField(real.AutoPay, incoming.AutoPay, nameof(Expense.AutoPay), fields, v => ov.AutoPay = v);
+        PlanOverlayService.DiffField(real.IsActive, incoming.IsActive, nameof(Expense.IsActive), fields, v => ov.IsActive = v);
+        PlanOverlayService.DiffField(real.CategoryId, incoming.CategoryId, nameof(Expense.CategoryId), fields, v => ov.CategoryId = v);
+        PlanOverlayService.DiffField(real.PaymentAccountId, incoming.PaymentAccountId, nameof(Expense.PaymentAccountId), fields, v => ov.PaymentAccountId = v);
+
+        ov.OverriddenFields = PlanOverlayService.SerializeOverriddenFields(fields);
+        ov.UpdatedDate = DateTime.UtcNow;
+
+        if (existing == null)
+            await _unitOfWork.ExpenseOverrides.AddAsync(ov);
+        else
+            await _unitOfWork.ExpenseOverrides.UpdateAsync(ov);
+
+        await _unitOfWork.SaveChangesAsync();
+
+        return (_overlay.MergeExpenses(new[] { real }, Array.Empty<Expense>(), new[] { ov })).First();
+    }
+
 }

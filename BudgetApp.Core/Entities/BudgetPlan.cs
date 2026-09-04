@@ -1,11 +1,14 @@
+using BudgetApp.Core.Interfaces;
+
 namespace BudgetApp.Core.Entities;
 
 /// <summary>
 /// Represents a budget plan - an independent copy of the budget for what-if scenario planning
 /// </summary>
-public class BudgetPlan
+public class BudgetPlan : IWorkspaceScoped
 {
     public int Id { get; set; }
+    public int WorkspaceId { get; set; }
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
     public bool IsActive { get; set; } = true;

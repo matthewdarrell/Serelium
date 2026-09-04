@@ -28,8 +28,8 @@ public class AccountServiceTests : IDisposable
 
         _context = new BudgetDbContext(options);
         _unitOfWork = new UnitOfWork(_context);
-        _accountService = new AccountService(_unitOfWork);
-        _categoryService = new CategoryService(_unitOfWork);
+        _accountService = new AccountService(_unitOfWork, new PlanContextService(), new PlanOverlayService());
+        _categoryService = new CategoryService(_unitOfWork, new PlanContextService());
     }
 
     private async Task<Category> CreateDefaultCategoryAsync()
@@ -459,5 +459,91 @@ public class AccountServiceTests : IDisposable
         Assert.NotNull(accountWithTransactions);
         Assert.NotEmpty(accountWithTransactions.Transactions);
         Assert.Single(accountWithTransactions.Transactions);
+    }
+
+    [Fact]
+    public async Task UpdateCreditCard_ShouldPersistStatementBalance()
+    {
+        // Arrange - User has a credit card with an initial statement balance
+        var creditCard = new CreditCardAccount
+        {
+            Name = "Test Card",
+            Balance = 3500m,
+            CreditLimit = 5000m,
+            CurrentBalance = 1500m,
+            StatementBalance = 1200m,
+            LastStatementDate = DateTime.UtcNow.AddDays(-10),
+            PaymentDate = 15,
+            StatementDay = 1
+        };
+        var createdCard = await _accountService.CreateAccountAsync(creditCard);
+
+        // Act - User updates the statement balance (e.g., new statement closed)
+        var cardToUpdate = await _accountService.GetAccountByIdAsync(createdCard.Id) as CreditCardAccount;
+        Assert.NotNull(cardToUpdate);
+        cardToUpdate.StatementBalance = 1800m;
+        cardToUpdate.LastStatementDate = DateTime.UtcNow.AddDays(-2);
+        var updatedCard = await _accountService.UpdateAccountAsync(cardToUpdate);
+
+        // Assert - Statement balance and last statement date should be persisted
+        var cc = Assert.IsType<CreditCardAccount>(updatedCard);
+        Assert.Equal(1800m, cc.StatementBalance);
+        Assert.NotNull(cc.LastStatementDate);
+        Assert.InRange(cc.LastStatementDate.Value, DateTime.UtcNow.AddDays(-3), DateTime.UtcNow);
+    }
+
+    [Fact]
+    public async Task UpdateAccount_WithInlineBalanceChange_ShouldUpdateSuccessfully()
+    {
+        // Arrange - User has a checking account and wants to update balance inline
+        var account = new CheckingAccount
+        {
+            Name = "Test Checking",
+            Balance = 1000m,
+            Description = "Testing inline edit"
+        };
+        var createdAccount = await _accountService.CreateAccountAsync(account);
+
+        // Act - User clicks balance, edits it inline, and saves
+        var accountToUpdate = await _accountService.GetAccountByIdAsync(createdAccount.Id);
+        Assert.NotNull(accountToUpdate);
+        accountToUpdate.Balance = 2500m;
+        var updatedAccount = await _accountService.UpdateAccountAsync(accountToUpdate);
+
+        // Assert - Balance should be updated
+        Assert.Equal(2500m, updatedAccount.Balance);
+        Assert.NotNull(updatedAccount.UpdatedDate);
+    }
+
+    [Fact]
+    public async Task UpdateCreditCard_WithMultipleBalanceChanges_ShouldPersistAll()
+    {
+        // Arrange - User has a credit card
+        var creditCard = new CreditCardAccount
+        {
+            Name = "Multi-Edit Card",
+            Balance = 4000m,
+            CreditLimit = 5000m,
+            CurrentBalance = 1000m,
+            StatementBalance = 800m,
+            PaymentDate = 20,
+            StatementDay = 5,
+            AutoPay = false
+        };
+        var createdCard = await _accountService.CreateAccountAsync(creditCard);
+
+        // Act - User updates multiple properties at once (simulating inline edit)
+        var cardToUpdate = await _accountService.GetAccountByIdAsync(createdCard.Id) as CreditCardAccount;
+        Assert.NotNull(cardToUpdate);
+        cardToUpdate.CurrentBalance = 1500m;
+        cardToUpdate.StatementBalance = 1400m;
+        cardToUpdate.Balance = 3500m; // Updated available credit
+        var updatedCard = await _accountService.UpdateAccountAsync(cardToUpdate);
+
+        // Assert - All balance fields should be persisted
+        var cc = Assert.IsType<CreditCardAccount>(updatedCard);
+        Assert.Equal(1500m, cc.CurrentBalance);
+        Assert.Equal(1400m, cc.StatementBalance);
+        Assert.Equal(3500m, cc.Balance);
     }
 }

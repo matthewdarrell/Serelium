@@ -25,9 +25,9 @@
                 <div class="d-flex align-items-center gap-2">
                     <label class="mb-0 me-2">Projection:</label>
                     <select class="form-select form-select-sm" style="width: auto;" @bind="selectedProjectionDays" @bind:after="OnProjectionTimeframeChanged">
-                        <option value="30">30 Days</option>
-                        <option value="90">90 Days</option>
+                        <option value="180">6 Months</option>
                         <option value="365">1 Year</option>
+                        <option value="1095">3 Years</option>
                     </select>
                     <button class="btn btn-primary" @onclick="ShowAddModal">
                         <i class="bi bi-plus-circle"></i> Add Account
@@ -50,19 +50,27 @@
     }
 
     <div class="row mb-4">
-        <div class="col-md-3">
+        <div class="col-md-4">
             <div class="card bg-success text-white">
                 <div class="card-body">
-                    <h4 class="card-title">Total Balance</h4>
-                    <h2 class="mb-0">@totalBalance.ToString("C")</h2>
+                    <h4 class="card-title">Cash Balance</h4>
+                    <h2 class="mb-0">@cashBalance.ToString("C")</h2>
                 </div>
             </div>
         </div>
-        <div class="col-md-3">
-            <div class="card bg-info text-white">
+        <div class="col-md-4">
+            <div class="card bg-primary text-white">
                 <div class="card-body">
-                    <h4 class="card-title">Active Accounts</h4>
-                    <h2 class="mb-0">@accounts.Count()</h2>
+                    <h4 class="card-title">Available Credit</h4>
+                    <h2 class="mb-0">@availableCredit.ToString("C")</h2>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card bg-danger text-white">
+                <div class="card-body">
+                    <h4 class="card-title">Utilized Credit</h4>
+                    <h2 class="mb-0">@utilizedCredit.ToString("C")</h2>
                 </div>
             </div>
         </div>
@@ -114,7 +122,7 @@
             <div class="row mb-3">
                 <div class="col-12">
                     <div class="card">
-                        <div class="card-header bg-warning text-dark">
+                        <div class="card-header bg-warning">
                             <h4 class="mb-0">
                                 <i class="bi bi-credit-card"></i> Credit Card Accounts
                             </h4>
@@ -240,67 +248,7 @@
     </div>
 }
 
-<!-- Plaid Link Modal -->
-@if (showPlaidModal)
-{
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">Connect to Plaid</h5>
-                    <button type="button" class="btn-close" @onclick="HidePlaidModal"></button>
-                </div>
-                <div class="modal-body">
-                    @if (plaidLoading)
-                    {
-                        <div class="text-center">
-                            <div class="spinner-border text-primary" role="status">
-                                <span class="visually-hidden">Loading...</span>
-                            </div>
-                            <p class="mt-2">Initializing Plaid Link...</p>
-                        </div>
-                    }
-                    else if (availablePlaidAccounts != null && availablePlaidAccounts.Any())
-                    {
-                        <div>
-                            <p>Select which Plaid account to connect to <strong>@selectedAccountForPlaid?.Name</strong>:</p>
-                            <div class="list-group">
-                                @foreach (var plaidAcct in availablePlaidAccounts)
-                                {
-                                    <button type="button" class="list-group-item list-group-item-action" @onclick="() => SelectPlaidAccount(plaidAcct.AccountId)">
-                                        <div class="d-flex w-100 justify-content-between">
-                                            <h6 class="mb-1">@plaidAcct.Name</h6>
-                                            <small>@plaidAcct.Subtype</small>
-                                        </div>
-                                        <p class="mb-1">@plaidAcct.InstitutionName</p>
-                                        <small class="text-muted">
-                                            Balance: @plaidAcct.CurrentBalance.ToString("C")
-                                            @if (!string.IsNullOrEmpty(plaidAcct.OfficialName))
-                                            {
-                                                <span> - @plaidAcct.OfficialName</span>
-                                            }
-                                        </small>
-                                    </button>
-                                }
-                            </div>
-                        </div>
-                    }
-                    else if (!string.IsNullOrEmpty(plaidError))
-                    {
-                        <div class="alert alert-danger">
-                            <i class="bi bi-exclamation-triangle"></i> @plaidError
-                        </div>
-                        <div class="text-center">
-                            <button class="btn btn-primary" @onclick="RetryPlaidLink">
-                                <i class="bi bi-arrow-clockwise"></i> Retry
-                            </button>
-                        </div>
-                    }
-                </div>
-            </div>
-        </div>
-    </div>
-}
+@* Plaid Link modal is hidden with the rest of the Plaid UI. Methods below are kept. *@
 
 @code {
     // UI-only enum to select account type
@@ -313,24 +261,37 @@
     }
 
     private IEnumerable<Account> accounts = new List<Account>();
-    private Dictionary<int, decimal> projectedBalances = new Dictionary<int, decimal>();
-    private Dictionary<int, bool> overdraftWarnings = new Dictionary<int, bool>();
-    private decimal totalBalance = 0;
+    private Dictionary<int, AccountProjectionSummary> projectionSummaries = new Dictionary<int, AccountProjectionSummary>();
+
+    // Summary card values (computed from loaded accounts)
+    private decimal cashBalance => accounts.Where(a => a is CheckingAccount || a is SavingsAccount).Sum(a => a.Balance);
+    private decimal availableCredit => accounts.OfType<CreditCardAccount>().Sum(cc => cc.AvailableCredit ?? 0);
+    private decimal utilizedCredit => accounts.OfType<CreditCardAccount>().Sum(cc => cc.CurrentBalance);
     private bool showModal = false;
     private Account? editingAccount = null;
     private AccountTypeSelection selectedAccountType = AccountTypeSelection.Checking;
     private bool isEditMode = false;
     private string? refreshMessage = null;
 
+    // Inline editing state
+    private Dictionary<int, bool> inlineEditingMode = new Dictionary<int, bool>();
+    private Dictionary<int, decimal> editingBalances = new Dictionary<int, decimal>();  // Regular accounts
+    private Dictionary<int, decimal> editingCurrentBalances = new Dictionary<int, decimal>();  // Credit cards
+    private Dictionary<int, decimal> editingStatementBalances = new Dictionary<int, decimal>();  // Credit cards
+    private Dictionary<int, bool> savingInProgress = new Dictionary<int, bool>();
+    private Dictionary<int, string> inlineEditErrors = new Dictionary<int, string>();
+
     // Timeframe selection for projections
-    private int selectedProjectionDays = 30; // 30, 90, or 365
+    private int selectedProjectionDays = 180; // 180, 365, or 1095
 
     // Plaid-specific state
     private Dictionary<int, AccountPlaidMapping> accountPlaidMappings = new Dictionary<int, AccountPlaidMapping>();
     private Dictionary<int, PlaidAccount> plaidAccounts = new Dictionary<int, PlaidAccount>();
     private Dictionary<string, int> plaidAccountIdMap = new Dictionary<string, int>();
+#pragma warning disable CS0414 // Plaid UI is hidden; these flags stay with the kept Link methods
     private bool showPlaidModal = false;
     private bool plaidLoading = false;
+#pragma warning restore CS0414
     private string? plaidError = null;
     private Account? selectedAccountForPlaid = null;
     private List<PlaidAccountInfo>? availablePlaidAccounts = null;
@@ -345,28 +306,19 @@
 
     private async Task LoadData()
     {
+        // Stage 1: Load accounts immediately so UI updates right away
         accounts = await AccountService.GetActiveAccountsAsync();
-        totalBalance = await AccountService.GetTotalBalanceAsync();
+        StateHasChanged();
 
-        // Load Plaid mappings and accounts
-        await LoadPlaidMappings();
-
-        // Load projections for each account based on selected timeframe
-        foreach (var account in accounts)
+        // Stage 2: Load all projections in a single batch call (not N×2 calls)
+        try
         {
-            try
-            {
-                var projected = await ProjectionService.GetProjectedBalanceAsync(account.Id, DateTime.Today.AddDays(selectedProjectionDays));
-                projectedBalances[account.Id] = projected;
-
-                var willOverdraft = await ProjectionService.WillAccountOverdraftAsync(account.Id, selectedProjectionDays);
-                overdraftWarnings[account.Id] = willOverdraft;
-            }
-            catch
-            {
-                projectedBalances[account.Id] = account.Balance;
-                overdraftWarnings[account.Id] = false;
-            }
+            projectionSummaries = await ProjectionService.GetAllAccountProjectionSummariesAsync(selectedProjectionDays);
+        }
+        catch
+        {
+            // Fallback: no overdraft info available
+            projectionSummaries = new Dictionary<int, AccountProjectionSummary>();
         }
 
         StateHasChanged();
@@ -598,8 +550,7 @@
                     <tr>
                         <th>Name</th>
                         <th>Current Balance</th>
-                        <th>@GetProjectionHeaderText() Projection</th>
-                        <th>Plaid Connection</th>
+                        <th>Overdraw Warning</th>
                         <th>Status</th>
                         <th>Actions</th>
                     </tr>
@@ -607,10 +558,7 @@
                 <tbody>
                     @foreach (var account in accountList)
                     {
-                        var projectedBalance = projectedBalances.GetValueOrDefault(account.Id, account.Balance);
-                        var hasWarning = overdraftWarnings.GetValueOrDefault(account.Id, false);
-                        var plaidMapping = accountPlaidMappings.GetValueOrDefault(account.Id);
-                        var plaidAccount = plaidMapping != null ? plaidAccounts.GetValueOrDefault(plaidMapping.PlaidAccountId) : null;
+                        var summary = projectionSummaries.GetValueOrDefault(account.Id);
 
                         <tr>
                             <td>
@@ -621,49 +569,35 @@
                                 }
                             </td>
                             <td>
-                                <span class="@(account.Balance < 0 ? "text-danger" : "text-success")">
-                                    @account.Balance.ToString("C")
-                                </span>
-                            </td>
-                            <td>
-                                <span class="@(projectedBalance < 0 ? "text-danger" : "text-success")">
-                                    @projectedBalance.ToString("C")
-                                </span>
-                                @if (hasWarning)
+                                @if (inlineEditingMode.GetValueOrDefault(account.Id))
                                 {
-                                    <span class="badge bg-danger ms-2">
-                                        <i class="bi bi-exclamation-triangle"></i> Warning
+                                    <input type="number" step="0.01"
+                                           class="form-control form-control-sm"
+                                           @bind="editingBalances[account.Id]"
+                                           @onblur="() => SaveInlineBalance(account.Id)"
+                                           @onkeydown="@((e) => HandleKeyDown(e, account.Id, "balance"))"
+                                           style="width: 150px;" />
+                                    @if (savingInProgress.GetValueOrDefault(account.Id))
+                                    {
+                                        <span class="spinner-border spinner-border-sm ms-2"></span>
+                                    }
+                                    @if (!string.IsNullOrEmpty(inlineEditErrors.GetValueOrDefault(account.Id)))
+                                    {
+                                        <div class="text-danger small">@inlineEditErrors[account.Id]</div>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="@(account.Balance < 0 ? "text-danger" : "text-success")"
+                                          style="cursor: pointer;"
+                                          tabindex="0"
+                                          @onclick="() => EnterEditMode(account.Id, account)">
+                                        @account.Balance.ToString("C")
                                     </span>
                                 }
                             </td>
                             <td>
-                                @if (plaidAccount != null && plaidMapping != null)
-                                {
-                                    <div class="d-flex flex-column gap-1">
-                                        <div>
-                                            <span class="badge bg-success">
-                                                <i class="bi bi-check-circle"></i> Connected
-                                            </span>
-                                        </div>
-                                        <small class="text-muted">@GetSyncTimeDisplay(plaidAccount.LastSyncDate)</small>
-                                        <div class="btn-group btn-group-sm">
-                                            <button class="btn btn-outline-primary" @onclick="() => SyncAccountBalance(account.Id)" title="Sync Now">
-                                                <i class="bi bi-arrow-repeat"></i>
-                                            </button>
-                                            <button class="btn @(plaidMapping.AutoSyncEnabled ? "btn-success" : "btn-outline-secondary")"
-                                                    @onclick="() => ToggleAutoSync(account.Id, !plaidMapping.AutoSyncEnabled)"
-                                                    title="@(plaidMapping.AutoSyncEnabled ? "Auto-sync enabled" : "Auto-sync disabled")">
-                                                <i class="bi bi-lightning-charge"></i>
-                                            </button>
-                                        </div>
-                                    </div>
-                                }
-                                else
-                                {
-                                    <button class="btn btn-sm btn-outline-success" @onclick="() => ConnectAccountToPlaid(account.Id)">
-                                        <i class="bi bi-link"></i> Connect to Plaid
-                                    </button>
-                                }
+                                @RenderOverdraftWarning(summary, false)
                             </td>
                             <td>
                                 <span class="badge @(account.IsActive ? "bg-success" : "bg-secondary")">
@@ -691,9 +625,9 @@
                         <th>Name</th>
                         <th>Credit Limit</th>
                         <th>Current Balance</th>
+                        <th>Statement Balance</th>
                         <th>Available Credit</th>
-                        <th>@GetProjectionHeaderText() Projection</th>
-                        <th>Plaid Connection</th>
+                        <th>Over-Limit Warning</th>
                         <th>Status</th>
                         <th>Actions</th>
                     </tr>
@@ -701,14 +635,18 @@
                 <tbody>
                     @foreach (var creditCard in creditCards)
                     {
-                        var projectedBalance = projectedBalances.GetValueOrDefault(creditCard.Id, creditCard.AvailableCredit ?? 0);
-                        var hasWarning = overdraftWarnings.GetValueOrDefault(creditCard.Id, false);
-                        var plaidMapping = accountPlaidMappings.GetValueOrDefault(creditCard.Id);
-                        var plaidAccount = plaidMapping != null ? plaidAccounts.GetValueOrDefault(plaidMapping.PlaidAccountId) : null;
+                        var summary = projectionSummaries.GetValueOrDefault(creditCard.Id);
 
                         <tr>
                             <td>
                                 <strong>@creditCard.Name</strong>
+                                @if (HasStatementBalanceMismatch(creditCard))
+                                {
+                                    <span class="badge bg-warning ms-2"
+                                          title="Statement balance exceeds current balance">
+                                        <i class="bi bi-exclamation-triangle"></i> Balance Mismatch
+                                    </span>
+                                }
                                 @if (!string.IsNullOrEmpty(creditCard.Description))
                                 {
                                     <br /><small class="text-muted">@creditCard.Description</small>
@@ -716,9 +654,52 @@
                             </td>
                             <td>@(creditCard.CreditLimit.HasValue ? creditCard.CreditLimit.Value.ToString("C") : "No Limit")</td>
                             <td>
-                                <span class="@(creditCard.CreditLimit.HasValue && creditCard.CurrentBalance > creditCard.CreditLimit.Value ? "text-danger" : "text-warning")">
-                                    @creditCard.CurrentBalance.ToString("C")
-                                </span>
+                                @if (inlineEditingMode.GetValueOrDefault(creditCard.Id))
+                                {
+                                    <input type="number" step="0.01"
+                                           class="form-control form-control-sm"
+                                           @bind="editingCurrentBalances[creditCard.Id]"
+                                           @onblur="() => SaveInlineCreditCardBalance(creditCard.Id)"
+                                           @onkeydown="@((e) => HandleKeyDown(e, creditCard.Id, "creditcard"))"
+                                           style="width: 150px;" />
+                                    @if (savingInProgress.GetValueOrDefault(creditCard.Id))
+                                    {
+                                        <span class="spinner-border spinner-border-sm ms-2"></span>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="@(creditCard.CreditLimit.HasValue && creditCard.CurrentBalance > creditCard.CreditLimit.Value ? "text-danger" : "text-warning")"
+                                          style="cursor: pointer;"
+                                          tabindex="0"
+                                          @onclick="() => EnterCreditCardEditMode(creditCard.Id, creditCard)">
+                                        @creditCard.CurrentBalance.ToString("C")
+                                    </span>
+                                }
+                            </td>
+                            <td>
+                                @if (inlineEditingMode.GetValueOrDefault(creditCard.Id))
+                                {
+                                    <input type="number" step="0.01"
+                                           class="form-control form-control-sm"
+                                           @bind="editingStatementBalances[creditCard.Id]"
+                                           @onblur="() => SaveInlineCreditCardBalance(creditCard.Id)"
+                                           @onkeydown="@((e) => HandleKeyDown(e, creditCard.Id, "creditcard"))"
+                                           style="width: 150px;" />
+                                }
+                                else
+                                {
+                                    <span class="text-info"
+                                          style="cursor: pointer;"
+                                          tabindex="0"
+                                          @onclick="() => EnterCreditCardEditMode(creditCard.Id, creditCard)">
+                                        @creditCard.StatementBalance.ToString("C")
+                                    </span>
+                                }
+                                @if (!string.IsNullOrEmpty(inlineEditErrors.GetValueOrDefault(creditCard.Id)))
+                                {
+                                    <div class="text-danger small">@inlineEditErrors[creditCard.Id]</div>
+                                }
                             </td>
                             <td>
                                 <span class="@(creditCard.AvailableCredit.HasValue && creditCard.AvailableCredit.Value < 0 ? "text-danger" : "text-success")">
@@ -726,44 +707,7 @@
                                 </span>
                             </td>
                             <td>
-                                <span class="@(projectedBalance < 0 ? "text-danger" : "text-success")">
-                                    @projectedBalance.ToString("C")
-                                </span>
-                                @if (hasWarning)
-                                {
-                                    <span class="badge bg-danger ms-2">
-                                        <i class="bi bi-exclamation-triangle"></i> Over Limit
-                                    </span>
-                                }
-                            </td>
-                            <td>
-                                @if (plaidAccount != null && plaidMapping != null)
-                                {
-                                    <div class="d-flex flex-column gap-1">
-                                        <div>
-                                            <span class="badge bg-success">
-                                                <i class="bi bi-check-circle"></i> Connected
-                                            </span>
-                                        </div>
-                                        <small class="text-muted">@GetSyncTimeDisplay(plaidAccount.LastSyncDate)</small>
-                                        <div class="btn-group btn-group-sm">
-                                            <button class="btn btn-outline-primary" @onclick="() => SyncAccountBalance(creditCard.Id)" title="Sync Now">
-                                                <i class="bi bi-arrow-repeat"></i>
-                                            </button>
-                                            <button class="btn @(plaidMapping.AutoSyncEnabled ? "btn-success" : "btn-outline-secondary")"
-                                                    @onclick="() => ToggleAutoSync(creditCard.Id, !plaidMapping.AutoSyncEnabled)"
-                                                    title="@(plaidMapping.AutoSyncEnabled ? "Auto-sync enabled" : "Auto-sync disabled")">
-                                                <i class="bi bi-lightning-charge"></i>
-                                            </button>
-                                        </div>
-                                    </div>
-                                }
-                                else
-                                {
-                                    <button class="btn btn-sm btn-outline-success" @onclick="() => ConnectAccountToPlaid(creditCard.Id)">
-                                        <i class="bi bi-link"></i> Connect to Plaid
-                                    </button>
-                                }
+                                @RenderOverdraftWarning(summary, true)
                             </td>
                             <td>
                                 <span class="badge @(creditCard.IsActive ? "bg-success" : "bg-secondary")">
@@ -785,6 +729,140 @@
     private void ViewDetails(int accountId)
     {
         Navigation.NavigateTo($"/accounts/{accountId}");
+    }
+
+    private void EnterEditMode(int accountId, Account account)
+    {
+        inlineEditingMode[accountId] = true;
+        editingBalances[accountId] = account.Balance;
+        StateHasChanged();
+    }
+
+    private async Task SaveInlineBalance(int accountId)
+    {
+        if (!inlineEditingMode.GetValueOrDefault(accountId))
+            return;
+
+        try
+        {
+            savingInProgress[accountId] = true;
+            inlineEditErrors.Remove(accountId);
+            StateHasChanged();
+
+            var account = accounts.FirstOrDefault(a => a.Id == accountId);
+            if (account == null)
+            {
+                inlineEditErrors[accountId] = "Account not found";
+                return;
+            }
+
+            // Update the balance
+            account.Balance = editingBalances.GetValueOrDefault(accountId, account.Balance);
+
+            // Save via service
+            await AccountService.UpdateAccountAsync(account);
+
+            // Exit edit mode
+            inlineEditingMode[accountId] = false;
+            editingBalances.Remove(accountId);
+
+            // Refresh data to update projections
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            inlineEditErrors[accountId] = $"Save failed: {ex.Message}";
+        }
+        finally
+        {
+            savingInProgress[accountId] = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e, int accountId, string fieldType)
+    {
+        if (e.Key == "Enter")
+        {
+            if (fieldType == "creditcard")
+            {
+                await SaveInlineCreditCardBalance(accountId);
+            }
+            else
+            {
+                await SaveInlineBalance(accountId);
+            }
+        }
+        else if (e.Key == "Escape")
+        {
+            // Cancel edit mode
+            inlineEditingMode[accountId] = false;
+            editingBalances.Remove(accountId);
+            editingCurrentBalances.Remove(accountId);
+            editingStatementBalances.Remove(accountId);
+            inlineEditErrors.Remove(accountId);
+            StateHasChanged();
+        }
+    }
+
+    private void EnterCreditCardEditMode(int accountId, CreditCardAccount creditCard)
+    {
+        inlineEditingMode[accountId] = true;
+        editingCurrentBalances[accountId] = creditCard.CurrentBalance;
+        editingStatementBalances[accountId] = creditCard.StatementBalance;
+        StateHasChanged();
+    }
+
+    private async Task SaveInlineCreditCardBalance(int accountId)
+    {
+        if (!inlineEditingMode.GetValueOrDefault(accountId))
+            return;
+
+        try
+        {
+            savingInProgress[accountId] = true;
+            inlineEditErrors.Remove(accountId);
+            StateHasChanged();
+
+            var creditCard = accounts.OfType<CreditCardAccount>().FirstOrDefault(cc => cc.Id == accountId);
+            if (creditCard == null)
+            {
+                inlineEditErrors[accountId] = "Credit card not found";
+                return;
+            }
+
+            // Update both balances
+            creditCard.CurrentBalance = editingCurrentBalances.GetValueOrDefault(accountId, creditCard.CurrentBalance);
+            creditCard.StatementBalance = editingStatementBalances.GetValueOrDefault(accountId, creditCard.StatementBalance);
+
+            // Update Balance property to reflect AvailableCredit
+            creditCard.Balance = creditCard.AvailableCredit ?? 0;
+
+            // Save via service
+            await AccountService.UpdateAccountAsync(creditCard);
+
+            // Exit edit mode
+            inlineEditingMode[accountId] = false;
+            editingCurrentBalances.Remove(accountId);
+            editingStatementBalances.Remove(accountId);
+
+            // Refresh data to update projections
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            inlineEditErrors[accountId] = $"Save failed: {ex.Message}";
+        }
+        finally
+        {
+            savingInProgress[accountId] = false;
+            StateHasChanged();
+        }
+    }
+
+    private bool HasStatementBalanceMismatch(CreditCardAccount creditCard)
+    {
+        return creditCard.StatementBalance > creditCard.CurrentBalance;
     }
 
     private void ShowAddModal()
@@ -893,16 +971,56 @@
         return true; // For now, always confirm
     }
 
-    private string GetProjectionHeaderText()
+    private string GetWindowLabel()
     {
         return selectedProjectionDays switch
         {
-            30 => "30-Day",
-            90 => "90-Day",
-            365 => "1-Year",
-            _ => "30-Day"
+            180 => "6 months",
+            365 => "1 year",
+            1095 => "3 years",
+            _ => $"{selectedProjectionDays} days"
         };
     }
+
+    // Renders the overdraw / over-limit warning cell for an account row.
+    // isCreditCard switches the wording from "overdraw" to "over limit".
+    private RenderFragment RenderOverdraftWarning(AccountProjectionSummary? summary, bool isCreditCard) => __builder =>
+    {
+        var noun = isCreditCard ? "over limit" : "overdraw";
+
+        if (summary == null || !summary.FirstOverdraftDate.HasValue)
+        {
+            <span class="text-success">
+                <i class="bi bi-check-circle"></i> No @noun (next @GetWindowLabel())
+            </span>
+        }
+        else
+        {
+            var firstDate = summary.FirstOverdraftDate.Value;
+            var daysUntil = (firstDate.Date - DateTime.Today).Days;
+            var daysText = daysUntil <= 0 ? "today" : (daysUntil == 1 ? "in 1 day" : $"in {daysUntil} days");
+            var showWorst = summary.WorstOverdraftDate.HasValue
+                            && summary.WorstOverdraftDate.Value.Date != firstDate.Date;
+
+            <div class="text-danger">
+                <div>
+                    <span class="badge bg-danger">
+                        <i class="bi bi-exclamation-triangle"></i> @(char.ToUpper(noun[0]) + noun.Substring(1))
+                    </span>
+                </div>
+                <div class="mt-1">
+                    <strong>@firstDate.ToString("MMM dd, yyyy")</strong> <span class="text-muted">(@daysText)</span>
+                </div>
+                <div>@summary.FirstOverdraftAmount?.ToString("C")</div>
+                @if (showWorst)
+                {
+                    <div class="small text-muted">
+                        Worst: @summary.WorstOverdraftAmount?.ToString("C") on @summary.WorstOverdraftDate?.ToString("MMM dd")
+                    </div>
+                }
+            </div>
+        }
+    };
 
     private async Task OnProjectionTimeframeChanged()
     {

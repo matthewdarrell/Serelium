@@ -1,5 +1,6 @@
 ﻿@inherits LayoutComponentBase
 
+<WorkspaceGate>
 <div class="page">
     <div class="sidebar">
         <NavMenu />
@@ -7,7 +8,14 @@
 
     <main>
         <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
+            <AuthorizeView>
+                <Authorized>
+                    <span class="me-3 text-secondary">@context.User.Identity?.Name</span>
+                    <form method="post" action="/logout" data-enhance="false">
+                        <button type="submit" class="btn btn-link p-0">Sign out</button>
+                    </form>
+                </Authorized>
+            </AuthorizeView>
         </div>
 
         @if (PlanContext.IsViewingPlan)
@@ -18,7 +26,7 @@
                     <strong>Viewing Plan:</strong> @PlanContext.ActivePlanName
                     <span class="ms-2 text-muted">All changes affect only this plan, not your real budget</span>
                 </div>
-                <button class="btn btn-sm btn-outline-dark" @onclick="SwitchToRealBudget">
+                <button class="btn btn-sm btn-outline-light" @onclick="SwitchToRealBudget">
                     <i class="bi bi-arrow-left"></i> Back to Real Budget
                 </button>
             </div>
@@ -29,6 +37,8 @@
         </article>
     </main>
 </div>
+
+</WorkspaceGate>
 
 <div id="blazor-error-ui" data-nosnippet>
     An unhandled error has occurred.

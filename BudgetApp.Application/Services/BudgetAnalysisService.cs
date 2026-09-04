@@ -1,61 +1,64 @@
 using BudgetApp.Application.DTOs;
 using BudgetApp.Application.Interfaces;
+using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Enums;
-using BudgetApp.Core.Interfaces;
 
 namespace BudgetApp.Application.Services;
 
 public class BudgetAnalysisService : IBudgetAnalysisService
 {
-    private readonly IUnitOfWork _unitOfWork;
+    private readonly IExpenseService _expenseService;
+    private readonly IIncomeService _incomeService;
+    private readonly ITransferService _transferService;
 
-    public BudgetAnalysisService(IUnitOfWork unitOfWork)
+    public BudgetAnalysisService(
+        IExpenseService expenseService,
+        IIncomeService incomeService,
+        ITransferService transferService)
     {
-        _unitOfWork = unitOfWork;
+        _expenseService = expenseService;
+        _incomeService = incomeService;
+        _transferService = transferService;
     }
 
     public async Task<BudgetAnalysisDto> GetBudgetAnalysisAsync()
     {
-        // Load all active items
-        var expenses = (await _unitOfWork.Expenses.GetAllAsync())
+        // Load via overlay-aware services so plan-context overrides and tombstones apply.
+        var expenses = (await _expenseService.GetAllExpensesAsync())
             .Where(e => e.IsActive)
             .ToList();
 
-        var incomes = (await _unitOfWork.Incomes.GetAllAsync())
+        var incomes = (await _incomeService.GetAllIncomesAsync())
             .Where(i => i.IsActive)
             .ToList();
 
-        var transfers = (await _unitOfWork.Transfers.GetAllAsync())
+        var transfers = (await _transferService.GetAllTransfersAsync())
             .Where(t => t.IsActive)
             .ToList();
 
-        var categories = (await _unitOfWork.Categories.GetAllAsync())
-            .Where(c => c.IsActive)
-            .ToList();
-
         // Combine all items into a single list with their category type
-        var allItems = new List<(Category? Category, string Name, string? Description, decimal Amount, string Frequency, string ItemType)>();
+        var allItems = new List<(Category? Category, string Name, string? Description, decimal Amount, string Frequency, int? FrequencyInterval, string ItemType)>();
 
         foreach (var expense in expenses)
         {
-            allItems.Add((expense.Category, expense.Name, expense.Description, expense.Amount, expense.Frequency, "Expense"));
+            allItems.Add((expense.Category, expense.Name, expense.Description, expense.Amount, expense.Frequency, expense.FrequencyInterval, "Expense"));
         }
 
         foreach (var income in incomes)
         {
-            allItems.Add((income.Category, income.Name, income.Description, income.Amount, income.Frequency, "Income"));
+            allItems.Add((income.Category, income.Name, income.Description, income.Amount, income.Frequency, income.FrequencyInterval, "Income"));
         }
 
         foreach (var transfer in transfers)
         {
-            allItems.Add((transfer.Category, transfer.Name, transfer.Description, transfer.Amount, transfer.Frequency, "Transfer"));
+            allItems.Add((transfer.Category, transfer.Name, transfer.Description, transfer.Amount, transfer.Frequency, transfer.FrequencyInterval, "Transfer"));
         }
 
         // Calculate total monthly income (items with Income category type, excluding Exempt)
         var totalMonthlyIncome = allItems
             .Where(i => i.Category?.Type == CategoryType.Income)
-            .Sum(i => NormalizeToMonthly(i.Amount, i.Frequency));
+            .Sum(i => NormalizeToMonthly(i.Amount, i.Frequency, i.FrequencyInterval));
 
         // Group all items by CategoryType
         var sections = new List<CategoryTypeSectionDto>();
@@ -66,34 +69,53 @@ public class BudgetAnalysisService : IBudgetAnalysisService
 
         foreach (var typeGroup in itemsByType.OrderBy(g => (int)g.Key))
         {
+            // Income and Exempt sections don't show percentages at any level
+            bool showPercent = typeGroup.Key != CategoryType.Income && typeGroup.Key != CategoryType.Exempt;
+            decimal? PctOf(decimal amount) =>
+                !showPercent ? null
+                : totalMonthlyIncome > 0 ? (amount / totalMonthlyIncome) * 100
+                : 0;
+
             var categoryGroups = typeGroup
-                .GroupBy(i => i.Category!)
-                .Select(catGroup => new CategoryGroupDto
+                .GroupBy(i => i.Category!.Id)
+                .Select(catGroup =>
                 {
-                    CategoryId = catGroup.Key.Id,
-                    CategoryName = catGroup.Key.Name,
-                    CategoryColor = catGroup.Key.Color,
-                    CategoryTotal = catGroup.Sum(i => NormalizeToMonthly(i.Amount, i.Frequency)),
-                    Items = catGroup.Select(i => new BudgetItemDto
+                    // Group by CategoryId (stable key) rather than the Category reference:
+                    // items are loaded through separate DbContexts, so the same category row
+                    // materializes as distinct instances and reference grouping splits it.
+                    var representativeCategory = catGroup.First().Category!;
+                    var catTotal = catGroup.Sum(i => NormalizeToMonthly(i.Amount, i.Frequency, i.FrequencyInterval));
+                    return new CategoryGroupDto
                     {
-                        Id = 0, // We don't track IDs in this simplified view
-                        Name = i.Name,
-                        Description = i.Description,
-                        OriginalAmount = i.Amount,
-                        OriginalFrequency = i.Frequency,
-                        MonthlyAmount = NormalizeToMonthly(i.Amount, i.Frequency),
-                        ItemType = i.ItemType
-                    }).ToList()
+                        CategoryId = catGroup.Key,
+                        CategoryName = representativeCategory.Name,
+                        CategoryColor = representativeCategory.Color,
+                        CategoryTotal = catTotal,
+                        PercentageOfIncome = PctOf(catTotal),
+                        Items = catGroup.Select(i =>
+                        {
+                            var monthly = NormalizeToMonthly(i.Amount, i.Frequency, i.FrequencyInterval);
+                            return new BudgetItemDto
+                            {
+                                Id = 0, // We don't track IDs in this simplified view
+                                Name = i.Name,
+                                Description = i.Description,
+                                OriginalAmount = i.Amount,
+                                OriginalFrequency = i.Frequency,
+                                FrequencyInterval = i.FrequencyInterval,
+                                MonthlyAmount = monthly,
+                                ItemType = i.ItemType,
+                                PercentageOfIncome = PctOf(monthly)
+                            };
+                        }).ToList()
+                    };
                 })
                 .OrderBy(cg => cg.CategoryName)
                 .ToList();
 
             var sectionTotal = categoryGroups.Sum(cg => cg.CategoryTotal);
 
-            // Income and Exempt sections don't show percentage
-            decimal? percentageOfIncome = (typeGroup.Key == CategoryType.Income || typeGroup.Key == CategoryType.Exempt)
-                ? null
-                : (totalMonthlyIncome > 0 ? (sectionTotal / totalMonthlyIncome) * 100 : 0);
+            decimal? percentageOfIncome = PctOf(sectionTotal);
 
             sections.Add(new CategoryTypeSectionDto
             {
@@ -125,16 +147,8 @@ public class BudgetAnalysisService : IBudgetAnalysisService
         };
     }
 
-    public decimal NormalizeToMonthly(decimal amount, string frequency)
+    public decimal NormalizeToMonthly(decimal amount, string frequency, int? interval = null)
     {
-        return (frequency?.ToLower()) switch
-        {
-            "weekly" => amount * 52 / 12,          // 52 weeks/year ÷ 12 months
-            "biweekly" => amount * 26 / 12,        // 26 biweeks/year ÷ 12 months
-            "quarterly" => amount / 3,              // 1 quarter = 3 months
-            "yearly" => amount / 12,                // 12 months/year
-            "monthly" => amount,                    // Already monthly
-            _ => amount                             // One-time or empty = assume monthly
-        };
+        return RecurrenceCalculator.NormalizeToMonthly(amount, frequency, interval);
     }
 }

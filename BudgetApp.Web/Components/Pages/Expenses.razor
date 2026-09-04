@@ -117,13 +117,29 @@
                             <div class="col-md-6">
                                 <div class="mb-3">
                                     <label class="form-label">Frequency</label>
-                                    <select class="form-select" @bind="editingExpense.Frequency">
+                                    <select class="form-select" @bind="ExpenseFrequencySelect">
                                         <option value="">One-time</option>
                                         <option value="Monthly">Monthly</option>
                                         <option value="Weekly">Weekly</option>
-                                        <option value="Yearly">Yearly</option>
+                                        <option value="Biweekly">Biweekly</option>
                                         <option value="Quarterly">Quarterly</option>
+                                        <option value="Yearly">Yearly</option>
+                                        <option value="__custom">Custom…</option>
                                     </select>
+                                    @if (customFrequency)
+                                    {
+                                        <div class="input-group mt-2">
+                                            <span class="input-group-text">Every</span>
+                                            <input type="number" min="1" class="form-control" style="max-width: 90px"
+                                                   @bind="editingExpense.FrequencyInterval" />
+                                            <select class="form-select" @bind="editingExpense.Frequency">
+                                                <option value="Daily">Days</option>
+                                                <option value="Weekly">Weeks</option>
+                                                <option value="Monthly">Months</option>
+                                                <option value="Yearly">Years</option>
+                                            </select>
+                                        </div>
+                                    }
                                 </div>
                             </div>
                         </div>
@@ -352,6 +368,48 @@
     private Expense? editingExpense;
     private Expense? payingExpense;
     private Expense? deletingExpense;
+
+    // Frequency picker: true when the "Custom… every N" inputs are shown
+    private bool customFrequency;
+
+    // Bound to the Frequency dropdown; "__custom" reveals the interval inputs
+    private string ExpenseFrequencySelect
+    {
+        get => customFrequency ? "__custom" : (editingExpense?.Frequency ?? "");
+        set
+        {
+            if (editingExpense == null) return;
+            if (value == "__custom")
+            {
+                customFrequency = true;
+                if (!FrequencyDisplay.IsCustomUnit(editingExpense.Frequency))
+                    editingExpense.Frequency = "Weekly";
+                if (!editingExpense.FrequencyInterval.HasValue || editingExpense.FrequencyInterval < 2)
+                    editingExpense.FrequencyInterval = 2;
+            }
+            else
+            {
+                customFrequency = false;
+                editingExpense.Frequency = value;
+                editingExpense.FrequencyInterval = null;
+            }
+        }
+    }
+
+    // Ensures interval is null for presets and a positive int for custom before persisting
+    private void NormalizeEditingFrequency()
+    {
+        if (editingExpense == null) return;
+        if (customFrequency)
+        {
+            if (!editingExpense.FrequencyInterval.HasValue || editingExpense.FrequencyInterval < 1)
+                editingExpense.FrequencyInterval = 1;
+        }
+        else
+        {
+            editingExpense.FrequencyInterval = null;
+        }
+    }
 
     // Payment form
     private decimal paymentAmount;
@@ -610,12 +668,12 @@
         {
             Name = "Frequency",
             DisplayName = "Frequency",
-            ValueSelector = e => e.Frequency ?? "One-time",
+            ValueSelector = e => FrequencyDisplay.Describe(e.Frequency, e.FrequencyInterval),
             Type = ColumnType.Categorical,
             IsGroupable = true,
             AvailableOptions = new List<string> { "", "Monthly", "Weekly", "Yearly", "Quarterly", "Biweekly" },
             CellTemplate = e => DataTableTemplates.Badge(
-                string.IsNullOrEmpty(e.Frequency) ? "One-time" : e.Frequency,
+                FrequencyDisplay.Describe(e.Frequency, e.FrequencyInterval),
                 string.IsNullOrEmpty(e.Frequency) ? "bg-secondary" : "bg-info")
         });
 
@@ -629,7 +687,7 @@
             AvailableOptions = new List<string> { "Auto", "Manual" },
             CellTemplate = e => DataTableTemplates.Badge(
                 e.AutoPay ? "Auto" : "Manual",
-                e.AutoPay ? "bg-info" : "bg-warning text-dark")
+                e.AutoPay ? "bg-info" : "bg-warning")
         });
 
         // Status
@@ -654,7 +712,8 @@
             Type = ColumnType.Action,
             CellTemplate = DataTableTemplates.ActionButtons<Expense>(
                 onEdit: ShowEditExpenseModal,
-                onDelete: ShowDeleteExpenseModal)
+                onDelete: ShowDeleteExpenseModal,
+                onDuplicate: ShowDuplicateExpenseModal)
         });
 
         return columns;
@@ -711,6 +770,7 @@
             Frequency = "",
             CategoryId = defaultCategoryId
         };
+        customFrequency = false;
         showExpenseModal = true;
         StateHasChanged();
     }
@@ -727,10 +787,34 @@
             StartDate = expense.StartDate,
             EndDate = expense.EndDate,
             Frequency = expense.Frequency,
+            FrequencyInterval = expense.FrequencyInterval,
             PaymentAccountId = expense.PaymentAccountId,
             AutoPay = expense.AutoPay,
             IsActive = expense.IsActive
         };
+        customFrequency = expense.FrequencyInterval is > 1;
+        showExpenseModal = true;
+        StateHasChanged();
+    }
+
+    private void ShowDuplicateExpenseModal(Expense expense)
+    {
+        // Copy all fields but leave Id = 0 so Save routes to Create (a new expense)
+        editingExpense = new Expense
+        {
+            Name = $"Copy of {expense.Name}",
+            Description = expense.Description,
+            CategoryId = expense.CategoryId,
+            Amount = expense.Amount,
+            StartDate = expense.StartDate,
+            EndDate = expense.EndDate,
+            Frequency = expense.Frequency,
+            FrequencyInterval = expense.FrequencyInterval,
+            PaymentAccountId = expense.PaymentAccountId,
+            AutoPay = expense.AutoPay,
+            IsActive = expense.IsActive
+        };
+        customFrequency = expense.FrequencyInterval is > 1;
         showExpenseModal = true;
         StateHasChanged();
     }
@@ -744,6 +828,8 @@
     private async Task SaveExpense()
     {
         if (editingExpense == null) return;
+
+        NormalizeEditingFrequency();
 
         try
         {

@@ -17,17 +17,101 @@ The solution follows Clean Architecture with 4 projects:
 
 - **BudgetApp.Core**: Domain entities and repository interfaces (no dependencies)
 - **BudgetApp.Application**: Business logic services and service interfaces (depends on Core)
-- **BudgetApp.Infrastructure**: EF Core implementation with PostgreSQL/SQLite support (depends on Core)
+- **BudgetApp.Infrastructure**: EF Core implementation, PostgreSQL only (depends on Core)
 - **BudgetApp.Web**: Blazor Server UI (depends on all three)
 
 ### Deployment Options
 
-**Local Development**: Uses SQLite for simplicity (single file database: `budget.db`)
-**Docker Production**: Uses PostgreSQL in containers via `docker-compose.yml`
-- App container (ASP.NET Core 9)
-- PostgreSQL 14 Alpine container
-- Persistent volume for database data
+**PostgreSQL is the only supported database.** There is no SQLite, no local file database, and no
+`dotnet run` workflow — the app only ever runs inside Docker. `Program.cs` calls `UseNpgsql`
+unconditionally and **throws at startup** if `ConnectionStrings:DefaultConnection` is missing, so an
+app can never silently come up against the wrong database.
+
+**Auth / workspaces:** Cookie login (Razor Page `/login`). Username `TheMallard` is the system admin
+and owner of the first workspace (existing prod rows are backfilled onto it). A **workspace** is
+one budget (Real Budget + what-if plans). Many users can share a workspace; a user has exactly one.
+Fail-closed EF query filters: no workspace on the DbContext → no tenant rows. Create extra users
+from Admin (`/admin/users`) or, as workspace owner, `/workspace-users`. Bootstrap password:
+`ADMIN_BOOTSTRAP_PASSWORD` in `.env.prod` / `.env.staging`.
+
+**Where things run:**
+- **Staging** is the development target. Deploy with `make staging-restart` and exercise the app at http://staging.budget.local (or http://localhost:8091). This is where you verify a change actually works.
+- **Production** is only touched deliberately, via `make prod-restart`.
+- **The xUnit suite** runs in-process against the EF Core InMemory provider — no Docker, no database, no network. `make test` is instant and needs nothing running.
+
+**Docker (staging + production)**: Two isolated PostgreSQL-backed stacks run simultaneously on one host from a single parameterized `docker-compose.yml`, fronted by a Caddy reverse proxy. See **Staging + Production (Local Multi-Stack Docker)** below.
+- App container (ASP.NET Core 9) + PostgreSQL 14 Alpine container per stack
+- Persistent named volume per stack (`budget-prod_pgdata` / `budget-staging_pgdata`)
 - Automatic health checks and restarts
+
+### Staging + Production (Local Multi-Stack Docker)
+
+Two independent stacks run at once on the local Docker Desktop host, each with its own
+app container, Postgres container, and named volume. They are LAN-only (no public
+domain / no TLS) and reachable at permanent hostnames via a Caddy reverse proxy.
+
+| | Production | Staging |
+|---|---|---|
+| Compose project (`-p`) | `budget-prod` | `budget-staging` |
+| Env file | `.env.prod` | `.env.staging` |
+| Containers | `budget-prod-web`, `budget-prod-db` | `budget-staging-web`, `budget-staging-db` |
+| Volume | `budget-prod_pgdata` | `budget-staging_pgdata` |
+| `ASPNETCORE_ENVIRONMENT` | `Production` | `Staging` |
+| Proxied URL | `http://budget.local` | `http://staging.budget.local` |
+| Direct host port (fallback) | `http://localhost:8090` | `http://localhost:8091` |
+
+**How isolation works**: one `docker-compose.yml` template with `${VAR}` interpolation is
+run twice with different `-p <project>` + `--env-file`. The compose project name namespaces
+container/volume/network names so the two stacks never collide. Postgres is **not** published
+to the host (reach it via `docker exec` or the internal network). Each `.env.*` file serves
+double duty: it feeds compose interpolation (`--env-file`) **and** is injected into the app
+container (`env_file:` → `${ENV_FILE}`) so `ConnectionStrings__DefaultConnection`, `Plaid__*`,
+and `ASPNETCORE_ENVIRONMENT` reach the process. The connection string's `Host=` must equal the
+stack's db container name (`budget-prod-db` / `budget-staging-db`) — both for container DNS and
+for the `Host=` → Npgsql auto-detection in `Program.cs`.
+
+**Reverse proxy**: `docker-compose.proxy.yml` runs one Caddy container (`budget-caddy`) on port
+80, configured by `Caddyfile`. Caddy and both app containers share an **external** Docker
+network `budget_proxy` (create once: `make net-create`), so Caddy resolves `budget-prod-web` /
+`budget-staging-web` by name. `auto_https off` keeps it plain HTTP for the LAN.
+
+**HTTPS/HSTS**: `Program.cs` adds `UseForwardedHeaders` and gates `UseHsts()` +
+`UseHttpsRedirection()` behind config flag `Security:EnableHttpsRedirect` (default **false**,
+set in `appsettings.Production.json`). This is required for plain-HTTP LAN access — otherwise
+HSTS makes browsers force HTTPS on `budget.local` and break it. Flip it to `true` (e.g. via
+`Security__EnableHttpsRedirect` env var) only when serving over a real domain + TLS.
+
+**Secrets**: `.env.prod` / `.env.staging` are git-ignored; `.env.example` is the committed
+template. Each stack has a distinct Postgres password, and each supplies its own
+`ConnectionStrings__DefaultConnection` — base `appsettings.json` deliberately has **no**
+connection string, so an app with a missing env file fails fast instead of falling back to
+something wrong. (Base `appsettings.json` does carry sandbox Plaid creds; Docker overrides
+them via env.)
+
+**Makefile targets**: `make up-all` (net + both stacks + proxy + backup sidecar), `make down-all`,
+`make net-create`, `make prod-up|prod-down|prod-restart|prod-logs` (and `staging-*`),
+`make proxy-up|proxy-down|proxy-logs`, `make backup-up|backup-down|backup-now|backup-restore`,
+`make copy-prod-to-staging`. Legacy `make run|stop|restart|build|logs|clean` now alias the
+production stack. `make prod-up` / `make prod-restart` also start the backup sidecar;
+`make prod-down` stops it first so the prod internal network can be removed.
+
+**Copy prod → staging**: `scripts/copy-prod-to-staging.ps1` (via `make copy-prod-to-staging`)
+`pg_dump`s prod and restores into staging using `docker cp` (byte-safe, no host port). It
+requires typing `staging` to confirm; prod is only ever read.
+
+**Production backups**: a prod-only Caddy-style sidecar (`docker-compose.backup.yml`, container
+`budget-prod-backup`) cron-dumps `budget-prod-db` at 03:00 (`BACKUP_TZ`, default America/New_York)
+with `pg_dump -Fc` into a **host** folder (`BACKUP_DIR`, default `C:/Users/Matthew/Backups/budget`).
+Files are `budget-prod-YYYYMMDD-HHMMSS.dump`, kept for `BACKUP_KEEP_DAYS` (default 14). This is
+disaster recovery — not the Dashboard JSON export, which is a partial portable snapshot. Restore
+with `make backup-restore FILE=...` (staging by default; `TARGET=prod` requires typing `prod`).
+`make clean` does **not** delete `BACKUP_DIR`.
+
+**LAN name resolution** (external, one-time — not built by the app): give this PC a static LAN
+IP (DHCP reservation), then either add `budget.local` + `staging.budget.local` DNS entries on
+the router (works for all devices) or add them to each device's hosts file
+(`C:\Windows\System32\drivers\etc\hosts`). If `.local`/mDNS conflicts on the network, use
+`budget.lan` instead and update the `Caddyfile`.
 
 ### Dependency Flow
 ```
@@ -54,13 +138,54 @@ Core (entities, interfaces)
 
 ## Database
 
-- **Providers**: PostgreSQL (production/Docker) or SQLite (local development) via Entity Framework Core 9
-- **Auto-Detection**: Program.cs detects PostgreSQL connection strings (contains "Host=") and uses appropriate provider
-- **Connection String**:
-  - SQLite (local): "Data Source=budget.db"
-  - PostgreSQL (Docker): "Host=postgres;Port=5432;Database=budgetapp;Username=budgetapp;Password=..."
+- **Provider**: PostgreSQL 14 only, via Entity Framework Core 9 (`Npgsql.EntityFrameworkCore.PostgreSQL`). There is no second provider and no provider-detection branch.
+- **Connection String**: always from the stack's env file, e.g. `Host=budget-staging-db;Port=5432;Database=budgetapp;Username=budgetapp;Password=...`. `Host=` must equal the stack's db container name. Missing/blank → `Program.cs` throws at startup.
 - **Context**: `BudgetDbContext` in BudgetApp.Infrastructure/Data
-- **Initialization**: Database auto-created on startup via `EnsureCreated()` in Program.cs
+- **Design-time**: `BudgetDbContextFactory` (`IDesignTimeDbContextFactory`) supplies a dummy localhost Npgsql connection so `dotnet ef migrations add` works offline. EF only reads the model; it never opens that connection.
+
+### Migrations
+
+**Migrations are the only way schema reaches a database.** Each app container runs
+`context.Database.Migrate()` on startup, so **`make staging-restart` IS the migrate step** — there
+is no `make migrate` target and you never run `dotnet ef database update` by hand.
+
+`Program.cs` deliberately does **not** wrap `Migrate()` in a try/catch with an `EnsureCreated()`
+fallback. That pattern used to exist and actively hid failures: `EnsureCreated()` silently no-ops on
+a database that already has tables, so a broken migration looked like a clean startup while new
+tables never appeared. Migration problems must stop the app.
+
+**Startup also guards the "legacy database" case**: if a database has tables but no
+`__EFMigrationsHistory`, it predates the migration chain and cannot be migrated safely (EF would try
+to `CREATE TABLE` over live data). `Program.cs` detects this and throws with the exact baseline SQL
+rather than failing cryptically.
+
+**Baselining an existing database** (one-time, per database):
+```sql
+CREATE TABLE IF NOT EXISTS "__EFMigrationsHistory" (
+    "MigrationId" character varying(150) NOT NULL,
+    "ProductVersion" character varying(32) NOT NULL,
+    CONSTRAINT "PK___EFMigrationsHistory" PRIMARY KEY ("MigrationId"));
+INSERT INTO "__EFMigrationsHistory" VALUES ('20260802190959_InitialCreate', '9.0.8')
+ON CONFLICT DO NOTHING;
+```
+Run it with `make staging-psql` / `make prod-psql`, then restart the stack so later migrations apply
+normally. `InitialCreate` describes exactly the 19-table schema that existed before the pantry
+feature, so recording it as applied is accurate — the database really does already have it.
+
+**Migration chain** (`BudgetApp.Infrastructure/Migrations/`):
+| Migration | Contents |
+|---|---|
+| `InitialCreate` | The full pre-pantry schema — 19 tables (accounts/TPT, categories, recurring items, plan overlay, Plaid). |
+| `AddPantryAndRecipes` | `HouseholdMembers`, `PantryItems`, `Recipes`, `RecipeIngredients`. |
+
+> **History note.** The chain was rebuilt from scratch on 2026-08-02. Every prior migration had been
+> scaffolded against SQLite and emitted SQLite type names (`TEXT`, `INTEGER`) plus
+> `Sqlite:Autoincrement` annotations, which Npgsql ignores — so `Migrate()` had never once succeeded
+> on PostgreSQL. Both stacks had silently been built by the `EnsureCreated()` fallback, which is why
+> they worked at all and also why no schema change could ever reach them. Regenerating under Npgsql
+> produces correct `integer` / `timestamp with time zone` / `numeric(18,2)` types and
+> `NpgsqlValueGenerationStrategy.IdentityByDefaultColumn` identity columns. **Never scaffold a
+> migration with a non-Npgsql provider active.**
 
 ### Entity Relationships (TPT with SetNull)
 
@@ -104,18 +229,18 @@ Plaid integration relationships (separate from core data):
 
 **Expense**: Recurring expenses with frequency and account linkage
 - Linked to payment account via `PaymentAccountId` (nullable FK to Account)
-- Frequency: Monthly/Weekly/Yearly/Quarterly/Biweekly
+- Frequency: Monthly/Weekly/Yearly/Quarterly/Biweekly (base unit) + optional `FrequencyInterval` multiplier (see **Recurrence Frequency & Custom Intervals**)
 - Auto-calculated next due dates via `CalculateNextDueDate()`
 
 **Income**: Recurring income sources with frequency and account linkage
 - Linked to deposit account via `DepositAccountId` (nullable FK to Account)
-- Frequency: Monthly/Weekly/Yearly/Quarterly/Biweekly
+- Frequency: Monthly/Weekly/Yearly/Quarterly/Biweekly (base unit) + optional `FrequencyInterval` multiplier
 - Auto-calculated next due dates via `CalculateNextDueDate()`
 
 **Transfer**: Recurring transfers between accounts
 - Has `FromAccountId` and `ToAccountId` (both nullable FKs to Account)
 - Used for credit card payments, savings transfers, etc.
-- Frequency: Monthly/Weekly/Yearly/Quarterly/Biweekly
+- Frequency: Monthly/Weekly/Yearly/Quarterly/Biweekly (base unit) + optional `FrequencyInterval` multiplier
 - Auto-calculated next due dates via `CalculateNextDueDate()`
 - Generates TWO independent transactions (one debit, one credit) linked via `TransferPairedId`
 - **Dynamic Amount Calculation**: Supports dynamic payment amounts via `UseDynamicAmount` flag
@@ -123,6 +248,18 @@ Plaid integration relationships (separate from core data):
   - For credit cards: calculates payment based on projected balance at payment date
   - Uses timeline-based calculation to prevent exponential growth with multiple dynamic transfers
   - Calculation methodology (see **Dynamic Transfer Calculation Logic** below)
+- **Per-Side Amount Lock**: Each side of a transfer occurrence can be locked at a confirmed amount
+  - Locks are stored as `RecurringItemException` rows with `AmountOverride` set
+  - Locked side bypasses dynamic recalculation; unlocked paired side still calculates from running balances
+  - Locked amounts flow into the credit-card debt/statement timeline simulation
+  - See **Per-Side Amount Lock for Transfer Occurrences** below
+
+**RecurringItemException**: Tracks per-occurrence overrides for recurring items
+- `ItemType` ("Expense" / "Income" / "Transfer") + `ItemId` + `SkipDate` identify the occurrence
+- `AccountId` (nullable): for transfers, identifies which side (FromAccountId / ToAccountId / null = both)
+- `AmountOverride` (decimal?): when null = skip the occurrence; when set = lock the occurrence at this amount
+- `IsActive`: soft-delete flag — deactivated rows are ignored
+- `BudgetPlanId`: plan-scoped, so locks/skips are isolated per plan
 
 **Transaction**: Financial transactions linked to accounts and recurring items
 - Single `AccountId` FK handles all account types (checking, savings, credit cards, loans)
@@ -133,6 +270,32 @@ Plaid integration relationships (separate from core data):
 **Category**: Categorizes expenses, incomes, and transfers
 - Properties: Id, Name, Type (Expense/Income/Transfer/General), Description, Color, IsActive, CreatedDate, UpdatedDate
 - Required FK on all recurring items (Expense, Income, Transfer)
+
+## Recurrence Frequency & Custom Intervals
+
+Expense/Income/Transfer each store a base `Frequency` string (Monthly/Weekly/Yearly/Quarterly/Biweekly; empty = one-time) **plus** a nullable `int? FrequencyInterval` multiplier. The interval lets users express cadences like "every 3 weeks" (autoship) without new frequency strings:
+- `Frequency="Weekly"`, `FrequencyInterval=3` → every 21 days
+- `Frequency="Monthly"`, `FrequencyInterval=2` → every 2 months
+- `FrequencyInterval` null or `1` = the base frequency unchanged (fully backward compatible — no migration of existing rows)
+- Biweekly/Quarterly remain convenience presets (== Weekly×2 / Monthly×3)
+
+**Single source of truth**: `BudgetApp.Core/Common/RecurrenceCalculator.cs` (static). All frequency math goes through it:
+- `NextOccurrence(date, frequency, interval)` — advances one occurrence; unknown frequency defaults to monthly. Used by entity `CalculateNextDueDate()` (all three entities) and `ProjectionService.CalculateOccurrenceDates`/occurrence stepping.
+- `NormalizeToMonthly(amount, frequency, interval)` — interval-aware monthly-equivalent for `BudgetAnalysisService.NormalizeToMonthly` (an every-N item contributes 1/N as often). Recognizes daily/weekly/biweekly/monthly/quarterly/semiannually/yearly/annually.
+- `NormalizeInterval(interval)` — clamps null/non-positive to 1.
+
+This helper reconciled three previously-divergent frequency switches (the entity method didn't know daily/semiannually; the projection default was monthly; analysis handled a subset).
+
+**Storage / overlay plumbing** (add the field anywhere Frequency is handled):
+- `FrequencyInterval` mirrored (nullable) on `ExpenseOverride`/`IncomeOverride`/`TransferOverride`; threaded through `PlanOverlayService` merge/clone, the `*Service` diff (`UpsertOverrideAsync`) + direct-write (`ApplyFieldsToEntity`), and `BudgetPlanService` clone/apply. Treated like `EndDate` (respects null-override).
+- Repository "total monthly" fast-paths (`ExpenseRepository`/`IncomeRepository`) additionally require `FrequencyInterval == null || == 1` so an every-N-months item isn't counted as monthly.
+- Migration `20260723_AddFrequencyInterval` adds the six nullable columns.
+
+**UI** (`Expenses.razor`/`Incomes.razor`/`Transfers.razor`): the Frequency `<select>` keeps the presets and adds a **"Custom…"** option (bound via an `XxxFrequencySelect` property, not directly to `Frequency`). Selecting Custom reveals an "Every [N] [Days/Weeks/Months/Years]" input group. `customFrequency` flag drives visibility; `NormalizeEditingFrequency()` clears the interval for presets / clamps it for custom before save. Row badges render via `BudgetApp.Web/Helpers/FrequencyDisplay.Describe(frequency, interval)` → e.g. "Every 3 weeks". (Also fixed: the Expenses dropdown was previously missing "Biweekly".)
+
+## Duplicate Recurring Items
+
+`Expenses.razor`/`Incomes.razor`/`Transfers.razor` have a **Duplicate** action (copy icon) next to Edit/Delete. `DataTableTemplates.ActionButtons<T>` takes an optional `Action<T>? onDuplicate` and renders the third button only when supplied. Each page's `ShowDuplicateXxxModal` mirrors `ShowEditXxxModal` but leaves `Id = 0` (so the existing Save path routes to `CreateXxxAsync`) and prefixes the name with "Copy of ". The modal opens as an "Add" form pre-filled with the source's fields (including `FrequencyInterval`). No service/interface changes — `CreateXxxAsync` already sets `BudgetPlanId` from plan context, so a duplicate lands in the active plan.
 
 ## Plaid Integration Entities
 
@@ -201,62 +364,248 @@ Dynamic transfers calculate payment amounts based on projected account balances 
 4. **Chronological processing**: Statement closes BEFORE transactions on the same day
 5. **Multiple transfers**: Each transfer sees all prior transfers' payments in its calculation
 
+## Per-Side Amount Lock for Transfer Occurrences
+
+### Problem
+
+Credit card payment transfers project two sides — a debit on the funding account and a credit on the credit card — that share the same amount. In reality, the two postings can lag 5–7 days, and sometimes the actual amount on one side differs from the dynamic projection (partial payments, fees, statement vs final). Skipping a side hides it entirely; locking lets the user keep the side projected at a confirmed amount that won't shift when balances change.
+
+### Mechanism
+
+Locks reuse the `RecurringItemException` table. An exception with `AmountOverride` set means "use this amount" instead of "skip." See **RecurringItemException** entity above.
+
+| `IsActive` | `AmountOverride` | Meaning |
+|---|---|---|
+| true | null | Skip the occurrence on this side (existing behavior) |
+| true | $X | Lock the occurrence on this side at $X |
+| false | * | Soft-deleted (ignored) |
+
+Lock and skip are mutually exclusive on the same `(item, date, accountId)` tuple. `SkipProjectedItemAsync` and `LockProjectedAmountAsync` automatically convert between the two if a prior exception exists.
+
+### Projection Behavior (`ProjectionService.GenerateProjectedTransactionsInMemory`)
+
+When generating each transfer occurrence:
+- Locked side (`AmountOverride != null`) is emitted with that exact amount, signed for debit/credit. It is treated as static even if the parent transfer is dynamic.
+- Unlocked side either uses `transfer.Amount` (static) or a $0 placeholder (dynamic).
+- Skipped side is suppressed.
+
+When the dynamic-recalc pass calculates an amount for one side, it only mirrors to the paired side if the paired side is still a $0 placeholder. A locked paired side keeps its locked amount.
+
+Locked amounts flow into the credit-card running debt/statement simulation: e.g., locking the CC payment at $950 (instead of dynamic $1000) leaves $50 of debt that the next month's dynamic transfer correctly picks up.
+
+### Service API
+
+```csharp
+Task LockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int accountId, decimal amount, string? reason = null);
+Task UnlockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int accountId);
+```
+
+Both methods are plan-scoped via `IPlanContextService.ActivePlanId`.
+
+### UI
+
+`AccountDetail.razor` shows a lock icon button next to the existing skip button on Transfer rows. Clicking it opens a modal pre-filled with the row's currently-projected amount (one-click freeze) which the user can edit before confirming. Locked rows display `bi-lock-fill` and a badge in the Amount column; an unlock button appears for already-locked rows. `ProjectionItem.IsLocked` and `ProjectionItem.LockedAmount` are populated by the projection mapper.
+
+## Pantry Tracking & Depletion Projection
+
+Groceries are the one genuinely variable line in the budget and were modelled as a single static
+`Expense`. This feature tracks what's physically in the pantry, projects **when each item runs out**,
+and (in later phases) will drive the grocery expense's projected amount from planned consumption.
+
+**Status**: Phase 1 complete (pantry, recipes, prices, depletion projection). Phase 2 (meal schedule
++ grocery list) and Phase 3 (budget forecast → `ProjectionService`) are designed but not built.
+
+**UI is currently hidden.** Nav links and `@page` routes for `/pantry`, `/recipes`, and `/household`
+are unregistered (those URLs 404). Tables, services, and tests stay so the feature can come back
+on a branch. Plaid Link is likewise hidden on the Accounts page; services and JS remain.
+
+### The depletion model — decay from last count
+
+**`PantryItem.QuantityOnHand` is a snapshot taken at `LastCountedDate`, not a live number.** It
+behaves exactly like `Account.Balance`: a synced figure that projections decay forward on demand.
+
+```
+onHand(t)  = QuantityOnHand - dailyRate * (t - LastCountedDate).Days - recipeDemand(LastCountedDate, t]
+runOutDate = first t where onHand(t) <= DepletionEpsilon
+```
+
+Nothing is persisted, no background job runs, nothing is pre-generated — consistent with the app's
+projection-only philosophy and structurally identical to `GetNextOverdraftDateAsync`. **Cooking never
+decrements stored quantities**: real consumption never matches a recipe exactly, so persisted
+decrements would drift negative, and a confidently-wrong pantry number would silently suppress
+purchases forever. Instead the error is bounded by time-since-count and resets on every recount.
+
+`QuantityOnHand` is written by exactly two operations, both of which re-stamp `LastCountedDate`:
+`PantryService.RecountAsync` (physical count) and `AddStockAsync` (after shopping). `AddStockAsync`
+decays the old snapshot to the purchase date *before* adding, so restocking on top of a stale count
+can't re-inflate stock that was already consumed, and clamps at zero so a negative projection isn't
+carried forward as debt.
+
+**Two demand sources** feed depletion, and both are summed:
+- **Standing consumption** — `ConsumptionQuantity` + `ConsumptionFrequency` + `ConsumptionInterval` on the item. For packaged things consumed on a schedule regardless of meals (protein shakes 6×/week, electrolyte packets, soda 2×/day). This is what makes run-out dates useful without any meal plan.
+- **Dated recipe demand** — supplied by the caller as `IReadOnlyDictionary<DateTime, decimal>`. Phase 1 passes none; Phase 2 supplies the meal plan's pull.
+
+### Units: one tracking unit + a pack-size scalar
+
+There is deliberately **no unit-conversion engine**. `PantryItem.Unit` is the single tracking unit and
+`RecipeIngredient.Quantity` is *always* expressed in it (the recipe editor renders the unit as a
+read-only label sourced from the pantry item). `PurchasePackSize` says how many units are in one
+purchasable pack, so `UnitPrice => EstimatedPrice / PurchasePackSize`. The one real conversion ("how
+many cups in a 5 lb bag?") is answered **once per pantry item**, not once per recipe line.
+`PurchasePackSize = 1` is the default, so "unit = box, pack = 1, price = $29.99" is a valid coarse
+starting point.
+
+Two flags keep the model honest: `IsStaple` ("assume always on hand" — salt, oil, spices; excluded
+from projection entirely, which collapses the accuracy problem to the ~20 items that matter) and
+`SoldByWholePackOnly` (false for by-weight items, so shortfalls aren't ceiling-rounded and don't
+systematically over-forecast).
+
+`IsStaple` and a non-null `ConsumptionQuantity` are contradictory and rejected by the service rather
+than silently letting one win.
+
+### Core calculators (pure statics, no EF, no async)
+
+- **`BudgetApp.Core/Common/PantryDepletionCalculator.cs`** — `ProjectQuantityAt`, `CalculateRunOutDate`, `CalculateDemandInWindow` (half-open `[start, end)` so consecutive windows tile without double-counting), `IsCountStale`. Never extrapolates backwards; an already-empty item runs out "now", not retroactively; an item nothing consumes returns a null run-out rather than a fabricated date.
+  - **`DepletionEpsilon = 0.0005m`**: rates like "1 every 2 weeks" are `1/14`, which `decimal` can't represent exactly, so `rate × 56 days` lands a hair under 4 and a run-out slips a day — and whether it does depends on which way `decimal` rounded in the 28th digit. Quantities are `numeric(18,3)`, so residue this small isn't real stock.
+- **`BudgetApp.Core/Common/RecipeCostCalculator.cs`** — `CalculateTotalCost`, `CalculateCostPerServing`, `CalculateCostForServings`, `CalculateQuantityNeeded`. Excludes optional and inactive lines; sums duplicate lines for the same item; degrades to an understated cost rather than throwing on a partially-hydrated graph.
+- **`RecurrenceCalculator.NormalizeToDaily`** (new) — consumption rates route through the existing frequency helper. It divides by exact period lengths rather than round-tripping through `NormalizeToMonthly`, because 7-per-week must be exactly `1.0`/day; the 52-weeks-per-year approximation (364 days) is off by 0.3%, invisible in a budget total but enough to shift a run-out date by a day.
+
+### Entities
+
+Not plan-scoped: no `BudgetPlanId`, no query filter, no override table — same treatment as
+`BudgetPlan`/`Transaction`/Plaid entities. They model real-world state, not budget what-ifs.
+Consequence: **every plan shares one pantry**, which each page states explicitly when a plan is active.
+
+- **`PantryItem`** — `Name` (unique, case-insensitive), `Unit`, `StoreSection`, `QuantityOnHand`, `LastCountedDate`, `PurchasePackSize` (> 0), `EstimatedPrice`, `SoldByWholePackOnly`, `IsStaple`, `ConsumptionQuantity`/`ConsumptionFrequency`/`ConsumptionInterval`, `Notes`. Computed + `Ignore()`d: `UnitPrice`, `DailyConsumptionRate`, `EffectiveCountDate` (falls back `LastCountedDate ?? UpdatedDate ?? CreatedDate`).
+- **`Recipe`** — `Name` (unique), `EnteredForServings` (> 0), `PrepMinutes`, `CookMinutes`. Quantities are stored **as entered** for that serving count, not pre-divided per serving, because nobody writes recipes per-serving; scaling is `Quantity * (target / EnteredForServings)`.
+- **`RecipeIngredient`** — `RecipeId`, `PantryItemId`, `Quantity`, `IsOptional` (the escape hatch for "to taste" items that don't scale linearly — excluded from cost and needs), `SortOrder`. **No unique index on `(RecipeId, PantryItemId)`** — "1 cup flour for the dough plus 2 tbsp for dusting" is a legitimate two-line recipe.
+- **`HouseholdMember`** — `Name` (unique), `DefaultServings` (zero allowed: a guest who's present but not eating), `Notes`.
+
+Delete behavior: `Recipe → RecipeIngredient` **Cascade**; `PantryItem → RecipeIngredient` **Restrict**
+(paired with `CanDeletePantryItemAsync`/`GetUsageCountAsync`, mirroring `CategoryService`, so deleting
+an in-use item can't silently gut a recipe).
+
+### Services
+
+`IPantryService`, `IRecipeService`, `IHouseholdService`, `IPantryProjectionService` — all take
+`IUnitOfWork` only (not plan-scoped, so no `IPlanContextService`). Registered `AddTransient` in
+`Program.cs` for lifetime consistency with the other services.
+
+`IPantryProjectionService` returns `PantryDepletionSummary` (`BudgetApp.Application/DTOs/PantryDepletionDto.cs`),
+deliberately shaped like `AccountProjectionSummary` — "runs out" is to a pantry item what
+"overdrafts" is to an account. It exposes both `CountedQuantity` (raw stored) and
+`ProjectedQuantityNow` (decayed); **the UI must show the projected one**. `IsStale` (> 30 days since
+count) drives a badge so a decayed-to-zero number reads as an assumption, not a fact.
+
+### UI
+
+- **`/pantry`** — `DataTable` grouped by `StoreSection`, `StateKey = "tableState_pantry"`. Default sort is soonest-run-out-first. "Runs out" column mirrors the accounts overdraft column (badge: `danger` ≤ 3 days, `warning` ≤ 7). Horizon selector (30/90/365). A **Recount** action (clipboard icon) pre-fills the current projected quantity so confirming an accurate estimate is one click. Banner lists items running out within 14 days.
+- **`/recipes`** — card grid + modal with a repeating ingredient-row editor and a **live cost-per-serving readout** in the footer that updates as you type.
+- **`/household`** — card/list-group layout (`Categories.razor` pattern), no `DataTable`.
+
+### Testing
+
+177 tests across `PantryDepletionCalculatorTests`, `RecipeCostCalculatorTests`, `PantryServiceTests`,
+`RecipeServiceTests`, `HouseholdServiceTests`, `PantryProjectionServiceTests`, and
+`Integration/PantryDepletionIntegrationTests`. The load-bearing assertion is that a count taken 14
+days ago reports the **decayed** quantity, not the stored one — if that ever regresses, the whole
+feature is lying.
+
 ## Common Development Commands
 
-### Local Development (SQLite)
+### Makefile Shortcuts
+
+A `Makefile` is provided at the repo root for all common tasks. Prefer these over typing raw commands.
+
 ```bash
-# Build
-dotnet build BudgetApp.sln
+# ── Stacks ────────────────────────────────────────────────────
+make up-all                          # Shared network + prod + staging + proxy + backup sidecar
+make down-all                        # Stop everything
 
-# Run locally
-dotnet run --project BudgetApp.Web
+make staging-restart                 # Rebuild + restart STAGING (the usual dev loop)
+make staging-up / staging-down / staging-logs
+make prod-restart                    # Rebuild + restart PRODUCTION (deliberate only)
+make prod-up / prod-down / prod-logs
 
-# Access at: http://localhost:5000
+make proxy-up / proxy-down / proxy-logs
+make backup-up / backup-down / backup-logs
+make backup-now                      # Dump prod to BACKUP_DIR immediately
+make backup-restore FILE=foo.dump    # Restore dump into staging (type 'staging')
+make backup-restore FILE=foo.dump TARGET=prod
+make clean                           # Remove containers, volumes, images (DELETES BOTH DBs; host backups stay)
+
+# ── Testing (in-process, EF InMemory - no Docker needed) ──────
+make test                            # Run all tests
+make test-verbose                    # Detailed output
+make test-filter FILTER=ClassName    # Run tests matching a class or method name
+make coverage                        # Run tests with coverage collection
+
+# ── Database ──────────────────────────────────────────────────
+make migrate-add NAME=MyMigration    # Scaffold a new EF migration
+make staging-psql                    # psql shell on staging
+make prod-psql                       # psql shell on production
+make copy-prod-to-staging            # Overwrite staging DB with prod's data
+make backup-now                      # pg_dump prod onto the host backup folder
+make backup-restore FILE=foo.dump    # Restore a dump into staging (default) or TARGET=prod
+
+# ── Solution ──────────────────────────────────────────────────
+make build-solution                  # dotnet build BudgetApp.sln
+make clean-solution                  # dotnet clean BudgetApp.sln
+make help                            # Print all targets
 ```
 
-### Docker Development (PostgreSQL)
-```bash
-# Build and start containers (first time)
-docker-compose up --build
+**URLs**: staging http://staging.budget.local (or http://localhost:8091) · production
+http://budget.local (or http://localhost:8090).
 
-# Start containers (subsequent runs)
-docker-compose up
+**IMPORTANT**: The app is compiled *inside* the container, so any code change needs a rebuild.
+Use `make staging-restart`, never `make staging-up` alone — the latter reuses the previously
+built image. `make staging-restart` also applies any pending EF migrations on startup.
 
-# Start in detached mode
-docker-compose up -d
+### The development loop
 
-# Stop containers
-docker-compose down
+There is no way to run this app outside Docker. The loop is:
 
-# Stop and remove volumes (DELETES DATABASE)
-docker-compose down -v
-
-# View logs
-docker-compose logs -f app
-docker-compose logs -f postgres
-
-# Access at: http://localhost:5000
-```
-
-**IMPORTANT**: Any code changes (Blazor components, services, etc.) require a full Docker rebuild (`docker-compose up --build`) to take effect, since the app is compiled inside the container. Using `docker-compose up` alone will run the previously built image.
+1. Write code.
+2. `make test` — fast, in-process, no containers. Must be green.
+3. `make staging-restart` — deploys to staging and applies migrations.
+4. Exercise it at http://staging.budget.local. Check `make staging-logs` if something is off.
+5. Only when you're satisfied: `make prod-restart`.
 
 ### Entity Framework Migrations
+
 ```bash
-# Create migration
-dotnet ef migrations add MigrationName --project BudgetApp.Infrastructure --startup-project BudgetApp.Web
+# Scaffold a new migration (uses BudgetDbContextFactory - no live DB needed)
+make migrate-add NAME=AddSomething
+# or:
+dotnet ef migrations add AddSomething --project BudgetApp.Infrastructure --startup-project BudgetApp.Web
 
-# Update database
-dotnet ef database update --project BudgetApp.Infrastructure --startup-project BudgetApp.Web
-
-# Remove last migration
+# Discard the most recent (unapplied) migration
 dotnet ef migrations remove --project BudgetApp.Infrastructure --startup-project BudgetApp.Web
 ```
+
+There is **no `dotnet ef database update` step** — migrations are applied automatically when the
+container starts, so `make staging-restart` is how a migration reaches a database. See
+**Migrations** under **Database** above for baselining and the SQLite history note.
 
 ### Testing
 
 **IMPORTANT**: Run ALL tests after EVERY code change. Tests must pass before committing.
 
 **Test Project**: `BudgetApp.Tests` uses xUnit, Moq, and EF Core InMemory provider for unit and integration testing.
+
+**Two distinct kinds of verification — do both:**
+
+| | Automated suite | Staging |
+|---|---|---|
+| Command | `make test` | `make staging-restart` |
+| Database | EF Core InMemory | real PostgreSQL 14 |
+| Needs Docker | No | Yes |
+| Catches | logic, validation, edge cases | provider behavior, migrations, UI, DI wiring |
+
+The InMemory provider does **not** enforce column types, precision, FK actions, or identity
+generation, so a green suite is necessary but not sufficient. Anything touching schema, decimal
+precision, `DateTime` UTC handling, or delete behavior must also be exercised on staging before it
+counts as working.
 
 **Testing Requirements**:
 - **Code Coverage**: Minimum 99% code coverage required
@@ -381,7 +730,7 @@ public async Task UserCreatesExpenseAndLinksToAccount_ShouldGenerateProjectedTra
 - Complete user workflows (create account → add expense → view projection)
 - Error handling (invalid input, network failures, database errors)
 - Edge cases (null values, empty lists, concurrent operations)
-- Data migrations (SQLite → PostgreSQL, import old export files)
+- Data round-trips (import old export files, foreign-key remapping)
 - Multi-user scenarios (if applicable)
 - Performance (large datasets, complex calculations)
 
@@ -395,6 +744,8 @@ public async Task UserCreatesExpenseAndLinksToAccount_ShouldGenerateProjectedTra
 - ✅ Budget Analysis: Monthly normalization for all frequencies, category type grouping, allocation percentages
 - ✅ Plan Context: State management, plan switching, event notifications
 - ✅ Projection Service: Recurring item-based projections, skip/unskip, account projections, cash flow
+- ✅ Pantry depletion: decay-from-last-count, run-out dates, standing consumption rates, recount/restock, staleness
+- ✅ Recipes: cost per serving, optional-ingredient exclusion, duplicate ingredient lines, scaling by headcount
 - 🔄 **Need to add**: Plaid integration tests, balance sync workflows, UI component tests
 
 #### Before Committing
@@ -413,42 +764,47 @@ public async Task UserCreatesExpenseAndLinksToAccount_ShouldGenerateProjectedTra
 - Re-run tests until all pass
 - Verify coverage hasn't decreased
 
-### Migrating Between SQLite and PostgreSQL
+### Moving Data Between Stacks
 
-**Important**: Use the built-in Import/Export feature to migrate data between databases.
+Two supported paths, both PostgreSQL-to-PostgreSQL:
 
-#### Migrating from SQLite to PostgreSQL (Docker)
-1. **Export data from SQLite**:
-   - Run app locally: `dotnet run --project BudgetApp.Web`
-   - Navigate to Dashboard (http://localhost:5000)
-   - Click "Export Data" button
-   - Save the JSON file (e.g., `budget-backup-2025-11-13-230000.json`)
+- **`make copy-prod-to-staging`** — the normal way to get realistic data into staging. Runs
+  `scripts/copy-prod-to-staging.ps1`, which `pg_dump`s prod and restores into staging over
+  `docker cp` (byte-safe, no host port). Requires typing `staging` to confirm; prod is only ever read.
+- **Import/Export JSON** (Dashboard → Export Data / Import Data) — a portable subset of planning
+  data for moving by hand. Covers Categories, Accounts, Expenses, Incomes, and Transfers. Import is
+  destructive: it clears existing data first and remaps all foreign keys to the new
+  database-assigned IDs. This is **not** disaster recovery (see **Production backups** below).
 
-2. **Start Docker with PostgreSQL**:
-   ```bash
-   docker-compose up --build
-   ```
-   - Database will be created fresh (empty)
+Pantry, recipe, household, plan overlay, Plaid, and exception data are **not** currently part of
+the Import/Export payload.
 
-3. **Import data to PostgreSQL**:
-   - Navigate to Dashboard (http://localhost:5000)
-   - Click "Import Data" button
-   - Upload the JSON file from step 1
-   - Review the preview and confirm import
-   - All data will be imported to PostgreSQL
+### Production backups
 
-#### Migrating from PostgreSQL to SQLite (Local)
-1. **Export from Docker**: Follow export steps above while Docker is running
-2. **Stop Docker**: `docker-compose down`
-3. **Run locally**: `dotnet run --project BudgetApp.Web`
-4. **Import**: Upload the JSON file
+Daily disaster-recovery dumps of **production Postgres only**. Staging is disposable
+(`make copy-prod-to-staging`). The Dashboard JSON export is a partial snapshot and is not used here.
 
-**Note**: The export/import feature is database-agnostic and handles all entity types including the Plaid integration data.
+- **Sidecar**: `docker-compose.backup.yml`, compose project `budget-backup`, container
+  `budget-prod-backup`. Image is `postgres:14-alpine` (client only). Joins the existing
+  `budget-prod_internal` network; talks to `budget-prod-db` by name.
+- **Schedule**: 03:00 in `BACKUP_TZ` (default `America/New_York`) via BusyBox crond.
+- **Format**: `pg_dump -Fc` → `BACKUP_DIR/budget-prod-YYYYMMDD-HHMMSS.dump`. Custom format,
+  compressed, `pg_restore`-friendly.
+- **Where files live**: host bind-mount `BACKUP_DIR` (set in `.env.prod`, default
+  `C:/Users/Matthew/Backups/budget`). **Not** the `budget-prod_pgdata` volume, so `make clean`
+  cannot eat backups.
+- **Retention**: dump files with mtime older than `BACKUP_KEEP_DAYS` (default 14) are deleted
+  after each successful dump.
+- **One-shot**: `make backup-now` (`scripts/backup-now.ps1`) runs the same `backup.sh` in a
+  throwaway container.
+- **Restore**: `make backup-restore FILE=budget-prod-YYYYMMDD-HHMMSS.dump` restores into
+  **staging** (must type `staging`). `TARGET=prod` restores into production (must type `prod`).
+  The target web container is stopped for the restore and started afterwards.
+- **Lifecycle**: `make prod-up` / `make up-all` / `make prod-restart` start the sidecar;
+  `make prod-down` / `make down-all` stop it first.
 
-### Watch Mode (Development)
-```bash
-dotnet watch --project BudgetApp.Web
-```
+Do not add a backup sidecar to staging. Do not dump into the Postgres named volume. Do not hang
+daily backups off `ImportExportService`.
 
 ### Git Version Control
 ```bash
@@ -563,11 +919,19 @@ EOF
 3. Configure entity in `BudgetDbContext.OnModelCreating`
 4. Create repository interface in `BudgetApp.Core/Interfaces`
 5. Implement repository in `BudgetApp.Infrastructure/Repositories`
-6. Add repository property to `IUnitOfWork` and `UnitOfWork`
+6. Add repository property to `IUnitOfWork` and a line in `UnitOfWork.InitializeRepositories()`
+   (repositories are constructed there by hand — they do **not** need `Program.cs` registration)
 7. Create service interface in `BudgetApp.Application/Interfaces`
 8. Implement service in `BudgetApp.Application/Services`
-9. Register both in `Program.cs` dependency injection
-10. Create migration and update database
+9. Register the **service** in `Program.cs` DI (`AddTransient`)
+10. `make migrate-add NAME=AddYourEntity`, inspect the generated `Up()`, then `make staging-restart`
+    to apply it and verify on real PostgreSQL
+
+**Decide plan-scoping deliberately.** Add `BudgetPlanId` + a global query filter + an `*Override`
+table only if the entity should participate in what-if budget plans. Real-world-state entities
+(pantry, meals, transactions) stay unfiltered and globally visible — see the comment at the bottom
+of `OnModelCreating`. Also avoid declaring an FK from an unfiltered entity into a filtered one; EF
+warns about it and the results are surprising.
 
 ### Adding a New Service Method
 
@@ -603,6 +967,7 @@ EOF
 - **ProjectionService.GetUpcomingBillsAsync()**: Lists upcoming expenses within a timeframe
 - **ProjectionService.WillAccountOverdraftAsync()**: Checks if an account will go negative
 - **ProjectionService.GetNextOverdraftDateAsync()**: Finds the first date an account will overdraft
+- **ProjectionService.GetAllAccountProjectionSummariesAsync(daysAhead)**: Batch per-account summary used by the Accounts page. Returns `AccountProjectionSummary` per account containing `ProjectedBalance`, `WillOverdraft`, and overdraft-warning details: `FirstOverdraftDate`/`FirstOverdraftAmount` (first date the running balance/available credit drops below 0 and the amount there) and `WorstOverdraftDate`/`WorstOverdraftAmount` (deepest dip in the window). Computed in a single chronological pass over the in-memory projection; for credit cards the "balance" is available credit (limit − debt), so below 0 means over limit. A credit card with no limit is exempt (it can never be over limit) — all overdraft fields stay null.
 
 **Projection Generation Logic** (in `GenerateProjectedTransactionsInMemory()`):
 1. Load all active recurring items (Expenses, Incomes, Transfers, Loans, Credit Cards)
@@ -648,14 +1013,9 @@ EOF
 - **/** - Dashboard page with summary statistics, Import/Export functionality
 - **/accounts** - Accounts page with:
   - Grouping by type (Checking, Savings, Credit Cards, Loans)
-  - Balance projections (30/90/365 day timeframes)
+  - Overdraw/over-limit warning column (per timeframe: 6 months / 1 year / 3 years): shows the first date the account goes negative, days until, the amount, and the worst (deepest) dip if it occurs later. Replaces the former end-of-period projected-balance column.
   - Quick edit balance
-  - **Plaid Connection UI**: Connect accounts to Plaid for automatic balance syncing
-    - "Connect to Plaid" button for each account
-    - Connection status badge, last sync time display
-    - Manual "Sync Now" button for on-demand balance updates
-    - Auto-sync toggle (enabled by default when linking)
-    - Plaid Link modal for bank connection flow
+  - Plaid Connection UI is **hidden** (code and JS remain; not shown on the page)
 - **/expenses** - Expenses page with sorting, grouping, bulk import, payment account assignment
 - **/incomes** - Income page with sorting, grouping, deposit account assignment
 - **/transfers** - Transfers page with sorting, grouping, from/to account assignment
@@ -663,10 +1023,12 @@ EOF
 - **/projection** - Cash flow projection page
 - **/plans** - Budget Plans page for what-if scenario planning (create, rename, apply, delete plans)
 - **/analysis** - Budget Analysis page showing monthly breakdown by category type
+- **/pantry**, **/recipes**, **/household** — **unregistered** (404). Page files and services remain.
 - **Note**: Income page uses route `/incomes` (plural) to avoid naming conflict with Income entity class
+- **Note**: The Blazor template leftovers `/counter` and `/weather` were deleted; don't reintroduce them.
 
 ### Import/Export Feature
-- **Export**: Exports all core data (Categories, Accounts, Expenses, Incomes, Transfers, PlaidItems, PlaidAccounts, AccountPlaidMappings) to JSON file
+- **Export**: Exports a portable subset of planning data (Categories, Accounts, Expenses, Incomes, Transfers) to JSON. This is not disaster recovery — use `make backup-now` / the daily sidecar for full Postgres dumps.
   - Transactions are NOT exported (they're generated from recurring items)
   - Uses polymorphic JSON serialization for Account TPT inheritance
   - Filename format: `budget-backup-{date}-{time}.json`
@@ -719,33 +1081,83 @@ EOF
     - Setting `currentGroupByColumn` which is passed to DataTable's `GroupByColumnName` parameter
 - **Benefits**: User can navigate away from a page and return to see the same filtered/sorted/grouped view
 
-### Budget Plans (What-If Scenarios)
+### Budget Plans (Diff/Overlay Model)
 
-Budget Plans allow users to create independent copies of their entire budget for scenario planning without affecting the real budget.
+Budget Plans are **overlays on top of the real budget**, not independent copies. The real budget (`BudgetPlanId IS NULL`) is the single source of truth; plans store only per-field overrides and plan-only additions on top.
 
-**Entity**: `BudgetPlan` - Id, Name, Description, IsActive, CreatedDate, UpdatedDate, navigation properties to all core entities
+When a user updates the real budget (e.g., changing an expense amount), every plan automatically sees the new value — unless the plan has its own override on that specific field. This is the key behavior change from the previous deep-copy model.
 
-**Plan Isolation**: All core entities (Account, Expense, Income, Transfer, Category, RecurringItemException) have a nullable `BudgetPlanId` FK:
-- `BudgetPlanId == null` → real budget data
-- `BudgetPlanId == planId` → plan-specific data
-- **Global Query Filters** on `BudgetDbContext` automatically scope all queries to the active plan context (`e.BudgetPlanId == CurrentPlanId`)
-- Use `FindUnfilteredAsync()` to bypass query filters when querying across plan boundaries
+#### Entity Categories in Plan Context
 
-**Services**:
-- **PlanContextService** (`IPlanContextService`): Scoped service tracking which plan is active. `SetActivePlan(id, name)` switches context. Fires `OnPlanChanged` event for UI updates.
-- **BudgetPlanService** (`IBudgetPlanService`): CRUD for plans plus data copying and applying
-  - `CreatePlanAsync()`: Creates plan and deep-copies all real budget data with FK remapping (categories, accounts with TPT inheritance, expenses, incomes, transfers, recurring item exceptions)
-  - `ApplyPlanAsync()`: Archives real budget as new plan, moves plan data to real budget, deletes applied plan
-  - `DeletePlanAsync()`: Cascade deletes plan and all associated data
-  - `RenamePlanAsync()`: Validates name uniqueness
-- **BudgetAnalysisService** (`IBudgetAnalysisService`): Analyzes budget by normalizing all recurring items to monthly amounts and grouping by `CategoryType` (Income, Fixed, Flexible, Savings, Investing, Exempt). Calculates allocation percentages excluding exempt items.
+Five categories of data exist in plan context:
 
-**Data Copying Details** (in `CopyRealBudgetToPlanAsync`):
-- Categories and Accounts are copied first (with `SaveChangesAsync` after each to get new IDs)
-- ID maps track old→new IDs for FK remapping
-- Expenses, Incomes, Transfers are copied with remapped CategoryId and AccountId FKs
-- RecurringItemExceptions are copied with remapped `ItemId` based on `ItemType` ("Expense"→expenseIdMap, "Income"→incomeIdMap, "Transfer"→transferIdMap)
-- Account TPT inheritance is preserved (CreditCardAccount, LoanAccount, SavingsAccount, CheckingAccount)
+| Category | Storage | When in plan, visible? |
+|---|---|---|
+| Real entity | `Expense.BudgetPlanId = null` (etc.) | Yes (unless tombstoned in this plan) |
+| Plan-only addition | `Expense.BudgetPlanId = planId` | Yes, only in this plan |
+| Field override on real | `ExpenseOverride` row, FK to real Expense | Applied at read time when in this plan |
+| Tombstone on real | `ExpenseOverride` row with `IsTombstone = true` | Hides the real entity in this plan |
+| Plan exception (skip/lock) | `RecurringItemException.BudgetPlanId = planId` | Plan-scoped (each plan independent) |
+
+**Entities with overlay support** (per-field overrides + tombstone): Account, Expense, Income, Transfer (and the TPT Account subclasses CheckingAccount, SavingsAccount, CreditCardAccount, LoanAccount).
+
+**Entities with plan-scoping only** (no overlay): RecurringItemException (plans own their own skips/locks independently).
+
+**Shared reference data** (always real, never plan-scoped): Category. Categories are global; creating, editing, or deleting one always operates on the real-budget row regardless of plan context. Per-entity category assignment (e.g., `Expense.CategoryId`) can still be overridden in a plan via the normal override mechanism on Expense/Income/Transfer.
+
+#### Override Entities (`BudgetApp.Core/Entities/`)
+
+`ExpenseOverride`, `IncomeOverride`, `TransferOverride`, `AccountOverride` — one row per `(BudgetPlanId, TargetEntityId)`. Schema:
+- `BudgetPlanId` FK → BudgetPlan (cascade delete)
+- `[Target]Id` FK → real entity (cascade delete)
+- `IsTombstone` bool — true means hide the real entity in this plan
+- Every overridable real-entity field mirrored as **nullable**
+- `OverriddenFields` CSV — names of fields intentionally overridden. A field counts as overridden iff it appears in the CSV, regardless of whether the column value is null. This disambiguates "set to null" from "inherit real value."
+
+`AccountOverride` is denormalized: one table holds every overridable field from all Account subclasses (CheckingAccount/SavingsAccount/CreditCardAccount/LoanAccount), all nullable. Service-layer logic ensures subclass-specific overrides only apply to the matching subclass.
+
+#### Global Query Filters
+
+- Overlay entities (`Account`, `Expense`, `Income`, `Transfer`, `Category`): `BudgetPlanId == null || BudgetPlanId == CurrentPlanId` — real + active plan visible.
+- `RecurringItemException`: `BudgetPlanId == CurrentPlanId` — strict plan-scoping at the filter level (keeps the write path safe: skip/lock/unskip/unlock only ever touch plan-scoped rows). Read-time inheritance of real-budget exceptions into plans is layered on top by the projection loader, NOT the filter — see **RecurringItemException Behavior** below.
+- Override tables (`*Override`): `BudgetPlanId == CurrentPlanId` — only the active plan's overrides visible.
+
+#### Services
+
+- **`IPlanContextService` / `PlanContextService`**: Scoped service tracking the active plan. `SetActivePlan(id, name)` switches; `OnPlanChanged` event for UI updates.
+- **`IPlanOverlayService` / `PlanOverlayService`**: Stateless pure-merge helper. Methods:
+  - `MergeExpenses(reals, planOnly, overrides) → IReadOnlyList<Expense>` (similar for Income/Transfer/Account). Returns **cloned** entities, never tracked EF instances.
+  - Static helpers: `ParseOverriddenFields(csv)`, `SerializeOverriddenFields(set)`, `DiffField(...)` overloads.
+- **`IBudgetPlanService` / `BudgetPlanService`**:
+  - `CreatePlanAsync(name, desc)`: Inserts a single BudgetPlan row. No data copy.
+  - `ClonePlanAsync(sourceId, name)`: Copies override rows + plan-only entities + plan-scoped RecurringItemExceptions from source to new plan. Real budget untouched.
+  - `ApplyPlanAsync(planId)`: For each plan override → if tombstone, hard-delete real entity; else copy override fields into real entity. Promotes plan-only entities to real (sets `BudgetPlanId = null`). Deletes plan (cascades remaining overrides/exceptions). **No archive plan is created.**
+  - `DeletePlanAsync(planId)`: Cascade deletes the plan; FK cascades take care of overrides, plan-only entities, and exceptions.
+  - `RenamePlanAsync(planId, newName)`: Unchanged; validates uniqueness.
+
+#### Service-Layer Read/Write Routing
+
+`ExpenseService`, `IncomeService`, `TransferService`, `AccountService` each:
+- **Read methods** (`GetAllXxxAsync`, `GetXxxByIdAsync`): Load real + plan-only entities via the (loosened) query filter, fetch overrides, call `IPlanOverlayService.MergeXxx`. Returns merged DTOs.
+- **Update methods** (`UpdateXxxAsync`): If no plan active OR target is plan-only, mutate the entity directly. If plan active AND target is real, upsert an `XxxOverride` row containing only the fields that differ from real (tracked via `OverriddenFields` CSV).
+- **Delete methods** (`DeleteXxxAsync`): No plan / plan-only → hard-delete. Plan + real target → upsert a tombstone override.
+- **Create methods** (`CreateXxxAsync`): Tag new entity with `BudgetPlanId = _planContext.ActivePlanId` (real if no plan, plan-only otherwise).
+
+`ProjectionService` uses overlay-aware private loaders (`LoadMergedExpensesAsync`, `LoadMergedAccountByIdAsync`, etc.) so projections in plan context reflect overrides automatically.
+
+#### Migration
+
+The `20260516_AddPlanOverlayTablesAndWipeExistingPlans` migration creates the four override tables AND wipes all pre-existing plan data (`DELETE FROM ... WHERE BudgetPlanId IS NOT NULL` on each entity, plus `DELETE FROM BudgetPlans`). Real budget is preserved. This is destructive and intentional — old deep-copy plan rows are incompatible with the new model.
+
+#### RecurringItemException Behavior
+
+Real-budget skips and locks are **inherited into every plan** at projection time, mirroring how field overrides inherit real entities. Real-budget exceptions are authoritative: a plan can never override or remove them, and they never see plan-created exceptions in return.
+
+- **Read path (inheritance):** `ProjectionService.LoadMergedExceptionsAsync()` is the single load point for all three projection consumers (`GetAllAccountsProjectionAsync`, `GetAccountProjectionAsync`, `GenerateProjectedTransactionsInMemory`). In real-budget context it returns `GetActiveExceptionsAsync()` (filter already yields only `BudgetPlanId == null`). In plan context it reads real + plan exceptions via `FindUnfilteredAsync` (bypassing the strict filter) and unions them through `IPlanOverlayService.MergeExceptions(reals, planOnly)`. The merge emits every real row, then each plan row whose occurrence key — `(ItemType, ItemId, SkipDate.Date, AccountId)` — isn't already excepted on the real budget (real wins on collision).
+- **Write path (plan-scoped):** `SkipProjectedItemAsync` / `LockProjectedAmountAsync` / `UnskipProjectedItemAsync` / `UnlockProjectedAmountAsync` are unchanged. They resolve existing rows via `GetExceptionAsync`, which goes through the strict global filter, so when a plan is active they can only ever create/modify rows with `BudgetPlanId = ActivePlanId` — never the real (`null`) rows. A plan may still add its own skip/lock on an occurrence the real budget hasn't excepted. (Consequence: the un-skip button in a plan is a no-op on an *inherited* real skip — real exceptions are authoritative by design.)
+- **Cloning:** `ClonePlanAsync` still copies only plan-scoped (`BudgetPlanId == sourcePlanId`) exception rows; real rows are inherited at read time, never copied.
+
+No schema change was required — this is a pure read-time union (no tombstone/removal marker on `RecurringItemException`).
 
 **DbContext Factory Pattern**: `Program.cs` uses `AddDbContextFactory<BudgetDbContext>` instead of `AddDbContext` to prevent concurrent operation errors in Blazor Server. Each `UnitOfWork` creates its own DbContext from the factory.
 

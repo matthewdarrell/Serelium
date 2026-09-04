@@ -1,0 +1,206 @@
+@page "/admin/users"
+@using BudgetApp.Core.Interfaces
+@inject IUserAdministrationService Users
+@inject IWorkspaceContext Workspace
+@inject NavigationManager Nav
+@rendermode InteractiveServer
+
+<PageTitle>Admin — Users</PageTitle>
+
+@if (!Workspace.IsSystemAdmin)
+{
+    <p>System admin only.</p>
+}
+else
+{
+    <div class="container-fluid">
+        <h1>Users</h1>
+        <p class="text-secondary">Create a user with a new empty budget, or add someone to an existing workspace.</p>
+
+        @if (!string.IsNullOrEmpty(error))
+        {
+            <div class="alert alert-danger">@error</div>
+        }
+        @if (!string.IsNullOrEmpty(success))
+        {
+            <div class="alert alert-success">@success</div>
+        }
+
+        <div class="card mb-4">
+            <div class="card-body">
+                <h2 class="h5">New user</h2>
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-3">
+                        <label class="form-label">Username</label>
+                        <input class="form-control" @bind="newUserName" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Password</label>
+                        <input class="form-control" type="password" @bind="newPassword" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Workspace</label>
+                        <select class="form-select" @bind="createMode">
+                            <option value="new">New empty budget</option>
+                            @foreach (var ws in workspaces)
+                            {
+                                <option value="@ws.Id">Add to @ws.Name</option>
+                            }
+                        </select>
+                    </div>
+                    @if (createMode == "new")
+                    {
+                        <div class="col-md-2">
+                            <label class="form-label">Budget name</label>
+                            <input class="form-control" @bind="newWorkspaceName" placeholder="optional" />
+                        </div>
+                    }
+                    <div class="col-md-1">
+                        <button class="btn btn-primary" @onclick="CreateAsync">Create</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <table class="table table-hover">
+            <thead>
+                <tr>
+                    <th>Username</th>
+                    <th>Workspace</th>
+                    <th>Owner</th>
+                    <th>Admin</th>
+                    <th>Locked</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var user in users)
+                {
+                    <tr>
+                        <td>@user.UserName</td>
+                        <td>@user.WorkspaceName</td>
+                        <td>@(user.IsOwner ? "yes" : "")</td>
+                        <td>@(user.IsSystemAdmin ? "yes" : "")</td>
+                        <td>@(user.IsLockedOut ? "yes" : "")</td>
+                        <td>
+                            @if (!user.IsSystemAdmin)
+                            {
+                                <button class="btn btn-sm btn-outline-warning me-1" @onclick="() => ToggleLockAsync(user)">
+                                    @(user.IsLockedOut ? "Unlock" : "Lock")
+                                </button>
+                            }
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => ShowReset(user)">Reset password</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @if (resetUser != null)
+    {
+        <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,.5);">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Reset password for @resetUser.UserName</h5>
+                        <button type="button" class="btn-close" @onclick="() => resetUser = null"></button>
+                    </div>
+                    <div class="modal-body">
+                        <input class="form-control" type="password" @bind="resetPassword" placeholder="New password" />
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" @onclick="() => resetUser = null">Cancel</button>
+                        <button class="btn btn-primary" @onclick="ResetAsync">Save</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private List<UserListItem> users = new();
+    private List<WorkspaceOption> workspaces = new();
+    private string newUserName = "";
+    private string newPassword = "";
+    private string newWorkspaceName = "";
+    private string createMode = "new";
+    private string? error;
+    private string? success;
+    private UserListItem? resetUser;
+    private string resetPassword = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Workspace.IsSystemAdmin)
+            return;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        users = (await Users.ListAllUsersAsync()).ToList();
+        workspaces = (await Users.ListWorkspacesAsync()).ToList();
+    }
+
+    private async Task CreateAsync()
+    {
+        error = success = null;
+        try
+        {
+            if (createMode == "new")
+                await Users.CreateUserWithNewWorkspaceAsync(newUserName, newPassword, newWorkspaceName);
+            else if (int.TryParse(createMode, out var workspaceId))
+                await Users.AddUserToWorkspaceAsync(newUserName, newPassword, workspaceId);
+            else
+                throw new InvalidOperationException("Pick a workspace.");
+
+            success = $"Created {newUserName}.";
+            newUserName = newPassword = newWorkspaceName = "";
+            createMode = "new";
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private void ShowReset(UserListItem user)
+    {
+        resetUser = user;
+        resetPassword = "";
+    }
+
+    private async Task ResetAsync()
+    {
+        if (resetUser == null)
+            return;
+        error = success = null;
+        try
+        {
+            await Users.ResetPasswordAsync(resetUser.Id, resetPassword);
+            success = $"Password updated for {resetUser.UserName}.";
+            resetUser = null;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task ToggleLockAsync(UserListItem user)
+    {
+        error = success = null;
+        try
+        {
+            await Users.SetLockedOutAsync(user.Id, !user.IsLockedOut);
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+}

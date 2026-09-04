@@ -10,4 +10,5 @@ public interface IBudgetPlanService
     Task DeletePlanAsync(int planId);
     Task<BudgetPlan> RenamePlanAsync(int planId, string newName);
     Task ApplyPlanAsync(int planId);
+    Task<BudgetPlan> ClonePlanAsync(int sourcePlanId, string name, string? description = null);
 }

@@ -29,9 +29,9 @@ public class ExpenseServiceTests : IDisposable
 
         _context = new BudgetDbContext(options);
         _unitOfWork = new UnitOfWork(_context);
-        _expenseService = new ExpenseService(_unitOfWork);
-        _categoryService = new CategoryService(_unitOfWork);
-        _accountService = new AccountService(_unitOfWork);
+        _expenseService = new ExpenseService(_unitOfWork, new PlanContextService(), new PlanOverlayService());
+        _categoryService = new CategoryService(_unitOfWork, new PlanContextService());
+        _accountService = new AccountService(_unitOfWork, new PlanContextService(), new PlanOverlayService());
     }
 
     public void Dispose()
@@ -258,13 +258,23 @@ public class ExpenseServiceTests : IDisposable
     public async Task UserViewsUpcomingExpenses_ShouldShowWithinDaysAhead()
     {
         // Arrange - User has expenses with different due dates
+        // Use yesterday as StartDate so NextDueDate (~1 month ago + 1 month) always falls within 31 days
+        // (any calendar month is at most 31 days, so today-1+1month <= today+30 always)
         var category = await CreateCategoryAsync();
-        var expense = await CreateExpenseAsync(category, name: "Upcoming");
+        await _expenseService.CreateExpenseAsync(new Expense
+        {
+            Name = "Upcoming",
+            Amount = 100m,
+            CategoryId = category.Id,
+            StartDate = DateTime.Today.AddDays(-1),
+            Frequency = "Monthly",
+            IsActive = true
+        });
 
-        // Act - User views upcoming expenses for next 30 days
-        var upcoming = await _expenseService.GetUpcomingExpensesAsync(30);
+        // Act - User views upcoming expenses for next 31 days
+        var upcoming = await _expenseService.GetUpcomingExpensesAsync(31);
 
-        // Assert - Should include expenses due within 30 days
+        // Assert - Should include expenses due within 31 days
         Assert.NotEmpty(upcoming);
     }
 

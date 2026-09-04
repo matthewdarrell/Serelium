@@ -1,16 +1,20 @@
 using System.Text.Json.Serialization;
+using BudgetApp.Core.Common;
+using BudgetApp.Core.Interfaces;
 
 namespace BudgetApp.Core.Entities;
 
-public class Income
+public class Income : IWorkspaceScoped
 {
     public int Id { get; set; }
+    public int WorkspaceId { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public decimal Amount { get; set; }
     public DateTime StartDate { get; set; }
     public DateTime? EndDate { get; set; }
     public string Frequency { get; set; } = string.Empty; // Monthly, Weekly, Yearly, Biweekly, etc.
+    public int? FrequencyInterval { get; set; } // Multiplier on Frequency unit (e.g. Weekly + 3 = every 3 weeks); null/1 = every unit
     public bool IsAutoPay { get; set; }
 
     // Computed property - always calculated on-the-fly, never stored
@@ -58,15 +62,7 @@ public class Income
         var nextDue = StartDate;
         while (nextDue <= today)
         {
-            nextDue = Frequency.ToLower() switch
-            {
-                "monthly" => nextDue.AddMonths(1),
-                "weekly" => nextDue.AddDays(7),
-                "biweekly" => nextDue.AddDays(14),
-                "yearly" => nextDue.AddYears(1),
-                "quarterly" => nextDue.AddMonths(3),
-                _ => DateTime.MaxValue // Unknown frequency, treat as one-time
-            };
+            nextDue = RecurrenceCalculator.NextOccurrence(nextDue, Frequency, FrequencyInterval);
 
             // Don't go past end date
             if (EndDate.HasValue && nextDue > EndDate.Value)

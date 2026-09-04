@@ -41,6 +41,24 @@ public class Repository<T> : IRepository<T> where T : class
         return await _dbSet.FirstOrDefaultAsync(predicate);
     }
 
+    public virtual async Task<T?> GetByIdNoTrackingAsync(int id)
+    {
+        return await _dbSet.AsNoTracking().FirstOrDefaultAsync(BuildIdPredicate(id));
+    }
+
+    public virtual async Task<IEnumerable<T>> GetAllNoTrackingAsync()
+    {
+        return await _dbSet.AsNoTracking().ToListAsync();
+    }
+
+    private static Expression<Func<T, bool>> BuildIdPredicate(int id)
+    {
+        var param = Expression.Parameter(typeof(T), "e");
+        var idProp = Expression.Property(param, "Id");
+        var idConst = Expression.Constant(id);
+        return Expression.Lambda<Func<T, bool>>(Expression.Equal(idProp, idConst), param);
+    }
+
     public virtual async Task<T> AddAsync(T entity)
     {
         await _dbSet.AddAsync(entity);

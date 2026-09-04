@@ -5,6 +5,7 @@ using BudgetApp.Core.Interfaces;
 using BudgetApp.Infrastructure.Data;
 using BudgetApp.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 
 namespace BudgetApp.Tests.Services;
@@ -16,21 +17,36 @@ public class BudgetAnalysisServiceTests : IDisposable
 {
     private readonly BudgetDbContext _context;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly PlanContextService _planContext = new();
+    private readonly PlanOverlayService _overlay = new();
     private readonly BudgetAnalysisService _analysisService;
     private readonly CategoryService _categoryService;
     private readonly AccountService _accountService;
+    private readonly ExpenseService _expenseService;
+    private readonly IncomeService _incomeService;
+    private readonly TransferService _transferService;
 
     public BudgetAnalysisServiceTests()
     {
         var options = new DbContextOptionsBuilder<BudgetDbContext>()
             .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
+            .ConfigureWarnings(x => x.Ignore(InMemoryEventId.TransactionIgnoredWarning))
             .Options;
 
         _context = new BudgetDbContext(options);
         _unitOfWork = new UnitOfWork(_context);
-        _analysisService = new BudgetAnalysisService(_unitOfWork);
-        _categoryService = new CategoryService(_unitOfWork);
-        _accountService = new AccountService(_unitOfWork);
+        _expenseService = new ExpenseService(_unitOfWork, _planContext, _overlay);
+        _incomeService = new IncomeService(_unitOfWork, _planContext, _overlay);
+        _transferService = new TransferService(_unitOfWork, _planContext, _overlay);
+        _analysisService = new BudgetAnalysisService(_expenseService, _incomeService, _transferService);
+        _categoryService = new CategoryService(_unitOfWork, _planContext);
+        _accountService = new AccountService(_unitOfWork, _planContext, _overlay);
+    }
+
+    private void SwitchToPlan(int? planId, string name = "Plan")
+    {
+        _context.SetPlanContext(planId);
+        _planContext.SetActivePlan(planId, planId.HasValue ? name : null);
     }
 
     public void Dispose()
@@ -139,9 +155,123 @@ public class BudgetAnalysisServiceTests : IDisposable
         Assert.Equal(100m, result);
     }
 
+    [Fact]
+    public void NormalizeToMonthly_WithInterval_DividesByInterval()
+    {
+        // Every 2 months at $100 = $50/month
+        Assert.Equal(50m, _analysisService.NormalizeToMonthly(100m, "Monthly", 2));
+    }
+
+    #endregion
+
+    #region Interval-aware analysis pipeline
+
+    [Fact]
+    public async Task UserViewsAnalysis_ExpenseEveryTwoMonths_NormalizesToHalfMonthly()
+    {
+        // Arrange - a $100 expense that recurs every 2 months
+        var expenseCategory = await CreateCategoryAsync("Subscriptions", CategoryType.Fixed);
+        var account = await CreateAccountAsync();
+        var expense = new Expense
+        {
+            Name = "Autoship",
+            Amount = 100m,
+            CategoryId = expenseCategory.Id,
+            PaymentAccountId = account.Id,
+            StartDate = DateTime.UtcNow.Date,
+            Frequency = "Monthly",
+            FrequencyInterval = 2,
+            IsActive = true
+        };
+        await _unitOfWork.Expenses.AddAsync(expense);
+        await _unitOfWork.SaveChangesAsync();
+
+        // Act
+        var analysis = await _analysisService.GetBudgetAnalysisAsync();
+
+        // Assert - monthly-equivalent is $50, not $100
+        var section = analysis.Sections.Single(s => s.Type == CategoryType.Fixed);
+        var item = section.Categories.SelectMany(c => c.Items).Single(i => i.Name == "Autoship");
+        Assert.Equal(50m, item.MonthlyAmount);
+        Assert.Equal(50m, section.SectionTotal);
+        // The interval must reach the DTO so the UI can describe it as "Every 2 months".
+        Assert.Equal(2, item.FrequencyInterval);
+    }
+
     #endregion
 
     #region GetBudgetAnalysisAsync
+
+    [Fact]
+    public async Task UserViewsAnalysis_CategoryUsedByExpenseAndTransfer_ShouldNotDuplicateCategory()
+    {
+        // Arrange - reproduce the production DI setup where each entity service gets its
+        // OWN DbContext (DbContextFactory pattern). All contexts share one InMemory database
+        // name, so they read the same rows but each has its own identity map. A category used
+        // by both an Expense and a Transfer therefore materializes as two distinct Category
+        // instances - the exact condition that previously split it into duplicate groups.
+        var dbName = Guid.NewGuid().ToString();
+        DbContextOptions<BudgetDbContext> BuildOptions() =>
+            new DbContextOptionsBuilder<BudgetDbContext>()
+                .UseInMemoryDatabase(databaseName: dbName)
+                .ConfigureWarnings(x => x.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+                .Options;
+
+        var planContext = new PlanContextService();
+        var overlay = new PlanOverlayService();
+
+        // Seed one category plus an expense and a transfer that both reference it.
+        using (var seedContext = new BudgetDbContext(BuildOptions()))
+        {
+            var seedUow = new UnitOfWork(seedContext);
+            var category = new Category
+            {
+                Name = "Credit Card Repayment",
+                Type = CategoryType.Flexible,
+                Color = "#123456",
+                IsActive = true
+            };
+            await seedUow.Categories.AddAsync(category);
+            await seedUow.SaveChangesAsync();
+
+            await seedUow.Expenses.AddAsync(new Expense
+            {
+                Name = "CC Interest",
+                Amount = 100m,
+                CategoryId = category.Id,
+                StartDate = DateTime.UtcNow.Date,
+                Frequency = "Monthly",
+                IsActive = true
+            });
+            await seedUow.Transfers.AddAsync(new Transfer
+            {
+                Name = "CC Payment",
+                Amount = 200m,
+                CategoryId = category.Id,
+                StartDate = DateTime.UtcNow.Date,
+                Frequency = "Monthly",
+                IsActive = true
+            });
+            await seedUow.SaveChangesAsync();
+        }
+
+        // Each entity service is backed by its own context/identity map.
+        var expenseService = new ExpenseService(new UnitOfWork(new BudgetDbContext(BuildOptions())), planContext, overlay);
+        var incomeService = new IncomeService(new UnitOfWork(new BudgetDbContext(BuildOptions())), planContext, overlay);
+        var transferService = new TransferService(new UnitOfWork(new BudgetDbContext(BuildOptions())), planContext, overlay);
+        var analysisService = new BudgetAnalysisService(expenseService, incomeService, transferService);
+
+        // Act
+        var analysis = await analysisService.GetBudgetAnalysisAsync();
+
+        // Assert - the category appears exactly once, combining both items.
+        var section = analysis.Sections.Single(s => s.Type == CategoryType.Flexible);
+        var group = Assert.Single(section.Categories);
+        Assert.Equal("Credit Card Repayment", group.CategoryName);
+        Assert.Equal(2, group.Items.Count);
+        Assert.Contains(group.Items, i => i.Name == "CC Interest");
+        Assert.Contains(group.Items, i => i.Name == "CC Payment");
+    }
 
     [Fact]
     public async Task UserViewsBudgetAnalysis_WithNoItems_ShouldReturnEmptyAnalysis()
@@ -379,6 +509,179 @@ public class BudgetAnalysisServiceTests : IDisposable
         Assert.Equal(0m, analysis.TotalMonthlyIncome);
         var fixedSection = analysis.Sections.First(s => s.Type == CategoryType.Fixed);
         Assert.Equal(0m, fixedSection.PercentageOfIncome);
+    }
+
+    #endregion
+
+    #region Percentage Of Income — Category and Item
+
+    [Fact]
+    public async Task UserViewsBudgetAnalysis_CategoryAndItem_ShowPercentageOfIncome()
+    {
+        // Arrange - 5000 income, 1000 in Rent category, 500 in Insurance category
+        var account = await CreateAccountAsync();
+        var incomeCat = await CreateCategoryAsync("Salary", CategoryType.Income);
+        var rentCat = await CreateCategoryAsync("Rent", CategoryType.Fixed);
+        var insCat = await CreateCategoryAsync("Insurance", CategoryType.Fixed);
+
+        await CreateIncomeAsync(incomeCat.Id, account.Id, "Salary", 5000m);
+        await CreateExpenseAsync(rentCat.Id, account.Id, "Apartment", 1000m);
+        await CreateExpenseAsync(insCat.Id, account.Id, "Car Insurance", 500m);
+
+        // Act
+        var analysis = await _analysisService.GetBudgetAnalysisAsync();
+        var fixedSection = analysis.Sections.First(s => s.Type == CategoryType.Fixed);
+        var rentGroup = fixedSection.Categories.First(c => c.CategoryName == "Rent");
+        var insGroup = fixedSection.Categories.First(c => c.CategoryName == "Insurance");
+
+        // Assert - category-level percentages
+        Assert.Equal(20m, rentGroup.PercentageOfIncome); // 1000/5000
+        Assert.Equal(10m, insGroup.PercentageOfIncome);  // 500/5000
+
+        // Item-level percentages
+        Assert.Equal(20m, rentGroup.Items.Single().PercentageOfIncome);
+        Assert.Equal(10m, insGroup.Items.Single().PercentageOfIncome);
+    }
+
+    [Fact]
+    public async Task UserViewsBudgetAnalysis_IncomeAndExempt_OmitCategoryAndItemPercentage()
+    {
+        // Arrange
+        var account = await CreateAccountAsync();
+        var incomeCat = await CreateCategoryAsync("Salary", CategoryType.Income);
+        var exemptCat = await CreateCategoryAsync("Mortgage", CategoryType.Exempt);
+
+        await CreateIncomeAsync(incomeCat.Id, account.Id, "Salary", 5000m);
+        await CreateExpenseAsync(exemptCat.Id, account.Id, "Mortgage", 1500m);
+
+        // Act
+        var analysis = await _analysisService.GetBudgetAnalysisAsync();
+        var incomeGroup = analysis.Sections.First(s => s.Type == CategoryType.Income).Categories.Single();
+        var exemptGroup = analysis.Sections.First(s => s.Type == CategoryType.Exempt).Categories.Single();
+
+        // Assert - null at category and item level (matches section convention)
+        Assert.Null(incomeGroup.PercentageOfIncome);
+        Assert.Null(incomeGroup.Items.Single().PercentageOfIncome);
+        Assert.Null(exemptGroup.PercentageOfIncome);
+        Assert.Null(exemptGroup.Items.Single().PercentageOfIncome);
+    }
+
+    [Fact]
+    public async Task UserViewsBudgetAnalysis_ZeroIncome_CategoryAndItemPercentageAreZero()
+    {
+        // Arrange - no income, only expense
+        var account = await CreateAccountAsync();
+        var fixedCat = await CreateCategoryAsync("Housing", CategoryType.Fixed);
+        await CreateExpenseAsync(fixedCat.Id, account.Id, "Rent", 1500m);
+
+        // Act
+        var analysis = await _analysisService.GetBudgetAnalysisAsync();
+        var group = analysis.Sections.First(s => s.Type == CategoryType.Fixed).Categories.Single();
+
+        // Assert - zero rather than divide-by-zero (matches section convention)
+        Assert.Equal(0m, group.PercentageOfIncome);
+        Assert.Equal(0m, group.Items.Single().PercentageOfIncome);
+    }
+
+    #endregion
+
+    #region Plan Context
+
+    private async Task<BudgetPlan> CreatePlanAsync(string name = "My Plan")
+    {
+        var plan = new BudgetPlan { Name = name, IsActive = true, CreatedDate = DateTime.UtcNow };
+        await _unitOfWork.BudgetPlans.AddAsync(plan);
+        await _unitOfWork.SaveChangesAsync();
+        return plan;
+    }
+
+    [Fact]
+    public async Task UserCreatesPlanWithExpenseAmountOverride_AnalysisReflectsOverride()
+    {
+        // Arrange - real budget has Rent at $100/mo
+        var account = await CreateAccountAsync();
+        var fixedCategory = await CreateCategoryAsync("Housing", CategoryType.Fixed);
+        await CreateExpenseAsync(fixedCategory.Id, account.Id, "Rent", 100m);
+
+        var plan = await CreatePlanAsync();
+
+        // Switch to plan context THEN fetch — overlay returns a merged clone, safe to mutate
+        SwitchToPlan(plan.Id);
+        var planRent = (await _expenseService.GetAllExpensesAsync()).First(e => e.Name == "Rent");
+        planRent.Amount = 150m;
+        await _expenseService.UpdateExpenseAsync(planRent);
+
+        // Act - analysis in plan context
+        var planAnalysis = await _analysisService.GetBudgetAnalysisAsync();
+
+        // Assert - plan view sees $150
+        var planFixed = planAnalysis.Sections.First(s => s.Type == CategoryType.Fixed);
+        Assert.Equal(150m, planFixed.SectionTotal);
+
+        // Switch back to real budget
+        SwitchToPlan(null);
+        var realAnalysis = await _analysisService.GetBudgetAnalysisAsync();
+        var realFixed = realAnalysis.Sections.First(s => s.Type == CategoryType.Fixed);
+        Assert.Equal(100m, realFixed.SectionTotal);
+    }
+
+    [Fact]
+    public async Task UserTombstonesExpenseInPlan_AnalysisExcludesIt()
+    {
+        // Arrange - real expense
+        var account = await CreateAccountAsync();
+        var fixedCategory = await CreateCategoryAsync("Housing", CategoryType.Fixed);
+        await CreateExpenseAsync(fixedCategory.Id, account.Id, "Rent", 1500m);
+
+        var realRent = (await _expenseService.GetAllExpensesAsync()).First(e => e.Name == "Rent");
+        var plan = await CreatePlanAsync();
+
+        // Switch to plan and delete (creates tombstone)
+        SwitchToPlan(plan.Id);
+        await _expenseService.DeleteExpenseAsync(realRent.Id);
+
+        // Act - analysis in plan context
+        var planAnalysis = await _analysisService.GetBudgetAnalysisAsync();
+
+        // Assert - plan view has no Fixed section (expense tombstoned)
+        Assert.DoesNotContain(planAnalysis.Sections, s => s.Type == CategoryType.Fixed);
+
+        // Real budget still sees it
+        SwitchToPlan(null);
+        var realAnalysis = await _analysisService.GetBudgetAnalysisAsync();
+        var realFixed = realAnalysis.Sections.First(s => s.Type == CategoryType.Fixed);
+        Assert.Equal(1500m, realFixed.SectionTotal);
+    }
+
+    [Fact]
+    public async Task UserAddsPlanOnlyIncome_AnalysisIncludesItOnlyInPlan()
+    {
+        // Arrange - empty real budget
+        var account = await CreateAccountAsync();
+        var incomeCategory = await CreateCategoryAsync("Salary", CategoryType.Income);
+        var plan = await CreatePlanAsync();
+
+        // Switch to plan, create plan-only income via the service so it's tagged with BudgetPlanId
+        SwitchToPlan(plan.Id);
+        await _incomeService.CreateIncomeAsync(new Income
+        {
+            Name = "Side Gig",
+            Amount = 2000m,
+            CategoryId = incomeCategory.Id,
+            DepositAccountId = account.Id,
+            StartDate = DateTime.UtcNow.Date,
+            Frequency = "Monthly",
+            IsActive = true
+        });
+
+        // Act - analysis in plan sees the new income
+        var planAnalysis = await _analysisService.GetBudgetAnalysisAsync();
+        Assert.Equal(2000m, planAnalysis.TotalMonthlyIncome);
+
+        // Real budget doesn't
+        SwitchToPlan(null);
+        var realAnalysis = await _analysisService.GetBudgetAnalysisAsync();
+        Assert.Equal(0m, realAnalysis.TotalMonthlyIncome);
     }
 
     #endregion

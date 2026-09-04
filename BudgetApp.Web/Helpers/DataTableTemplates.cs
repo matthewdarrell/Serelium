@@ -48,7 +48,9 @@ public static class DataTableTemplates
         Action<T> onEdit,
         Action<T> onDelete,
         string editText = "Edit",
-        string deleteText = "Delete")
+        string deleteText = "Delete",
+        Action<T>? onDuplicate = null,
+        string duplicateText = "Duplicate")
     {
         return item => builder =>
         {
@@ -66,14 +68,27 @@ public static class DataTableTemplates
             builder.AddContent(8, $" {editText}");
             builder.CloseElement();
 
+            // Duplicate button (optional)
+            if (onDuplicate != null)
+            {
+                builder.OpenElement(9, "button");
+                builder.AddAttribute(10, "class", "btn btn-sm btn-outline-secondary");
+                builder.AddAttribute(11, "onclick", () => onDuplicate(item));
+                builder.OpenElement(12, "i");
+                builder.AddAttribute(13, "class", "bi bi-copy");
+                builder.CloseElement();
+                builder.AddContent(14, $" {duplicateText}");
+                builder.CloseElement();
+            }
+
             // Delete button
-            builder.OpenElement(9, "button");
-            builder.AddAttribute(10, "class", "btn btn-sm btn-outline-danger");
-            builder.AddAttribute(11, "onclick", () => onDelete(item));
-            builder.OpenElement(12, "i");
-            builder.AddAttribute(13, "class", "bi bi-trash");
+            builder.OpenElement(15, "button");
+            builder.AddAttribute(16, "class", "btn btn-sm btn-outline-danger");
+            builder.AddAttribute(17, "onclick", () => onDelete(item));
+            builder.OpenElement(18, "i");
+            builder.AddAttribute(19, "class", "bi bi-trash");
             builder.CloseElement();
-            builder.AddContent(14, $" {deleteText}");
+            builder.AddContent(20, $" {deleteText}");
             builder.CloseElement();
 
             builder.CloseElement(); // Close btn-group

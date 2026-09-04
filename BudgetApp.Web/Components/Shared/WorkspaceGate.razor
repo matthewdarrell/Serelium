@@ -1,0 +1,38 @@
+@using System.Security.Claims
+@using BudgetApp.Core.Interfaces
+@using BudgetApp.Infrastructure.Identity
+@inject IWorkspaceContext WorkspaceContext
+@inject AuthenticationStateProvider AuthState
+
+@if (_ready)
+{
+    @ChildContent
+}
+
+@code {
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private bool _ready;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthState.GetAuthenticationStateAsync();
+        var user = state.User;
+        if (user.Identity?.IsAuthenticated == true)
+        {
+            var workspaceClaim = user.FindFirst(WorkspaceClaimTypes.WorkspaceId)?.Value;
+            var userId = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+            if (int.TryParse(workspaceClaim, out var workspaceId) && workspaceId > 0)
+            {
+                WorkspaceContext.Set(
+                    workspaceId,
+                    userId,
+                    user.HasClaim(WorkspaceClaimTypes.IsSystemAdmin, "true"),
+                    user.HasClaim(WorkspaceClaimTypes.IsWorkspaceOwner, "true"));
+            }
+        }
+
+        _ready = true;
+    }
+}

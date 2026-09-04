@@ -1,11 +1,13 @@
 using System.Text.Json.Serialization;
 using BudgetApp.Core.Enums;
+using BudgetApp.Core.Interfaces;
 
 namespace BudgetApp.Core.Entities;
 
-public class Category
+public class Category : IWorkspaceScoped
 {
     public int Id { get; set; }
+    public int WorkspaceId { get; set; }
     public string Name { get; set; } = string.Empty;
     public CategoryType Type { get; set; } = CategoryType.Flexible;
     public string Description { get; set; } = string.Empty;

@@ -1,0 +1,105 @@
+@page "/workspace-users"
+@using BudgetApp.Core.Interfaces
+@inject IUserAdministrationService Users
+@inject IWorkspaceContext Workspace
+@rendermode InteractiveServer
+
+<PageTitle>Workspace users</PageTitle>
+
+@if (!Workspace.IsWorkspaceOwner && !Workspace.IsSystemAdmin)
+{
+    <p>Only the workspace owner can manage users on this budget.</p>
+}
+else
+{
+    <div class="container-fluid">
+        <h1>Users on this budget</h1>
+        <p class="text-secondary">Everyone listed here sees the same Real Budget and the same plans.</p>
+
+        @if (!string.IsNullOrEmpty(error))
+        {
+            <div class="alert alert-danger">@error</div>
+        }
+        @if (!string.IsNullOrEmpty(success))
+        {
+            <div class="alert alert-success">@success</div>
+        }
+
+        <div class="card mb-4">
+            <div class="card-body">
+                <h2 class="h5">Add user</h2>
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label">Username</label>
+                        <input class="form-control" @bind="newUserName" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Password</label>
+                        <input class="form-control" type="password" @bind="newPassword" />
+                    </div>
+                    <div class="col-md-2">
+                        <button class="btn btn-primary" @onclick="AddAsync">Add</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <table class="table table-hover">
+            <thead>
+                <tr>
+                    <th>Username</th>
+                    <th>Owner</th>
+                    <th>Admin</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var user in users)
+                {
+                    <tr>
+                        <td>@user.UserName</td>
+                        <td>@(user.IsOwner ? "yes" : "")</td>
+                        <td>@(user.IsSystemAdmin ? "yes" : "")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private List<UserListItem> users = new();
+    private string newUserName = "";
+    private string newPassword = "";
+    private string? error;
+    private string? success;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Workspace.IsWorkspaceOwner && !Workspace.IsSystemAdmin)
+            return;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        users = (await Users.ListWorkspaceUsersAsync()).ToList();
+    }
+
+    private async Task AddAsync()
+    {
+        error = success = null;
+        try
+        {
+            var workspaceId = Workspace.WorkspaceId
+                ?? throw new InvalidOperationException("No workspace.");
+            await Users.AddUserToWorkspaceAsync(newUserName, newPassword, workspaceId);
+            success = $"Added {newUserName}.";
+            newUserName = newPassword = "";
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+}

@@ -15,6 +15,7 @@ public class PlanContextService : IPlanContextService
     public bool IsViewingPlan => _activePlanId.HasValue;
 
     public event Action? OnPlanChanged;
+    public event Action? OnPlansListChanged;
 
     public void SetActivePlan(int? planId, string? planName)
     {
@@ -23,5 +24,10 @@ public class PlanContextService : IPlanContextService
 
         // Notify subscribers (including DbContext middleware)
         OnPlanChanged?.Invoke();
+    }
+
+    public void NotifyPlansChanged()
+    {
+        OnPlansListChanged?.Invoke();
     }
 }

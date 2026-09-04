@@ -28,7 +28,7 @@ public class LoanServiceTests : IDisposable
         _context = new BudgetDbContext(options);
         _unitOfWork = new UnitOfWork(_context);
         _loanService = new LoanService(_unitOfWork);
-        _accountService = new AccountService(_unitOfWork);
+        _accountService = new AccountService(_unitOfWork, new PlanContextService(), new PlanOverlayService());
     }
 
     public void Dispose()

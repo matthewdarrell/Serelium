@@ -2,6 +2,7 @@
 @using BudgetApp.Application.Interfaces
 @using BudgetApp.Application.DTOs
 @using BudgetApp.Core.Enums
+@using BudgetApp.Web.Helpers
 @inject IBudgetAnalysisService BudgetAnalysisService
 @rendermode InteractiveServer
 
@@ -87,10 +88,10 @@
                                     <strong>@(section.TypeName)</strong>
                                 </div>
                                 <div>
-                                    <span class="badge bg-light text-dark me-2">@(section.SectionTotal.ToString("C"))/mo</span>
+                                    <span class="badge bg-secondary-subtle text-body me-2">@(section.SectionTotal.ToString("C"))/mo</span>
                                     @if (section.PercentageOfIncome.HasValue)
                                     {
-                                        <span class="badge bg-white text-dark">@(section.PercentageOfIncome.Value.ToString("F1"))%</span>
+                                        <span class="badge bg-secondary-subtle text-body">@(section.PercentageOfIncome.Value.ToString("F1"))%</span>
                                     }
                                 </div>
                             </div>
@@ -121,7 +122,13 @@
                                                     <strong>@category.CategoryName</strong>
                                                     <span class="text-muted ms-2">(@category.Items.Count items)</span>
                                                 </div>
-                                                <span class="badge bg-secondary">@category.CategoryTotal.ToString("C")/mo</span>
+                                                <div>
+                                                    <span class="badge bg-secondary me-2">@category.CategoryTotal.ToString("C")/mo</span>
+                                                    @if (category.PercentageOfIncome.HasValue)
+                                                    {
+                                                        <span class="badge bg-secondary-subtle text-body">@category.PercentageOfIncome.Value.ToString("F1")%</span>
+                                                    }
+                                                </div>
                                             </div>
 
                                             @if (expandedCategories.Contains(category.CategoryId))
@@ -141,12 +148,16 @@
                                                             <div class="text-end">
                                                                 <div>
                                                                     <strong>@item.MonthlyAmount.ToString("C")/mo</strong>
+                                                                    @if (item.PercentageOfIncome.HasValue)
+                                                                    {
+                                                                        <span class="badge bg-secondary-subtle text-body ms-2">@item.PercentageOfIncome.Value.ToString("F1")%</span>
+                                                                    }
                                                                 </div>
                                                                 @if (!string.IsNullOrEmpty(item.OriginalFrequency) &&
-                                                                     item.OriginalFrequency.ToLower() != "monthly")
+                                                                     (item.OriginalFrequency.ToLower() != "monthly" || (item.FrequencyInterval ?? 1) > 1))
                                                                 {
                                                                     <small class="text-muted">
-                                                                        (@item.OriginalAmount.ToString("C")/@GetFrequencyAbbreviation(item.OriginalFrequency))
+                                                                        (@item.OriginalAmount.ToString("C") · @FrequencyDisplay.Describe(item.OriginalFrequency, item.FrequencyInterval))
                                                                     </small>
                                                                 }
                                                             </div>
@@ -290,24 +301,11 @@
         {
             CategoryType.Income => "bg-success text-white",
             CategoryType.Fixed => "bg-danger text-white",
-            CategoryType.Flexible => "bg-warning text-dark",
+            CategoryType.Flexible => "bg-warning",
             CategoryType.Savings => "bg-info text-white",
             CategoryType.Investing => "bg-primary text-white",
             CategoryType.Exempt => "bg-secondary text-white",
             _ => "bg-light"
-        };
-    }
-
-    private string GetFrequencyAbbreviation(string frequency)
-    {
-        return frequency.ToLower() switch
-        {
-            "weekly" => "week",
-            "biweekly" => "2wks",
-            "monthly" => "mo",
-            "quarterly" => "qtr",
-            "yearly" => "year",
-            _ => frequency
         };
     }
 }

@@ -1,0 +1,30 @@
+# Caddy reverse proxy — routes LAN hostnames to the two app stacks.
+# Run once the app stacks are up:
+#   docker compose -f docker-compose.proxy.yml -p budget-proxy up -d
+# (or: make proxy-up)
+#
+# Requires the shared external network (make net-create):
+#   docker network create budget_proxy
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: budget-caddy
+    ports:
+      - "80:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - proxy
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  proxy:
+    external: true
+    name: budget_proxy

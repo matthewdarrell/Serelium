@@ -49,7 +49,8 @@ public class IncomeRepository : Repository<Income>, IIncomeRepository
     public async Task<decimal> GetTotalMonthlyIncomesAsync()
     {
         return await _dbSet
-            .Where(i => i.IsActive && i.Frequency.ToLower() == "monthly")
+            .Where(i => i.IsActive && i.Frequency.ToLower() == "monthly"
+                && (i.FrequencyInterval == null || i.FrequencyInterval == 1))
             .SumAsync(i => i.Amount);
     }
 

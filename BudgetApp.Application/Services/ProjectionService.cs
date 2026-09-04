@@ -1,4 +1,5 @@
 using BudgetApp.Application.Interfaces;
+using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Interfaces;
 
@@ -7,15 +8,159 @@ namespace BudgetApp.Application.Services;
 public class ProjectionService : IProjectionService
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IPlanContextService _planContext;
+    private readonly IPlanOverlayService _overlay;
 
-    public ProjectionService(IUnitOfWork unitOfWork)
+    public ProjectionService(IUnitOfWork unitOfWork, IPlanContextService planContext, IPlanOverlayService overlay)
     {
         _unitOfWork = unitOfWork;
+        _planContext = planContext;
+        _overlay = overlay;
+    }
+
+    // Convenience constructor for tests that don't care about overlay (real-budget only).
+    public ProjectionService(IUnitOfWork unitOfWork, IPlanContextService planContext)
+        : this(unitOfWork, planContext, new PlanOverlayService())
+    {
+    }
+
+    public async Task<IEnumerable<ProjectionItem>> GetAllAccountsProjectionAsync(int daysAhead = 365)
+    {
+        var allAccounts = await LoadMergedAccountsAsync();
+        var today = DateTime.UtcNow.Date;
+        var startDate = today.AddDays(-7);
+        var endDate = today.AddDays(daysAhead);
+
+        // Generate all projected transactions in-memory (calculates dynamic transfers correctly)
+        // This already includes statement close events for credit cards
+        var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(startDate, endDate);
+        var exceptions = (await LoadMergedExceptionsAsync()).ToList();
+
+        // Group transactions by account, sorted with statement closes first on same day
+        var transactionsByAccount = allProjectedTransactions
+            .Where(t => t.AccountId.HasValue)
+            .GroupBy(t => t.AccountId!.Value)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(t => t.TransactionDate)
+                      .ThenBy(t => t.TransactionType == "StatementClose" ? 0 : 1)
+                      .ToList());
+
+        var allProjectionItems = new List<ProjectionItem>();
+
+        // Process each account
+        foreach (var account in allAccounts.Where(a => a.IsActive))
+        {
+            var accountTransactions = transactionsByAccount.ContainsKey(account.Id)
+                ? transactionsByAccount[account.Id]
+                : new List<Transaction>();
+
+            // Create initial row with database balances
+            var previousRow = CreateInitialRow(account, startDate);
+            allProjectionItems.Add(previousRow);
+
+            // Process each transaction as a new row (amounts already calculated correctly)
+            foreach (var transaction in accountTransactions)
+            {
+                var newRow = CalculateNewRow(previousRow, transaction, account, exceptions);
+                allProjectionItems.Add(newRow);
+                previousRow = newRow;
+            }
+        }
+
+        // Sort all items chronologically across all accounts
+        return allProjectionItems.OrderBy(p => p.Date).ThenBy(p => p.AccountName);
+    }
+
+    public async Task<Dictionary<int, AccountProjectionSummary>> GetAllAccountProjectionSummariesAsync(int daysAhead)
+    {
+        var allAccounts = await LoadMergedAccountsAsync();
+        var today = DateTime.UtcNow.Date;
+        var startDate = today.AddDays(-7);
+        var endDate = today.AddDays(daysAhead);
+
+        // ONE call to generate all transactions for all accounts
+        var allTransactions = await GenerateProjectedTransactionsInMemory(startDate, endDate);
+
+        var result = new Dictionary<int, AccountProjectionSummary>();
+
+        foreach (var account in allAccounts.Where(a => a.IsActive))
+        {
+            var accountTxns = allTransactions
+                .Where(t => t.AccountId == account.Id
+                         && t.TransactionDate >= today
+                         && t.TransactionDate <= endDate
+                         && t.TransactionType != "StatementClose")
+                .OrderBy(t => t.TransactionDate)
+                .ToList();
+
+            // Walk transactions chronologically, tracking the running balance so we can
+            // pinpoint the first overdraft and the deepest (worst) overdraft in the window.
+            // For credit cards the "balance" is available credit (limit - debt); going below
+            // 0 means the card is over its limit.
+            var isCreditCard = account is CreditCardAccount;
+            var creditCard = account as CreditCardAccount;
+            var debt = creditCard?.CurrentBalance ?? 0m;
+
+            // A credit card with no limit can never be "over limit", so it has no overdraft warning.
+            var tracksOverdraft = !isCreditCard || creditCard!.CreditLimit.HasValue;
+
+            decimal RunningBalance() => isCreditCard
+                ? (creditCard!.CreditLimit.HasValue ? creditCard.CreditLimit.Value - debt : -debt)
+                : 0m;
+
+            decimal runningBalance = isCreditCard ? RunningBalance() : account.Balance;
+
+            DateTime? firstOverdraftDate = null;
+            decimal? firstOverdraftAmount = null;
+            DateTime? worstOverdraftDate = null;
+            decimal? worstOverdraftAmount = null;
+
+            foreach (var t in accountTxns)
+            {
+                if (isCreditCard)
+                {
+                    debt -= t.Amount;
+                    runningBalance = RunningBalance();
+                }
+                else
+                {
+                    runningBalance += t.Amount;
+                }
+
+                if (tracksOverdraft && runningBalance < 0)
+                {
+                    if (firstOverdraftDate == null)
+                    {
+                        firstOverdraftDate = t.TransactionDate;
+                        firstOverdraftAmount = runningBalance;
+                    }
+
+                    if (worstOverdraftAmount == null || runningBalance < worstOverdraftAmount)
+                    {
+                        worstOverdraftAmount = runningBalance;
+                        worstOverdraftDate = t.TransactionDate;
+                    }
+                }
+            }
+
+            result[account.Id] = new AccountProjectionSummary
+            {
+                ProjectedBalance = runningBalance,
+                WillOverdraft = firstOverdraftDate.HasValue,
+                FirstOverdraftDate = firstOverdraftDate,
+                FirstOverdraftAmount = firstOverdraftAmount,
+                WorstOverdraftDate = worstOverdraftDate,
+                WorstOverdraftAmount = worstOverdraftAmount
+            };
+        }
+
+        return result;
     }
 
     public async Task<IEnumerable<ProjectionItem>> GetCashFlowProjectionAsync(int daysAhead = 365)
     {
-        var allAccounts = await _unitOfWork.Accounts.GetAllAsync();
+        var allAccounts = await LoadMergedAccountsAsync();
         var today = DateTime.UtcNow.Date;
         var startDate = today.AddDays(-7); // Start 7 days in the past
         var endDate = today.AddDays(daysAhead);
@@ -26,7 +171,10 @@ public class ProjectionService : IProjectionService
         var projectionItems = new List<ProjectionItem>();
         var totalBalance = allAccounts.Sum(a => a.Balance);
 
-        foreach (var transaction in allProjectedTransactions.OrderBy(t => t.TransactionDate))
+        // Filter out statement close events (they have $0 amount and are only for credit card tracking)
+        foreach (var transaction in allProjectedTransactions
+            .Where(t => t.TransactionType != "StatementClose")
+            .OrderBy(t => t.TransactionDate))
         {
             totalBalance += transaction.Amount;
 
@@ -50,7 +198,7 @@ public class ProjectionService : IProjectionService
 
     public async Task<IEnumerable<ProjectionItem>> GetAccountProjectionAsync(int accountId, int daysAhead = 365)
     {
-        var account = await _unitOfWork.Accounts.GetByIdAsync(accountId);
+        var account = await LoadMergedAccountByIdAsync(accountId);
         if (account == null)
             return Enumerable.Empty<ProjectionItem>();
 
@@ -59,102 +207,33 @@ public class ProjectionService : IProjectionService
         var endDate = today.AddDays(daysAhead);
 
         // Generate all projected transactions for this account
+        // This already includes statement close events for credit cards
         var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(startDate, endDate);
+        var exceptions = (await LoadMergedExceptionsAsync()).ToList();
         var accountTransactions = allProjectedTransactions
             .Where(t => t.AccountId == accountId)
             .OrderBy(t => t.TransactionDate)
+            .ThenBy(t => t.TransactionType == "StatementClose" ? 0 : 1) // Statement closes happen first on the day
             .ToList();
 
         var projectionItems = new List<ProjectionItem>();
-        var runningBalance = account.Balance;
 
-        // For credit cards, track debt and statement balance separately
-        decimal runningDebt = 0;
-        decimal runningStatementBalance = 0;
-        DateTime? lastTransactionDate = null;
+        // SPREADSHEET-STYLE CALCULATION: Each row calculated from previous row
+        // Create initial row with database balances
+        var previousRow = CreateInitialRow(account, startDate);
+        projectionItems.Add(previousRow);
 
-        if (account is CreditCardAccount creditCard)
-        {
-            runningDebt = creditCard.CurrentBalance;
-            runningStatementBalance = creditCard.StatementBalance;
-        }
-
+        // Process each transaction as a new row
+        // NOTE: Dynamic transfer amounts are already calculated in GenerateProjectedTransactionsInMemory
+        // by processing all accounts together. DO NOT recalculate here - trust those amounts!
         foreach (var transaction in accountTransactions)
         {
-            if (account is CreditCardAccount cc)
-            {
-                // Check if we crossed a statement day since last transaction
-                if (lastTransactionDate.HasValue)
-                {
-                    var checkDate = lastTransactionDate.Value.AddDays(1);
-                    while (checkDate <= transaction.TransactionDate)
-                    {
-                        if (IsStatementDay(checkDate, cc.StatementDay) && checkDate != transaction.TransactionDate)
-                        {
-                            // Statement closed on a day between transactions
-                            runningStatementBalance = runningDebt;
-                        }
-                        checkDate = checkDate.AddDays(1);
-                    }
-                }
+            // Calculate new row based on previous row + this transaction
+            var newRow = CalculateNewRow(previousRow, transaction, account, exceptions);
+            projectionItems.Add(newRow);
 
-                // Check if THIS transaction date is statement day
-                bool isStatementClosing = IsStatementDay(transaction.TransactionDate, cc.StatementDay);
-                if (isStatementClosing)
-                {
-                    // Statement closes today - snapshot the debt BEFORE this transaction
-                    runningStatementBalance = runningDebt;
-                }
-
-                // Apply transaction to debt (negative = charge increases debt, positive = payment decreases debt)
-                runningDebt -= transaction.Amount;
-
-                // Payments reduce statement balance (but never below 0)
-                if (transaction.Amount > 0)
-                {
-                    runningStatementBalance -= transaction.Amount;
-                    runningStatementBalance = Math.Max(0, runningStatementBalance);
-                }
-
-                // Calculate available credit
-                runningBalance = cc.CreditLimit.HasValue
-                    ? cc.CreditLimit.Value - runningDebt
-                    : 0; // For no-limit cards
-
-                projectionItems.Add(new ProjectionItem
-                {
-                    Date = transaction.TransactionDate,
-                    Description = transaction.Description,
-                    Amount = transaction.Amount,
-                    RunningBalance = runningBalance, // Available credit
-                    Type = transaction.TransactionType,
-                    AccountName = account.Name,
-                    CurrentDebt = runningDebt,
-                    StatementBalance = runningStatementBalance,
-                    IsStatementClosingDay = false,
-                    SourceItemId = transaction.ExpenseId ?? transaction.IncomeId ?? transaction.TransferId,
-                    CanSkip = true // Regular transactions can be skipped
-                });
-
-                lastTransactionDate = transaction.TransactionDate;
-            }
-            else
-            {
-                // For regular accounts, just add/subtract from balance
-                runningBalance += transaction.Amount;
-
-                projectionItems.Add(new ProjectionItem
-                {
-                    Date = transaction.TransactionDate,
-                    Description = transaction.Description,
-                    Amount = transaction.Amount,
-                    RunningBalance = runningBalance,
-                    Type = transaction.TransactionType,
-                    AccountName = account.Name,
-                    SourceItemId = transaction.ExpenseId ?? transaction.IncomeId ?? transaction.TransferId,
-                    CanSkip = true // Regular accounts don't have statement closing constraints
-                });
-            }
+            // This row becomes the previous row for the next iteration
+            previousRow = newRow;
         }
 
         return projectionItems;
@@ -168,9 +247,151 @@ public class ProjectionService : IProjectionService
         return date.Day == actualStatementDay;
     }
 
+    /// <summary>
+    /// Calculates all statement closing dates within a date range
+    /// </summary>
+    private List<DateTime> CalculateStatementClosingDates(int statementDay, DateTime startDate, DateTime endDate)
+    {
+        var dates = new List<DateTime>();
+
+        // Skip if statement day is invalid (0 or negative means not configured)
+        if (statementDay <= 0)
+            return dates;
+
+        // Start from the first day of the month containing startDate
+        var currentDate = new DateTime(startDate.Year, startDate.Month, 1);
+
+        while (currentDate <= endDate)
+        {
+            // Calculate the actual statement day for this month (handle months with fewer days)
+            var daysInMonth = DateTime.DaysInMonth(currentDate.Year, currentDate.Month);
+            var actualStatementDay = Math.Min(statementDay, daysInMonth);
+            var statementCloseDate = new DateTime(currentDate.Year, currentDate.Month, actualStatementDay);
+
+            // Only add if it's within the range
+            if (statementCloseDate >= startDate && statementCloseDate <= endDate)
+            {
+                dates.Add(statementCloseDate);
+            }
+
+            // Move to next month
+            currentDate = currentDate.AddMonths(1);
+        }
+
+        return dates;
+    }
+
+    private ProjectionItem CreateInitialRow(Account account, DateTime date)
+    {
+        // Create initial row with database balances (before any transactions)
+        var initialRow = new ProjectionItem
+        {
+            Date = date,
+            Description = "Starting Balance",
+            Amount = 0,
+            Type = "Initial",
+            AccountName = account.Name,
+            CanSkip = false
+        };
+
+        if (account is CreditCardAccount creditCard)
+        {
+            // For credit cards, use database balances
+            initialRow.CurrentDebt = creditCard.CurrentBalance;
+            initialRow.StatementBalance = creditCard.StatementBalance;
+            initialRow.AvailableCredit = creditCard.CreditLimit.HasValue
+                ? creditCard.CreditLimit.Value - creditCard.CurrentBalance
+                : null;
+            initialRow.RunningBalance = initialRow.AvailableCredit ?? 0;
+        }
+        else
+        {
+            // For regular accounts, use database balance
+            initialRow.RunningBalance = account.Balance;
+        }
+
+        return initialRow;
+    }
+
+    private ProjectionItem CalculateNewRow(ProjectionItem previousRow, Transaction transaction, Account account, IList<RecurringItemException>? exceptions = null)
+    {
+        // Create new row based on previous row's ending balances + this transaction
+        var newRow = new ProjectionItem
+        {
+            Date = transaction.TransactionDate,
+            Description = transaction.Description,
+            Amount = transaction.Amount,
+            Type = transaction.TransactionType,
+            AccountName = account.Name,
+            SourceItemId = transaction.ExpenseId ?? transaction.IncomeId ?? transaction.TransferId,
+            CanSkip = transaction.TransactionType != "StatementClose" // Can't skip statement closes
+        };
+
+        // Surface lock state for transfer occurrences (per-side amount override)
+        if (transaction.TransferId.HasValue && transaction.AccountId.HasValue && exceptions != null)
+        {
+            var lockingException = exceptions.FirstOrDefault(e =>
+                e.ItemType == "Transfer" &&
+                e.ItemId == transaction.TransferId.Value &&
+                e.SkipDate.Date == transaction.TransactionDate.Date &&
+                (e.AccountId == transaction.AccountId.Value || e.AccountId == null) &&
+                e.AmountOverride != null);
+            if (lockingException != null)
+            {
+                newRow.IsLocked = true;
+                newRow.LockedAmount = lockingException.AmountOverride;
+            }
+        }
+
+        if (account is CreditCardAccount creditCard)
+        {
+            // Start with previous row's ending balances
+            decimal newCurrentDebt = previousRow.CurrentDebt ?? 0;
+            decimal newStatementBalance = previousRow.StatementBalance ?? 0;
+
+            // Handle statement close events differently
+            if (transaction.TransactionType == "StatementClose")
+            {
+                // Statement close: snapshot current debt as statement balance
+                // Current debt doesn't change (no transaction amount)
+                newStatementBalance = newCurrentDebt;
+                newRow.IsStatementClosingDay = true;
+            }
+            else
+            {
+                // Apply transaction to current debt
+                // Charges are negative (increase debt), payments are positive (decrease debt)
+                newCurrentDebt -= transaction.Amount;
+
+                // Update statement balance based on transaction type
+                if (transaction.Amount > 0)  // Payment reduces statement balance
+                {
+                    newStatementBalance -= transaction.Amount;
+                    newStatementBalance = Math.Max(0, newStatementBalance);
+                }
+                // Note: New charges don't affect statement balance until statement closes
+            }
+
+            // Calculate ending balances for this row
+            newRow.CurrentDebt = newCurrentDebt;
+            newRow.StatementBalance = newStatementBalance;
+            newRow.AvailableCredit = creditCard.CreditLimit.HasValue
+                ? creditCard.CreditLimit.Value - newCurrentDebt
+                : null;
+            newRow.RunningBalance = newRow.AvailableCredit ?? 0;
+        }
+        else
+        {
+            // Regular account: simple running balance calculation
+            newRow.RunningBalance = previousRow.RunningBalance + transaction.Amount;
+        }
+
+        return newRow;
+    }
+
     public async Task<decimal> GetProjectedBalanceAsync(int accountId, DateTime targetDate)
     {
-        var account = await _unitOfWork.Accounts.GetByIdAsync(accountId);
+        var account = await LoadMergedAccountByIdAsync(accountId);
         if (account == null)
             return 0;
 
@@ -246,7 +467,7 @@ public class ProjectionService : IProjectionService
     {
         var projectedBalance = await GetProjectedBalanceAsync(accountId, DateTime.UtcNow.Date.AddDays(daysAhead));
 
-        var account = await _unitOfWork.Accounts.GetByIdAsync(accountId);
+        var account = await LoadMergedAccountByIdAsync(accountId);
         if (account == null)
             return false;
 
@@ -278,15 +499,16 @@ public class ProjectionService : IProjectionService
     {
         var projectedTransactions = new List<Transaction>();
 
-        // Load all recurring items
-        var expenses = (await _unitOfWork.Expenses.GetAllAsync()).Where(e => e.IsActive).ToList();
-        var incomes = (await _unitOfWork.Incomes.GetAllAsync()).Where(i => i.IsActive).ToList();
-        var transfers = (await _unitOfWork.Transfers.GetAllAsync()).Where(t => t.IsActive).ToList();
-        var loans = (await _unitOfWork.Accounts.GetAccountsByTypeAsync<LoanAccount>()).Where(l => l.IsActive).ToList();
-        var creditCards = (await _unitOfWork.Accounts.GetAccountsByTypeAsync<CreditCardAccount>()).Where(cc => cc.IsActive).ToList();
+        // Load all recurring items, merged with plan overrides when in plan context.
+        var expenses = (await LoadMergedExpensesAsync()).Where(e => e.IsActive).ToList();
+        var incomes = (await LoadMergedIncomesAsync()).Where(i => i.IsActive).ToList();
+        var transfers = (await LoadMergedTransfersAsync()).Where(t => t.IsActive).ToList();
+        var mergedAccounts = (await LoadMergedAccountsAsync()).Where(a => a.IsActive).ToList();
+        var loans = mergedAccounts.OfType<LoanAccount>().ToList();
+        var creditCards = mergedAccounts.OfType<CreditCardAccount>().ToList();
 
-        // Load all active recurring item exceptions for filtering
-        var exceptions = (await _unitOfWork.RecurringItemExceptions.GetActiveExceptionsAsync()).ToList();
+        // Load all active recurring item exceptions for filtering (real-budget exceptions inherited in plan context)
+        var exceptions = (await LoadMergedExceptionsAsync()).ToList();
 
         // Generate expense transactions
         foreach (var expense in expenses)
@@ -294,7 +516,7 @@ public class ProjectionService : IProjectionService
             if (!expense.PaymentAccountId.HasValue)
                 continue;
 
-            var dates = CalculateOccurrenceDates(expense.StartDate, expense.EndDate, expense.Frequency, startDate, endDate);
+            var dates = CalculateOccurrenceDates(expense.StartDate, expense.EndDate, expense.Frequency, expense.FrequencyInterval, startDate, endDate);
             foreach (var date in dates)
             {
                 // Skip if this occurrence is marked as an exception
@@ -321,7 +543,7 @@ public class ProjectionService : IProjectionService
             if (!income.DepositAccountId.HasValue)
                 continue;
 
-            var dates = CalculateOccurrenceDates(income.StartDate, income.EndDate, income.Frequency, startDate, endDate);
+            var dates = CalculateOccurrenceDates(income.StartDate, income.EndDate, income.Frequency, income.FrequencyInterval, startDate, endDate);
             foreach (var date in dates)
             {
                 // Skip if this occurrence is marked as an exception
@@ -348,30 +570,48 @@ public class ProjectionService : IProjectionService
             if (!transfer.FromAccountId.HasValue || !transfer.ToAccountId.HasValue)
                 continue;
 
-            var dates = CalculateOccurrenceDates(transfer.StartDate, transfer.EndDate, transfer.Frequency, startDate, endDate);
+            var dates = CalculateOccurrenceDates(transfer.StartDate, transfer.EndDate, transfer.Frequency, transfer.FrequencyInterval, startDate, endDate);
             foreach (var date in dates)
             {
-                // Check if either side of the transfer is skipped
-                var fromAccountSkipped = exceptions.Any(e => e.ItemType == "Transfer" && e.ItemId == transfer.Id && e.SkipDate.Date == date.Date && e.AccountId == transfer.FromAccountId);
-                var toAccountSkipped = exceptions.Any(e => e.ItemType == "Transfer" && e.ItemId == transfer.Id && e.SkipDate.Date == date.Date && e.AccountId == transfer.ToAccountId);
-                var bothSkipped = exceptions.Any(e => e.ItemType == "Transfer" && e.ItemId == transfer.Id && e.SkipDate.Date == date.Date && e.AccountId == null);
+                // Look up exceptions for each side and the both-sides slot.
+                // Null AmountOverride → skip; non-null → lock at that amount.
+                var bothEx = exceptions.FirstOrDefault(e =>
+                    e.ItemType == "Transfer" && e.ItemId == transfer.Id &&
+                    e.SkipDate.Date == date.Date && e.AccountId == null);
+                var fromEx = exceptions.FirstOrDefault(e =>
+                    e.ItemType == "Transfer" && e.ItemId == transfer.Id &&
+                    e.SkipDate.Date == date.Date && e.AccountId == transfer.FromAccountId);
+                var toEx = exceptions.FirstOrDefault(e =>
+                    e.ItemType == "Transfer" && e.ItemId == transfer.Id &&
+                    e.SkipDate.Date == date.Date && e.AccountId == transfer.ToAccountId);
 
-                // If both sides are skipped, skip the entire transfer
-                if (bothSkipped)
+                // Whole-transfer skip (both sides exception with no amount override)
+                if (bothEx != null && bothEx.AmountOverride == null)
                     continue;
 
-                // For dynamic transfers, we'll calculate the amount later after all transactions are sorted
-                // Store placeholder amount and metadata
-                decimal amount = transfer.UseDynamicAmount ? 0 : transfer.Amount;
+                bool fromAccountSkipped = fromEx != null && fromEx.AmountOverride == null;
+                bool toAccountSkipped = toEx != null && toEx.AmountOverride == null;
+
+                // Resolve per-side override (a both-sides override applies to whichever side has no specific exception)
+                decimal? fromOverride = fromEx?.AmountOverride ?? bothEx?.AmountOverride;
+                decimal? toOverride = toEx?.AmountOverride ?? bothEx?.AmountOverride;
 
                 // Create debit transaction (from account) - only if not skipped
                 if (!fromAccountSkipped)
                 {
+                    decimal fromAmount;
+                    if (fromOverride.HasValue)
+                        fromAmount = -fromOverride.Value; // Locked amount, signed for debit
+                    else if (transfer.UseDynamicAmount)
+                        fromAmount = 0; // Placeholder for dynamic transfers
+                    else
+                        fromAmount = -transfer.Amount;
+
                     projectedTransactions.Add(new Transaction
                     {
                         AccountId = transfer.FromAccountId.Value,
                         TransferId = transfer.Id,
-                        Amount = transfer.UseDynamicAmount ? 0 : -amount, // Placeholder for dynamic transfers
+                        Amount = fromAmount,
                         Description = transfer.Name,
                         CategoryId = transfer.CategoryId,
                         TransactionType = "Transfer",
@@ -383,11 +623,19 @@ public class ProjectionService : IProjectionService
                 // Create credit transaction (to account) - only if not skipped
                 if (!toAccountSkipped)
                 {
+                    decimal toAmount;
+                    if (toOverride.HasValue)
+                        toAmount = toOverride.Value; // Locked amount, signed for credit
+                    else if (transfer.UseDynamicAmount)
+                        toAmount = 0; // Placeholder for dynamic transfers
+                    else
+                        toAmount = transfer.Amount;
+
                     projectedTransactions.Add(new Transaction
                     {
                         AccountId = transfer.ToAccountId.Value,
                         TransferId = transfer.Id,
-                        Amount = transfer.UseDynamicAmount ? 0 : amount, // Placeholder for dynamic transfers
+                        Amount = toAmount,
                         Description = transfer.Name,
                         CategoryId = transfer.CategoryId,
                         TransactionType = "Transfer",
@@ -424,9 +672,33 @@ public class ProjectionService : IProjectionService
             }
         }
 
+        // Add explicit statement close events for all credit cards
+        // These are critical for dynamic transfer calculations - without them,
+        // the statement balance never gets snapshotted between months
+        foreach (var card in creditCards)
+        {
+            var statementCloseDates = CalculateStatementClosingDates(card.StatementDay, startDate, endDate);
+            foreach (var closeDate in statementCloseDates)
+            {
+                projectedTransactions.Add(new Transaction
+                {
+                    AccountId = card.Id,
+                    Amount = 0,
+                    Description = "End of Statement",
+                    TransactionType = "StatementClose",
+                    TransactionDate = closeDate,
+                    CreatedDate = DateTime.UtcNow
+                });
+            }
+        }
+
         // NOW calculate dynamic transfer amounts using running balances
         // Sort all transactions by date first
-        var sortedTransactions = projectedTransactions.OrderBy(t => t.TransactionDate).ThenBy(t => t.Id).ToList();
+        // Statement closes sort BEFORE other transactions on the same day
+        var sortedTransactions = projectedTransactions
+            .OrderBy(t => t.TransactionDate)
+            .ThenBy(t => t.TransactionType == "StatementClose" ? 0 : 1)
+            .ToList();
 
         // Track running balances for each credit card
         var creditCardStates = new Dictionary<int, (decimal debt, decimal statement)>();
@@ -438,6 +710,16 @@ public class ProjectionService : IProjectionService
         // Process transactions chronologically to calculate dynamic amounts
         foreach (var transaction in sortedTransactions)
         {
+            // Handle statement close events - snapshot current debt as statement balance
+            if (transaction.TransactionType == "StatementClose" &&
+                transaction.AccountId.HasValue &&
+                creditCardStates.ContainsKey(transaction.AccountId.Value))
+            {
+                var (debt, _) = creditCardStates[transaction.AccountId.Value];
+                creditCardStates[transaction.AccountId.Value] = (debt, debt);
+                continue; // Statement closes don't need further processing
+            }
+
             // Check if this is a dynamic transfer that needs calculation
             if (transaction.TransferId.HasValue && transaction.Amount == 0)
             {
@@ -459,17 +741,28 @@ public class ProjectionService : IProjectionService
                             _ => transfer.Amount
                         };
 
-                        // Update the transaction amount
+                        // Update the transaction amount for both sides of the transfer.
+                        // Only mirror to the paired side if it's still a placeholder ($0) — a locked
+                        // paired side already has its own amount and must not be overwritten.
+                        var pairedTransaction = sortedTransactions.FirstOrDefault(t =>
+                            t != transaction &&
+                            t.TransferId == transfer.Id &&
+                            t.TransactionDate == transaction.TransactionDate);
+
                         if (transaction.AccountId == transfer.FromAccountId)
                         {
                             transaction.Amount = -calculatedAmount; // Debit from bank account
+                            if (pairedTransaction != null && pairedTransaction.Amount == 0)
+                                pairedTransaction.Amount = calculatedAmount; // Credit to credit card
                         }
                         else if (transaction.AccountId == transfer.ToAccountId)
                         {
                             transaction.Amount = calculatedAmount; // Credit to credit card
+                            if (pairedTransaction != null && pairedTransaction.Amount == 0)
+                                pairedTransaction.Amount = -calculatedAmount; // Debit from bank account
                         }
 
-                        // Update description
+                        // Tag this side's description with the dynamic-amount type
                         string dynamicDescription = transfer.DynamicAmountType?.ToLower() switch
                         {
                             "currentbalance" => " (Current Balance)",
@@ -477,6 +770,13 @@ public class ProjectionService : IProjectionService
                             _ => ""
                         };
                         transaction.Description = $"{transfer.Name}{dynamicDescription}";
+                        // Only tag the paired side if it's also dynamically calculated in this pass
+                        // (i.e., we just filled in its amount). A locked side keeps its base name.
+                        if (pairedTransaction != null && pairedTransaction.Description == transfer.Name &&
+                            (pairedTransaction.Amount == calculatedAmount || pairedTransaction.Amount == -calculatedAmount))
+                        {
+                            pairedTransaction.Description = $"{transfer.Name}{dynamicDescription}";
+                        }
                     }
                 }
             }
@@ -485,28 +785,18 @@ public class ProjectionService : IProjectionService
             if (transaction.AccountId.HasValue && creditCardStates.ContainsKey(transaction.AccountId.Value))
             {
                 var (debt, statement) = creditCardStates[transaction.AccountId.Value];
-                var creditCard = creditCards.FirstOrDefault(cc => cc.Id == transaction.AccountId.Value);
 
-                if (creditCard != null)
+                // Apply transaction
+                debt -= transaction.Amount; // Negative amounts increase debt, positive decrease it
+
+                // Payments reduce statement balance
+                if (transaction.Amount > 0)
                 {
-                    // Check if we need to close a statement
-                    if (IsStatementDay(transaction.TransactionDate, creditCard.StatementDay))
-                    {
-                        statement = debt; // Snapshot debt before applying transaction
-                    }
-
-                    // Apply transaction
-                    debt -= transaction.Amount; // Negative amounts increase debt, positive decrease it
-
-                    // Payments reduce statement balance
-                    if (transaction.Amount > 0)
-                    {
-                        statement -= transaction.Amount;
-                        statement = Math.Max(0, statement);
-                    }
-
-                    creditCardStates[transaction.AccountId.Value] = (debt, statement);
+                    statement -= transaction.Amount;
+                    statement = Math.Max(0, statement);
                 }
+
+                creditCardStates[transaction.AccountId.Value] = (debt, statement);
             }
         }
 
@@ -516,7 +806,7 @@ public class ProjectionService : IProjectionService
     /// <summary>
     /// Calculates all occurrence dates for a recurring item within a date range
     /// </summary>
-    private List<DateTime> CalculateOccurrenceDates(DateTime startDate, DateTime? endDate, string frequency, DateTime rangeStart, DateTime rangeEnd)
+    private List<DateTime> CalculateOccurrenceDates(DateTime startDate, DateTime? endDate, string frequency, int? interval, DateTime rangeStart, DateTime rangeEnd)
     {
         var dates = new List<DateTime>();
 
@@ -539,7 +829,7 @@ public class ProjectionService : IProjectionService
         // If the recurring item starts before our range, fast-forward to the first occurrence in range
         while (currentDate < rangeStart)
         {
-            currentDate = GetNextOccurrence(currentDate, frequency);
+            currentDate = RecurrenceCalculator.NextOccurrence(currentDate, frequency, interval);
         }
 
         // Generate dates within the range
@@ -550,28 +840,10 @@ public class ProjectionService : IProjectionService
                 break;
 
             dates.Add(currentDate);
-            currentDate = GetNextOccurrence(currentDate, frequency);
+            currentDate = RecurrenceCalculator.NextOccurrence(currentDate, frequency, interval);
         }
 
         return dates;
-    }
-
-    /// <summary>
-    /// Gets the next occurrence date based on frequency
-    /// </summary>
-    private DateTime GetNextOccurrence(DateTime currentDate, string frequency)
-    {
-        return frequency?.ToLower() switch
-        {
-            "daily" => currentDate.AddDays(1),
-            "weekly" => currentDate.AddDays(7),
-            "biweekly" => currentDate.AddDays(14),
-            "monthly" => currentDate.AddMonths(1),
-            "quarterly" => currentDate.AddMonths(3),
-            "semiannually" => currentDate.AddMonths(6),
-            "yearly" or "annually" => currentDate.AddYears(1),
-            _ => currentDate.AddMonths(1) // Default to monthly
-        };
     }
 
     /// <summary>
@@ -744,15 +1016,21 @@ public class ProjectionService : IProjectionService
 
     public async Task SkipProjectedItemAsync(string itemType, int itemId, DateTime skipDate, int? accountId = null, string? reason = null)
     {
-        // Check if exception already exists
+        // Check if an exception already exists for this (item, date, side)
         var existing = await _unitOfWork.RecurringItemExceptions.GetExceptionAsync(itemType, itemId, skipDate, accountId);
         if (existing != null)
         {
-            // Already skipped
+            // Already an exception. If it carried a lock (AmountOverride), convert it to a skip.
+            if (existing.AmountOverride != null)
+            {
+                existing.AmountOverride = null;
+                if (reason != null) existing.Reason = reason;
+                await _unitOfWork.SaveChangesAsync();
+            }
             return;
         }
 
-        // Create new exception
+        // Create new exception — assigned to current plan context so skips are plan-specific
         var exception = new RecurringItemException
         {
             ItemType = itemType,
@@ -761,7 +1039,8 @@ public class ProjectionService : IProjectionService
             AccountId = accountId,
             Reason = reason,
             CreatedDate = DateTime.UtcNow,
-            IsActive = true
+            IsActive = true,
+            BudgetPlanId = _planContext.ActivePlanId
         };
 
         await _unitOfWork.RecurringItemExceptions.AddAsync(exception);
@@ -776,5 +1055,122 @@ public class ProjectionService : IProjectionService
             exception.IsActive = false;
             await _unitOfWork.SaveChangesAsync();
         }
+    }
+
+    public async Task LockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int accountId, decimal amount, string? reason = null)
+    {
+        var existing = await _unitOfWork.RecurringItemExceptions.GetExceptionAsync(itemType, itemId, occurrenceDate, accountId);
+        if (existing != null)
+        {
+            // Update existing exception: convert skip → lock, or update locked amount
+            existing.AmountOverride = amount;
+            if (reason != null) existing.Reason = reason;
+            await _unitOfWork.SaveChangesAsync();
+            return;
+        }
+
+        var exception = new RecurringItemException
+        {
+            ItemType = itemType,
+            ItemId = itemId,
+            SkipDate = occurrenceDate.Date,
+            AccountId = accountId,
+            AmountOverride = amount,
+            Reason = reason,
+            CreatedDate = DateTime.UtcNow,
+            IsActive = true,
+            BudgetPlanId = _planContext.ActivePlanId
+        };
+
+        await _unitOfWork.RecurringItemExceptions.AddAsync(exception);
+        await _unitOfWork.SaveChangesAsync();
+    }
+
+    public async Task UnlockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int accountId)
+    {
+        var exception = await _unitOfWork.RecurringItemExceptions.GetExceptionAsync(itemType, itemId, occurrenceDate, accountId);
+        if (exception != null)
+        {
+            exception.IsActive = false;
+            await _unitOfWork.SaveChangesAsync();
+        }
+    }
+
+    // ---- Overlay-aware entity loaders ----
+
+    // All projection reads use NoTracking variants. Projection results are computed read-only
+    // (the overlay merge clones every entity), so tracking is wasted. More importantly, projections
+    // must not see stale values cached in this UnitOfWork's DbContext identity map when another
+    // UnitOfWork (e.g. AccountService.UpdateAccountAsync) has just persisted a change.
+
+    private async Task<IReadOnlyList<Expense>> LoadMergedExpensesAsync()
+    {
+        var planId = _planContext.ActivePlanId;
+        var all = (await _unitOfWork.Expenses.GetAllNoTrackingAsync()).ToList();
+        if (planId == null) return all;
+        var reals = all.Where(e => e.BudgetPlanId == null).ToList();
+        var planOnly = all.Where(e => e.BudgetPlanId == planId.Value).ToList();
+        var overrides = (await _unitOfWork.ExpenseOverrides.GetAllNoTrackingAsync()).ToList();
+        return _overlay.MergeExpenses(reals, planOnly, overrides);
+    }
+
+    private async Task<IReadOnlyList<Income>> LoadMergedIncomesAsync()
+    {
+        var planId = _planContext.ActivePlanId;
+        var all = (await _unitOfWork.Incomes.GetAllNoTrackingAsync()).ToList();
+        if (planId == null) return all;
+        var reals = all.Where(e => e.BudgetPlanId == null).ToList();
+        var planOnly = all.Where(e => e.BudgetPlanId == planId.Value).ToList();
+        var overrides = (await _unitOfWork.IncomeOverrides.GetAllNoTrackingAsync()).ToList();
+        return _overlay.MergeIncomes(reals, planOnly, overrides);
+    }
+
+    private async Task<IReadOnlyList<Transfer>> LoadMergedTransfersAsync()
+    {
+        var planId = _planContext.ActivePlanId;
+        var all = (await _unitOfWork.Transfers.GetAllNoTrackingAsync()).ToList();
+        if (planId == null) return all;
+        var reals = all.Where(e => e.BudgetPlanId == null).ToList();
+        var planOnly = all.Where(e => e.BudgetPlanId == planId.Value).ToList();
+        var overrides = (await _unitOfWork.TransferOverrides.GetAllNoTrackingAsync()).ToList();
+        return _overlay.MergeTransfers(reals, planOnly, overrides);
+    }
+
+    private async Task<IReadOnlyList<Account>> LoadMergedAccountsAsync()
+    {
+        var planId = _planContext.ActivePlanId;
+        var all = (await _unitOfWork.Accounts.GetAllNoTrackingAsync()).ToList();
+        if (planId == null) return all;
+        var reals = all.Where(e => e.BudgetPlanId == null).ToList();
+        var planOnly = all.Where(e => e.BudgetPlanId == planId.Value).ToList();
+        var overrides = (await _unitOfWork.AccountOverrides.GetAllNoTrackingAsync()).ToList();
+        return _overlay.MergeAccounts(reals, planOnly, overrides);
+    }
+
+    private async Task<Account?> LoadMergedAccountByIdAsync(int accountId)
+    {
+        var planId = _planContext.ActivePlanId;
+        var entity = await _unitOfWork.Accounts.GetByIdNoTrackingAsync(accountId);
+        if (entity == null) return null;
+        if (planId == null) return entity;
+        var overrides = (await _unitOfWork.AccountOverrides.GetAllNoTrackingAsync()).ToList();
+        return _overlay.MergeAccounts(new[] { entity }, Array.Empty<Account>(), overrides).FirstOrDefault();
+    }
+
+    // Skips/locks (RecurringItemException) stay plan-scoped at write time, but real-budget exceptions
+    // are inherited into every plan at read time. In plan context we union real + plan exceptions
+    // (real authoritative); in real-budget context the strict query filter already returns only reals.
+    private async Task<IReadOnlyList<RecurringItemException>> LoadMergedExceptionsAsync()
+    {
+        var planId = _planContext.ActivePlanId;
+        if (planId == null)
+            return (await _unitOfWork.RecurringItemExceptions.GetActiveExceptionsAsync()).ToList();
+
+        var all = (await _unitOfWork.RecurringItemExceptions
+            .FindUnfilteredAsync(e => e.IsActive &&
+                (e.BudgetPlanId == null || e.BudgetPlanId == planId.Value))).ToList();
+        var reals = all.Where(e => e.BudgetPlanId == null);
+        var planOnly = all.Where(e => e.BudgetPlanId == planId.Value);
+        return _overlay.MergeExceptions(reals, planOnly);
     }
 }

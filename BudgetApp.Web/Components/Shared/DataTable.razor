@@ -16,7 +16,7 @@
                             <span class="badge bg-secondary ms-2">@group.Count()</span>
                             @foreach (var summary in GetGroupSummaries(group))
                             {
-                                <span class="badge bg-info text-dark ms-2">@summary.DisplayName: @FormatValue(summary.Sum, summary.Column)</span>
+                                <span class="badge bg-info-subtle text-info-emphasis ms-2">@summary.DisplayName: @FormatValue(summary.Sum, summary.Column)</span>
                             }
                         </div>
                         <button class="btn btn-sm btn-outline-secondary" @onclick:stopPropagation="true" @onclick="ClearGrouping">

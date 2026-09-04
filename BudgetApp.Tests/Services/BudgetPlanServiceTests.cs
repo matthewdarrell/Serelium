@@ -10,15 +10,14 @@ using Xunit;
 namespace BudgetApp.Tests.Services;
 
 /// <summary>
-/// Tests for BudgetPlanService - manages budget plan CRUD and data copying
+/// Tests for BudgetPlanService under the diff/overlay model.
+/// Plans no longer deep-copy real budget data; they store override rows and plan-only entities.
 /// </summary>
 public class BudgetPlanServiceTests : IDisposable
 {
     private readonly BudgetDbContext _context;
     private readonly IUnitOfWork _unitOfWork;
     private readonly BudgetPlanService _planService;
-    private readonly CategoryService _categoryService;
-    private readonly AccountService _accountService;
 
     public BudgetPlanServiceTests()
     {
@@ -30,8 +29,6 @@ public class BudgetPlanServiceTests : IDisposable
         _context = new BudgetDbContext(options);
         _unitOfWork = new UnitOfWork(_context);
         _planService = new BudgetPlanService(_unitOfWork);
-        _categoryService = new CategoryService(_unitOfWork);
-        _accountService = new AccountService(_unitOfWork);
     }
 
     public void Dispose()
@@ -40,100 +37,40 @@ public class BudgetPlanServiceTests : IDisposable
         _context.Dispose();
     }
 
-    #region Helper Methods
+    // ---- Helpers ----
 
-    private async Task<Category> CreateCategoryAsync(string name = "Test Category", CategoryType type = CategoryType.Fixed)
+    private async Task<Category> CreateRealCategoryAsync(string name = "Test")
     {
-        var category = new Category
-        {
-            Name = name,
-            Type = type,
-            Color = "#000000",
-            IsActive = true
-        };
-        return await _categoryService.CreateCategoryAsync(category);
+        var category = new Category { Name = name, Type = CategoryType.Fixed, Color = "#000", IsActive = true };
+        await _unitOfWork.Categories.AddAsync(category);
+        await _unitOfWork.SaveChangesAsync();
+        return category;
     }
 
-    private async Task<CheckingAccount> CreateCheckingAccountAsync(string name = "Checking", decimal balance = 5000m)
-    {
-        var account = new CheckingAccount { Name = name, Balance = balance };
-        return (CheckingAccount)await _accountService.CreateAccountAsync(account);
-    }
-
-    private async Task<CreditCardAccount> CreateCreditCardAccountAsync(string name = "Credit Card", decimal currentBalance = 500m)
-    {
-        var account = new CreditCardAccount
-        {
-            Name = name,
-            Balance = -currentBalance,
-            CreditLimit = 5000m,
-            CurrentBalance = currentBalance,
-            PaymentDate = 15,
-            StatementDay = 1
-        };
-        return (CreditCardAccount)await _accountService.CreateAccountAsync(account);
-    }
-
-    private async Task CreateExpenseAsync(int categoryId, int? accountId, string name = "Expense", decimal amount = 100m)
+    private async Task<Expense> CreateRealExpenseAsync(int categoryId, string name = "Rent", decimal amount = 1500m)
     {
         var expense = new Expense
         {
             Name = name,
             Amount = amount,
             CategoryId = categoryId,
-            PaymentAccountId = accountId,
             StartDate = DateTime.UtcNow.Date,
             Frequency = "Monthly",
-            IsActive = true
+            IsActive = true,
+            CreatedDate = DateTime.UtcNow
         };
         await _unitOfWork.Expenses.AddAsync(expense);
         await _unitOfWork.SaveChangesAsync();
+        return expense;
     }
 
-    private async Task CreateIncomeAsync(int categoryId, int? accountId, string name = "Income", decimal amount = 5000m)
-    {
-        var income = new Income
-        {
-            Name = name,
-            Amount = amount,
-            CategoryId = categoryId,
-            DepositAccountId = accountId,
-            StartDate = DateTime.UtcNow.Date,
-            Frequency = "Monthly",
-            IsActive = true
-        };
-        await _unitOfWork.Incomes.AddAsync(income);
-        await _unitOfWork.SaveChangesAsync();
-    }
-
-    private async Task CreateTransferAsync(int categoryId, int? fromId, int? toId, string name = "Transfer", decimal amount = 500m)
-    {
-        var transfer = new Transfer
-        {
-            Name = name,
-            Amount = amount,
-            CategoryId = categoryId,
-            FromAccountId = fromId,
-            ToAccountId = toId,
-            StartDate = DateTime.UtcNow.Date,
-            Frequency = "Monthly",
-            IsActive = true
-        };
-        await _unitOfWork.Transfers.AddAsync(transfer);
-        await _unitOfWork.SaveChangesAsync();
-    }
-
-    #endregion
-
-    #region CreatePlanAsync
+    // ---- CreatePlanAsync ----
 
     [Fact]
     public async Task UserCreatesPlan_WithValidName_ShouldSucceed()
     {
-        // Act
         var plan = await _planService.CreatePlanAsync("Test Plan", "A test plan");
 
-        // Assert
         Assert.True(plan.Id > 0);
         Assert.Equal("Test Plan", plan.Name);
         Assert.Equal("A test plan", plan.Description);
@@ -141,391 +78,417 @@ public class BudgetPlanServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task UserCreatesPlan_ShouldCopyRealBudgetData()
+    public async Task UserCreatesPlan_ShouldNotCopyRealBudgetData()
     {
-        // Arrange - Set up real budget with data
-        var category = await CreateCategoryAsync("Housing", CategoryType.Fixed);
-        var account = await CreateCheckingAccountAsync("Main Checking", 5000m);
-        await CreateExpenseAsync(category.Id, account.Id, "Rent", 1500m);
-        await CreateIncomeAsync(category.Id, account.Id, "Salary", 5000m);
+        // Under the overlay model, creating a plan inserts only the BudgetPlan row.
+        // Real entities stay tagged to real budget; plan inherits them via the query filter.
+        var category = await CreateRealCategoryAsync("Housing");
+        await CreateRealExpenseAsync(category.Id, "Rent", 1500m);
 
-        // Act
         var plan = await _planService.CreatePlanAsync("My Plan");
 
-        // Assert - Plan data should be copies of real budget
-        // Use FindUnfilteredAsync to bypass global query filter (which scopes to current plan context)
-        var planCategories = (await _unitOfWork.Categories.FindUnfilteredAsync(c => c.BudgetPlanId == plan.Id)).ToList();
-        Assert.Single(planCategories);
-        Assert.Equal("Housing", planCategories[0].Name);
+        var planTaggedExpenses = (await _unitOfWork.Expenses
+            .FindUnfilteredAsync(e => e.BudgetPlanId == plan.Id)).ToList();
+        var planTaggedCategories = (await _unitOfWork.Categories
+            .FindUnfilteredAsync(c => c.BudgetPlanId == plan.Id)).ToList();
+        Assert.Empty(planTaggedExpenses);
+        Assert.Empty(planTaggedCategories);
 
-        var planAccounts = (await _unitOfWork.Accounts.FindUnfilteredAsync(a => a.BudgetPlanId == plan.Id)).ToList();
-        Assert.Single(planAccounts);
-        Assert.Equal("Main Checking", planAccounts[0].Name);
-        Assert.Equal(5000m, planAccounts[0].Balance);
-
-        var planExpenses = (await _unitOfWork.Expenses.FindUnfilteredAsync(e => e.BudgetPlanId == plan.Id)).ToList();
-        Assert.Single(planExpenses);
-        Assert.Equal("Rent", planExpenses[0].Name);
-        Assert.Equal(1500m, planExpenses[0].Amount);
-
-        var planIncomes = (await _unitOfWork.Incomes.FindUnfilteredAsync(i => i.BudgetPlanId == plan.Id)).ToList();
-        Assert.Single(planIncomes);
-        Assert.Equal("Salary", planIncomes[0].Name);
-    }
-
-    [Fact]
-    public async Task UserCreatesPlan_ShouldRemapForeignKeys()
-    {
-        // Arrange
-        var category = await CreateCategoryAsync("Housing");
-        var account = await CreateCheckingAccountAsync("Main Checking");
-        await CreateExpenseAsync(category.Id, account.Id, "Rent", 1500m);
-
-        // Act
-        var plan = await _planService.CreatePlanAsync("FK Test Plan");
-
-        // Assert - Plan expense should reference plan's category and account, not the real ones
-        var planExpenses = (await _unitOfWork.Expenses.FindUnfilteredAsync(e => e.BudgetPlanId == plan.Id)).ToList();
-        var planCategories = (await _unitOfWork.Categories.FindUnfilteredAsync(c => c.BudgetPlanId == plan.Id)).ToList();
-        var planAccounts = (await _unitOfWork.Accounts.FindUnfilteredAsync(a => a.BudgetPlanId == plan.Id)).ToList();
-
-        Assert.Single(planExpenses);
-        // The expense's CategoryId should match the plan's category, not the real one
-        Assert.Contains(planCategories, c => c.Id == planExpenses[0].CategoryId);
-        // The expense's PaymentAccountId should match the plan's account, not the real one
-        Assert.Contains(planAccounts, a => a.Id == planExpenses[0].PaymentAccountId);
-    }
-
-    [Fact]
-    public async Task UserCreatesPlan_ShouldCopyCreditCardAccounts()
-    {
-        // Arrange
-        var creditCard = await CreateCreditCardAccountAsync("Chase Visa", 1500m);
-
-        // Act
-        var plan = await _planService.CreatePlanAsync("CC Plan");
-
-        // Assert
-        var planAccounts = (await _unitOfWork.Accounts.FindUnfilteredAsync(a => a.BudgetPlanId == plan.Id)).ToList();
-        Assert.Single(planAccounts);
-        var planCC = planAccounts[0] as CreditCardAccount;
-        Assert.NotNull(planCC);
-        Assert.Equal("Chase Visa", planCC.Name);
-        Assert.Equal(5000m, planCC.CreditLimit);
-        Assert.Equal(1500m, planCC.CurrentBalance);
-    }
-
-    [Fact]
-    public async Task UserCreatesPlan_ShouldCopyTransfersWithRemappedAccounts()
-    {
-        // Arrange
-        var category = await CreateCategoryAsync("Savings", CategoryType.Savings);
-        var checking = await CreateCheckingAccountAsync("Checking", 5000m);
-        var savings = await CreateCheckingAccountAsync("Savings", 1000m);
-        await CreateTransferAsync(category.Id, checking.Id, savings.Id, "Monthly Savings", 500m);
-
-        // Act
-        var plan = await _planService.CreatePlanAsync("Transfer Plan");
-
-        // Assert
-        var planTransfers = (await _unitOfWork.Transfers.FindUnfilteredAsync(t => t.BudgetPlanId == plan.Id)).ToList();
-        var planAccounts = (await _unitOfWork.Accounts.FindUnfilteredAsync(a => a.BudgetPlanId == plan.Id)).ToList();
-
-        Assert.Single(planTransfers);
-        Assert.Equal("Monthly Savings", planTransfers[0].Name);
-        Assert.Equal(500m, planTransfers[0].Amount);
-        // Transfer FKs should reference plan accounts
-        Assert.Contains(planAccounts, a => a.Id == planTransfers[0].FromAccountId);
-        Assert.Contains(planAccounts, a => a.Id == planTransfers[0].ToAccountId);
-    }
-
-    [Fact]
-    public async Task UserCreatesPlan_ShouldRemapRecurringItemExceptionItemId()
-    {
-        // Arrange - Create real budget with expense and a skip exception
-        var category = await CreateCategoryAsync("Housing");
-        var account = await CreateCheckingAccountAsync("Checking", 5000m);
-        await CreateExpenseAsync(category.Id, account.Id, "Rent", 1500m);
-
-        var realExpenses = (await _unitOfWork.Expenses.FindAsync(e => e.BudgetPlanId == null)).ToList();
-        var realExpense = realExpenses[0];
-
-        // Create a recurring item exception that skips the expense on a specific date
-        var skipException = new RecurringItemException
-        {
-            ItemType = "Expense",
-            ItemId = realExpense.Id,
-            SkipDate = DateTime.UtcNow.Date.AddDays(30),
-            Reason = "On vacation",
-            IsActive = true
-        };
-        await _unitOfWork.RecurringItemExceptions.AddAsync(skipException);
-        await _unitOfWork.SaveChangesAsync();
-
-        // Act
-        var plan = await _planService.CreatePlanAsync("Exception Test Plan");
-
-        // Assert - Exception's ItemId should be remapped to the plan's expense ID
-        var planExceptions = (await _unitOfWork.RecurringItemExceptions.FindUnfilteredAsync(
-            r => r.BudgetPlanId == plan.Id)).ToList();
-        var planExpenses = (await _unitOfWork.Expenses.FindUnfilteredAsync(
-            e => e.BudgetPlanId == plan.Id)).ToList();
-
-        Assert.Single(planExceptions);
-        Assert.Single(planExpenses);
-        Assert.Equal("Expense", planExceptions[0].ItemType);
-        Assert.Equal(planExpenses[0].Id, planExceptions[0].ItemId); // Should reference the plan's expense, not the real one
-        Assert.NotEqual(realExpense.Id, planExceptions[0].ItemId); // Should NOT reference the real expense
-        Assert.Equal("On vacation", planExceptions[0].Reason);
+        // Real budget is unchanged
+        var realExpenses = (await _unitOfWork.Expenses
+            .FindUnfilteredAsync(e => e.BudgetPlanId == null)).ToList();
+        Assert.Single(realExpenses);
+        Assert.Equal("Rent", realExpenses[0].Name);
     }
 
     [Fact]
     public async Task UserCreatesPlan_WithDuplicateName_ShouldThrow()
     {
-        // Arrange
-        await _planService.CreatePlanAsync("My Plan");
+        await _planService.CreatePlanAsync("Existing");
 
-        // Act & Assert
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _planService.CreatePlanAsync("My Plan"));
-        Assert.Contains("already exists", exception.Message);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _planService.CreatePlanAsync("Existing"));
+        Assert.Contains("already exists", ex.Message);
+    }
+
+    [Fact]
+    public async Task UserCreatesPlan_WithEmptyName_ShouldThrow()
+    {
+        var ex1 = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _planService.CreatePlanAsync(""));
+        Assert.Contains("empty", ex1.Message);
+
+        var ex2 = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _planService.CreatePlanAsync("   "));
+        Assert.Contains("empty", ex2.Message);
     }
 
     [Fact]
     public async Task UserCreatesPlan_ShouldNotModifyRealBudget()
     {
-        // Arrange
-        var category = await CreateCategoryAsync("Housing");
-        var account = await CreateCheckingAccountAsync("Checking", 5000m);
-        await CreateExpenseAsync(category.Id, account.Id, "Rent", 1500m);
+        var category = await CreateRealCategoryAsync("Housing");
+        var realExpense = await CreateRealExpenseAsync(category.Id, "Rent", 1500m);
 
-        var realCategoriesBefore = (await _unitOfWork.Categories.FindAsync(c => c.BudgetPlanId == null)).Count();
-        var realAccountsBefore = (await _unitOfWork.Accounts.FindAsync(a => a.BudgetPlanId == null)).Count();
-        var realExpensesBefore = (await _unitOfWork.Expenses.FindAsync(e => e.BudgetPlanId == null)).Count();
+        await _planService.CreatePlanAsync("Plan");
 
-        // Act
-        await _planService.CreatePlanAsync("No Side Effects");
-
-        // Assert - Real budget should be unchanged
-        var realCategoriesAfter = (await _unitOfWork.Categories.FindAsync(c => c.BudgetPlanId == null)).Count();
-        var realAccountsAfter = (await _unitOfWork.Accounts.FindAsync(a => a.BudgetPlanId == null)).Count();
-        var realExpensesAfter = (await _unitOfWork.Expenses.FindAsync(e => e.BudgetPlanId == null)).Count();
-
-        Assert.Equal(realCategoriesBefore, realCategoriesAfter);
-        Assert.Equal(realAccountsBefore, realAccountsAfter);
-        Assert.Equal(realExpensesBefore, realExpensesAfter);
+        var stillReal = (await _unitOfWork.Expenses
+            .FindUnfilteredAsync(e => e.Id == realExpense.Id)).First();
+        Assert.Null(stillReal.BudgetPlanId);
+        Assert.Equal(1500m, stillReal.Amount);
     }
 
-    #endregion
-
-    #region GetAllPlansAsync
+    // ---- GetAllPlansAsync / GetPlanAsync ----
 
     [Fact]
     public async Task UserViewsAllPlans_ShouldReturnActivePlans()
     {
-        // Arrange
-        await _planService.CreatePlanAsync("Plan A");
-        await _planService.CreatePlanAsync("Plan B");
+        await _planService.CreatePlanAsync("Plan 1");
+        await _planService.CreatePlanAsync("Plan 2");
 
-        // Act
         var plans = (await _planService.GetAllPlansAsync()).ToList();
-
-        // Assert
         Assert.Equal(2, plans.Count);
-        Assert.Contains(plans, p => p.Name == "Plan A");
-        Assert.Contains(plans, p => p.Name == "Plan B");
     }
 
     [Fact]
     public async Task UserViewsAllPlans_WithNoPlans_ShouldReturnEmpty()
     {
-        // Act
         var plans = await _planService.GetAllPlansAsync();
-
-        // Assert
         Assert.Empty(plans);
     }
-
-    #endregion
-
-    #region GetPlanAsync
 
     [Fact]
     public async Task UserGetsPlan_WithValidId_ShouldReturnPlan()
     {
-        // Arrange
-        var created = await _planService.CreatePlanAsync("Test Plan", "Description");
+        var created = await _planService.CreatePlanAsync("My Plan");
 
-        // Act
-        var plan = await _planService.GetPlanAsync(created.Id);
-
-        // Assert
-        Assert.NotNull(plan);
-        Assert.Equal("Test Plan", plan.Name);
-        Assert.Equal("Description", plan.Description);
+        var fetched = await _planService.GetPlanAsync(created.Id);
+        Assert.NotNull(fetched);
+        Assert.Equal("My Plan", fetched.Name);
     }
 
     [Fact]
     public async Task UserGetsPlan_WithInvalidId_ShouldReturnNull()
     {
-        // Act
-        var plan = await _planService.GetPlanAsync(99999);
-
-        // Assert
-        Assert.Null(plan);
+        var result = await _planService.GetPlanAsync(99999);
+        Assert.Null(result);
     }
 
-    #endregion
-
-    #region DeletePlanAsync
+    // ---- DeletePlanAsync ----
 
     [Fact]
     public async Task UserDeletesPlan_ShouldRemovePlan()
     {
-        // Arrange
         var plan = await _planService.CreatePlanAsync("To Delete");
 
-        // Act
         await _planService.DeletePlanAsync(plan.Id);
 
-        // Assert
-        var result = await _planService.GetPlanAsync(plan.Id);
-        Assert.Null(result);
+        var fetched = await _planService.GetPlanAsync(plan.Id);
+        Assert.Null(fetched);
     }
 
     [Fact]
     public async Task UserDeletesPlan_WithInvalidId_ShouldThrow()
     {
-        // Act & Assert
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
             () => _planService.DeletePlanAsync(99999));
+        Assert.Contains("not found", ex.Message);
     }
 
-    #endregion
+    [Fact]
+    public async Task UserDeletesPlan_ShouldCascadeDeleteOverridesAndPlanOnlyEntities()
+    {
+        var category = await CreateRealCategoryAsync();
+        var realExpense = await CreateRealExpenseAsync(category.Id);
 
-    #region RenamePlanAsync
+        var plan = await _planService.CreatePlanAsync("Cascade Test");
+
+        await _unitOfWork.ExpenseOverrides.AddAsync(new ExpenseOverride
+        {
+            BudgetPlanId = plan.Id,
+            ExpenseId = realExpense.Id,
+            Amount = 2000m,
+            OverriddenFields = "Amount",
+            CreatedDate = DateTime.UtcNow
+        });
+        await _unitOfWork.Expenses.AddAsync(new Expense
+        {
+            Name = "Plan-only Expense",
+            Amount = 100m,
+            CategoryId = category.Id,
+            Frequency = "Monthly",
+            StartDate = DateTime.UtcNow.Date,
+            BudgetPlanId = plan.Id,
+            IsActive = true
+        });
+        await _unitOfWork.SaveChangesAsync();
+
+        await _planService.DeletePlanAsync(plan.Id);
+
+        var remainingOverrides = await _unitOfWork.ExpenseOverrides
+            .FindUnfilteredAsync(o => o.BudgetPlanId == plan.Id);
+        var remainingPlanExpenses = await _unitOfWork.Expenses
+            .FindUnfilteredAsync(e => e.BudgetPlanId == plan.Id);
+        Assert.Empty(remainingOverrides);
+        Assert.Empty(remainingPlanExpenses);
+
+        // Real expense survives
+        var realStillThere = await _unitOfWork.Expenses.FindUnfilteredAsync(e => e.Id == realExpense.Id);
+        Assert.Single(realStillThere);
+    }
+
+    // ---- RenamePlanAsync ----
 
     [Fact]
     public async Task UserRenamesPlan_WithValidName_ShouldSucceed()
     {
-        // Arrange
-        var plan = await _planService.CreatePlanAsync("Original Name");
+        var plan = await _planService.CreatePlanAsync("Original");
 
-        // Act
-        var renamed = await _planService.RenamePlanAsync(plan.Id, "New Name");
-
-        // Assert
-        Assert.Equal("New Name", renamed.Name);
-        Assert.NotNull(renamed.UpdatedDate);
+        var renamed = await _planService.RenamePlanAsync(plan.Id, "Renamed");
+        Assert.Equal("Renamed", renamed.Name);
     }
 
     [Fact]
     public async Task UserRenamesPlan_WithDuplicateName_ShouldThrow()
     {
-        // Arrange
-        await _planService.CreatePlanAsync("Plan A");
-        var planB = await _planService.CreatePlanAsync("Plan B");
+        await _planService.CreatePlanAsync("Existing");
+        var plan = await _planService.CreatePlanAsync("Plan");
 
-        // Act & Assert
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _planService.RenamePlanAsync(planB.Id, "Plan A"));
-        Assert.Contains("already exists", exception.Message);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _planService.RenamePlanAsync(plan.Id, "Existing"));
+        Assert.Contains("already exists", ex.Message);
     }
 
     [Fact]
     public async Task UserRenamesPlan_WithSameName_ShouldSucceed()
     {
-        // Arrange
-        var plan = await _planService.CreatePlanAsync("Same Name");
-
-        // Act - Renaming to same name should be allowed
-        var renamed = await _planService.RenamePlanAsync(plan.Id, "Same Name");
-
-        // Assert
-        Assert.Equal("Same Name", renamed.Name);
+        var plan = await _planService.CreatePlanAsync("Plan");
+        var renamed = await _planService.RenamePlanAsync(plan.Id, "Plan");
+        Assert.Equal("Plan", renamed.Name);
     }
 
     [Fact]
     public async Task UserRenamesPlan_WithInvalidId_ShouldThrow()
     {
-        // Act & Assert
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _planService.RenamePlanAsync(99999, "New Name"));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _planService.RenamePlanAsync(99999, "X"));
+        Assert.Contains("not found", ex.Message);
     }
 
-    #endregion
-
-    #region ApplyPlanAsync
+    // ---- ApplyPlanAsync ----
 
     [Fact]
-    public async Task UserAppliesPlan_ShouldArchiveRealBudget()
+    public async Task UserAppliesPlan_WithExpenseOverride_AppliesToRealEntity()
     {
-        // Arrange - Create real budget data
-        var category = await CreateCategoryAsync("Housing");
-        var account = await CreateCheckingAccountAsync("Checking", 5000m);
-        await CreateExpenseAsync(category.Id, account.Id, "Rent", 1500m);
+        var category = await CreateRealCategoryAsync();
+        var realExpense = await CreateRealExpenseAsync(category.Id, "Rent", 1500m);
+        var plan = await _planService.CreatePlanAsync("Apply Test");
 
-        // Create a plan
-        var plan = await _planService.CreatePlanAsync("Apply Me");
+        // Add an override that bumps Rent to $2000 in the plan
+        await _unitOfWork.ExpenseOverrides.AddAsync(new ExpenseOverride
+        {
+            BudgetPlanId = plan.Id,
+            ExpenseId = realExpense.Id,
+            Amount = 2000m,
+            OverriddenFields = "Amount",
+            CreatedDate = DateTime.UtcNow
+        });
+        await _unitOfWork.SaveChangesAsync();
 
-        // Act
         await _planService.ApplyPlanAsync(plan.Id);
 
-        // Assert - An archive plan should exist
-        var allPlans = (await _planService.GetAllPlansAsync()).ToList();
-        Assert.Single(allPlans);
-        Assert.StartsWith("Archive ", allPlans[0].Name);
-    }
+        // Real expense now has the override's value
+        var updated = (await _unitOfWork.Expenses.FindUnfilteredAsync(e => e.Id == realExpense.Id)).First();
+        Assert.Equal(2000m, updated.Amount);
+        Assert.Equal("Rent", updated.Name); // not overridden
 
-    [Fact]
-    public async Task UserAppliesPlan_PlanDataShouldBecomeRealBudget()
-    {
-        // Arrange - Create real budget with one category
-        var realCategory = await CreateCategoryAsync("Old Category");
-        var realAccount = await CreateCheckingAccountAsync("Old Account", 1000m);
-
-        // Create a plan (copies real data)
-        var plan = await _planService.CreatePlanAsync("Apply Me");
-
-        // Verify plan data was copied (uses unfiltered to bypass query filter)
-        var planCategories = (await _unitOfWork.Categories.FindUnfilteredAsync(c => c.BudgetPlanId == plan.Id)).ToList();
-        var planAccounts = (await _unitOfWork.Accounts.FindUnfilteredAsync(a => a.BudgetPlanId == plan.Id)).ToList();
-        Assert.Single(planCategories);
-        Assert.Single(planAccounts);
-
-        // Act - Apply the plan
-        await _planService.ApplyPlanAsync(plan.Id);
-
-        // Assert - Plan data should now be the real budget (BudgetPlanId = null)
-        var realCategories = (await _unitOfWork.Categories.FindAsync(c => c.BudgetPlanId == null)).ToList();
-        var realAccounts = (await _unitOfWork.Accounts.FindAsync(a => a.BudgetPlanId == null)).ToList();
-
-        // The plan's copies should now be the real budget
-        Assert.Single(realCategories);
-        Assert.Single(realAccounts);
+        // Plan is gone
+        Assert.Null(await _planService.GetPlanAsync(plan.Id));
     }
 
     [Fact]
-    public async Task UserAppliesPlan_AppliedPlanShouldBeDeleted()
+    public async Task UserAppliesPlan_WithTombstone_HardDeletesRealEntity()
     {
-        // Arrange
-        var plan = await _planService.CreatePlanAsync("Apply And Delete");
+        var category = await CreateRealCategoryAsync();
+        var realExpense = await CreateRealExpenseAsync(category.Id);
+        var plan = await _planService.CreatePlanAsync("Tombstone Test");
 
-        // Act
+        await _unitOfWork.ExpenseOverrides.AddAsync(new ExpenseOverride
+        {
+            BudgetPlanId = plan.Id,
+            ExpenseId = realExpense.Id,
+            IsTombstone = true,
+            OverriddenFields = string.Empty,
+            CreatedDate = DateTime.UtcNow
+        });
+        await _unitOfWork.SaveChangesAsync();
+
         await _planService.ApplyPlanAsync(plan.Id);
 
-        // Assert - The applied plan should no longer exist
-        var result = await _planService.GetPlanAsync(plan.Id);
-        Assert.Null(result);
+        var remaining = await _unitOfWork.Expenses.FindUnfilteredAsync(e => e.Id == realExpense.Id);
+        Assert.Empty(remaining);
+    }
+
+    [Fact]
+    public async Task UserAppliesPlan_WithPlanOnlyExpense_PromotesToReal()
+    {
+        var category = await CreateRealCategoryAsync();
+        var plan = await _planService.CreatePlanAsync("Promote Test");
+
+        await _unitOfWork.Expenses.AddAsync(new Expense
+        {
+            Name = "Plan-only Subscription",
+            Amount = 50m,
+            CategoryId = category.Id,
+            Frequency = "Monthly",
+            StartDate = DateTime.UtcNow.Date,
+            IsActive = true,
+            BudgetPlanId = plan.Id
+        });
+        await _unitOfWork.SaveChangesAsync();
+
+        await _planService.ApplyPlanAsync(plan.Id);
+
+        var realExpenses = (await _unitOfWork.Expenses.FindUnfilteredAsync(e => e.BudgetPlanId == null)).ToList();
+        Assert.Contains(realExpenses, e => e.Name == "Plan-only Subscription" && e.Amount == 50m);
+    }
+
+    [Fact]
+    public async Task UserAppliesPlan_WithMultipleEntityTypes_AppliesAllAndDeletesPlan()
+    {
+        var category = await CreateRealCategoryAsync();
+        var realExpense = await CreateRealExpenseAsync(category.Id);
+
+        var realIncome = new Income { Name = "Salary", Amount = 5000m, CategoryId = category.Id,
+            Frequency = "Monthly", StartDate = DateTime.UtcNow.Date, IsActive = true };
+        await _unitOfWork.Incomes.AddAsync(realIncome);
+
+        var realCheckingAccount = new CheckingAccount { Name = "Chase", Balance = 1000m, IsActive = true };
+        await _unitOfWork.Accounts.AddAsync(realCheckingAccount);
+        await _unitOfWork.SaveChangesAsync();
+
+        var plan = await _planService.CreatePlanAsync("Multi Test");
+
+        await _unitOfWork.ExpenseOverrides.AddAsync(new ExpenseOverride
+        {
+            BudgetPlanId = plan.Id, ExpenseId = realExpense.Id, Amount = 2000m,
+            OverriddenFields = "Amount", CreatedDate = DateTime.UtcNow
+        });
+        await _unitOfWork.IncomeOverrides.AddAsync(new IncomeOverride
+        {
+            BudgetPlanId = plan.Id, IncomeId = realIncome.Id, Amount = 6000m,
+            OverriddenFields = "Amount", CreatedDate = DateTime.UtcNow
+        });
+        await _unitOfWork.AccountOverrides.AddAsync(new AccountOverride
+        {
+            BudgetPlanId = plan.Id, AccountId = realCheckingAccount.Id, Balance = 2500m,
+            OverriddenFields = "Balance", CreatedDate = DateTime.UtcNow
+        });
+        await _unitOfWork.SaveChangesAsync();
+
+        await _planService.ApplyPlanAsync(plan.Id);
+
+        var updatedExpense = (await _unitOfWork.Expenses.FindUnfilteredAsync(e => e.Id == realExpense.Id)).First();
+        var updatedIncome = (await _unitOfWork.Incomes.FindUnfilteredAsync(i => i.Id == realIncome.Id)).First();
+        var updatedAccount = (await _unitOfWork.Accounts.FindUnfilteredAsync(a => a.Id == realCheckingAccount.Id)).First();
+        Assert.Equal(2000m, updatedExpense.Amount);
+        Assert.Equal(6000m, updatedIncome.Amount);
+        Assert.Equal(2500m, updatedAccount.Balance);
+
+        Assert.Null(await _planService.GetPlanAsync(plan.Id));
     }
 
     [Fact]
     public async Task UserAppliesPlan_WithInvalidId_ShouldThrow()
     {
-        // Act & Assert
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
             () => _planService.ApplyPlanAsync(99999));
+        Assert.Contains("not found", ex.Message);
     }
 
-    #endregion
+    // ---- ClonePlanAsync ----
+
+    [Fact]
+    public async Task UserClonesPlan_CopiesOverridesAndPlanOnlyEntities()
+    {
+        var category = await CreateRealCategoryAsync();
+        var realExpense = await CreateRealExpenseAsync(category.Id);
+        var source = await _planService.CreatePlanAsync("Source");
+
+        await _unitOfWork.ExpenseOverrides.AddAsync(new ExpenseOverride
+        {
+            BudgetPlanId = source.Id, ExpenseId = realExpense.Id, Amount = 2000m,
+            OverriddenFields = "Amount", CreatedDate = DateTime.UtcNow
+        });
+        await _unitOfWork.Expenses.AddAsync(new Expense
+        {
+            Name = "Plan-Only Expense", Amount = 100m, CategoryId = category.Id,
+            Frequency = "Monthly", StartDate = DateTime.UtcNow.Date,
+            IsActive = true, BudgetPlanId = source.Id
+        });
+        await _unitOfWork.SaveChangesAsync();
+
+        var clone = await _planService.ClonePlanAsync(source.Id, "Clone");
+
+        var cloneOverrides = (await _unitOfWork.ExpenseOverrides
+            .FindUnfilteredAsync(o => o.BudgetPlanId == clone.Id)).ToList();
+        Assert.Single(cloneOverrides);
+        Assert.Equal(realExpense.Id, cloneOverrides[0].ExpenseId);
+        Assert.Equal(2000m, cloneOverrides[0].Amount);
+
+        var clonePlanOnly = (await _unitOfWork.Expenses
+            .FindUnfilteredAsync(e => e.BudgetPlanId == clone.Id)).ToList();
+        Assert.Single(clonePlanOnly);
+        Assert.Equal("Plan-Only Expense", clonePlanOnly[0].Name);
+        Assert.NotEqual(source.Id, clone.Id);
+    }
+
+    [Fact]
+    public async Task UserClonesPlan_ShouldNotModifySourcePlan()
+    {
+        var category = await CreateRealCategoryAsync();
+        var realExpense = await CreateRealExpenseAsync(category.Id);
+        var source = await _planService.CreatePlanAsync("Source");
+
+        await _unitOfWork.ExpenseOverrides.AddAsync(new ExpenseOverride
+        {
+            BudgetPlanId = source.Id, ExpenseId = realExpense.Id, Amount = 2000m,
+            OverriddenFields = "Amount", CreatedDate = DateTime.UtcNow
+        });
+        await _unitOfWork.SaveChangesAsync();
+
+        await _planService.ClonePlanAsync(source.Id, "Clone");
+
+        var sourceOverrides = (await _unitOfWork.ExpenseOverrides
+            .FindUnfilteredAsync(o => o.BudgetPlanId == source.Id)).ToList();
+        Assert.Single(sourceOverrides);
+        Assert.Equal(2000m, sourceOverrides[0].Amount);
+    }
+
+    [Fact]
+    public async Task UserClonesPlan_WithDuplicateName_ShouldThrow()
+    {
+        var source = await _planService.CreatePlanAsync("Source");
+        await _planService.CreatePlanAsync("Existing");
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _planService.ClonePlanAsync(source.Id, "Existing"));
+        Assert.Contains("already exists", ex.Message);
+    }
+
+    [Fact]
+    public async Task UserClonesPlan_WithEmptyName_ShouldThrow()
+    {
+        var source = await _planService.CreatePlanAsync("Source");
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _planService.ClonePlanAsync(source.Id, ""));
+        Assert.Contains("empty", ex.Message);
+    }
+
+    [Fact]
+    public async Task UserClonesPlan_WithInvalidSourceId_ShouldThrow()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _planService.ClonePlanAsync(99999, "Clone"));
+        Assert.Contains("not found", ex.Message);
+    }
 }

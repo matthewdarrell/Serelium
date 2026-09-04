@@ -80,7 +80,7 @@
                 <h4 class="mb-3">Credit Card Summary</h4>
             </div>
             <div class="col-md-3">
-                <div class="card bg-warning text-dark">
+                <div class="card bg-warning">
                     <div class="card-body">
                         <div class="d-flex justify-content-between">
                             <div>
@@ -154,7 +154,7 @@
                     {
                         <div class="table-responsive">
                             <table class="table">
-                                <thead class="table-light">
+                                <thead>
                                     <tr>
                                         <th>Account Name</th>
                                         <th>Type</th>
@@ -230,7 +230,7 @@
                                  @ondragover="HandleDragOver"
                                  @ondragenter="() => isDragging = true"
                                  @ondragleave="() => isDragging = false">
-                                <i class="bi bi-cloud-upload" style="font-size: 3rem; color: #6c757d;"></i>
+                                <i class="bi bi-cloud-upload" style="font-size: 3rem; color: var(--bs-secondary-color);"></i>
                                 <p class="mt-3 mb-2 fw-bold">Drag and drop your JSON file here</p>
                                 <p class="text-muted mb-3">or</p>
                                 <label for="fileInput" class="btn btn-outline-primary">

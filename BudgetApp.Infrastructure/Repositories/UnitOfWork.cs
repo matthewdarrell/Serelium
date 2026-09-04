@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using BudgetApp.Core.Entities;
 using BudgetApp.Core.Interfaces;
 using BudgetApp.Infrastructure.Data;
 
@@ -14,26 +15,58 @@ public class UnitOfWork : IUnitOfWork
     private IDbContextTransaction? _transaction;
     private readonly bool _ownsContext = true;
 
-    public UnitOfWork(IDbContextFactory<BudgetDbContext> contextFactory, IPlanContextService planContext)
+    public UnitOfWork(
+        IDbContextFactory<BudgetDbContext> contextFactory,
+        IPlanContextService planContext,
+        IWorkspaceContext workspaceContext)
     {
         _context = contextFactory.CreateDbContext();
 
         // Set the plan context filter for this UnitOfWork instance
         // No event subscription needed - UnitOfWork is created fresh for each request
         _context.SetPlanContext(planContext.ActivePlanId);
+        _context.SetWorkspaceContext(workspaceContext.WorkspaceId);
 
         InitializeRepositories();
     }
 
     /// <summary>
-    /// Constructor for testing - accepts a BudgetDbContext directly with no plan context (real budget)
+    /// Constructor for testing - accepts a BudgetDbContext directly with no plan context (real budget).
+    /// Seeds a default workspace and fail-closed filter if the context has none yet.
     /// </summary>
     internal UnitOfWork(BudgetDbContext context)
     {
         _context = context;
         _ownsContext = false;
+        EnsureDefaultWorkspace();
 
         InitializeRepositories();
+    }
+
+    /// <summary>Testing: pin an existing workspace without seeding.</summary>
+    internal UnitOfWork(BudgetDbContext context, int workspaceId)
+    {
+        _context = context;
+        _ownsContext = false;
+        _context.SetWorkspaceContext(workspaceId);
+
+        InitializeRepositories();
+    }
+
+    private void EnsureDefaultWorkspace()
+    {
+        if (_context.CurrentWorkspaceId != null)
+            return;
+
+        var existing = _context.Workspaces.AsNoTracking().FirstOrDefault();
+        if (existing == null)
+        {
+            existing = new Workspace { Name = "Test", CreatedDate = DateTime.UtcNow };
+            _context.Workspaces.Add(existing);
+            _context.SaveChanges();
+        }
+
+        _context.SetWorkspaceContext(existing.Id);
     }
 
     private void InitializeRepositories()
@@ -46,6 +79,14 @@ public class UnitOfWork : IUnitOfWork
         Transactions = new TransactionRepository(_context);
         RecurringItemExceptions = new RecurringItemExceptionRepository(_context);
         BudgetPlans = new BudgetPlanRepository(_context);
+        ExpenseOverrides = new Repository<ExpenseOverride>(_context);
+        IncomeOverrides = new Repository<IncomeOverride>(_context);
+        TransferOverrides = new Repository<TransferOverride>(_context);
+        AccountOverrides = new Repository<AccountOverride>(_context);
+        HouseholdMembers = new HouseholdMemberRepository(_context);
+        PantryItems = new PantryItemRepository(_context);
+        Recipes = new RecipeRepository(_context);
+        RecipeIngredients = new Repository<RecipeIngredient>(_context);
         PlaidItems = new PlaidItemRepository(_context);
         PlaidAccounts = new PlaidAccountRepository(_context);
         AccountPlaidMappings = new AccountPlaidMappingRepository(_context);
@@ -59,6 +100,14 @@ public class UnitOfWork : IUnitOfWork
     public ITransactionRepository Transactions { get; private set; } = null!;
     public IRecurringItemExceptionRepository RecurringItemExceptions { get; private set; } = null!;
     public IBudgetPlanRepository BudgetPlans { get; private set; } = null!;
+    public IRepository<ExpenseOverride> ExpenseOverrides { get; private set; } = null!;
+    public IRepository<IncomeOverride> IncomeOverrides { get; private set; } = null!;
+    public IRepository<TransferOverride> TransferOverrides { get; private set; } = null!;
+    public IRepository<AccountOverride> AccountOverrides { get; private set; } = null!;
+    public IHouseholdMemberRepository HouseholdMembers { get; private set; } = null!;
+    public IPantryItemRepository PantryItems { get; private set; } = null!;
+    public IRecipeRepository Recipes { get; private set; } = null!;
+    public IRepository<RecipeIngredient> RecipeIngredients { get; private set; } = null!;
     public IPlaidItemRepository PlaidItems { get; private set; } = null!;
     public IPlaidAccountRepository PlaidAccounts { get; private set; } = null!;
     public IAccountPlaidMappingRepository AccountPlaidMappings { get; private set; } = null!;

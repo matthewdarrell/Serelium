@@ -51,6 +51,12 @@
         </div>
 
         <div class="nav-item px-3">
+            <NavLink class="nav-link" href="all-projections">
+                <span class="bi bi-table-nav-menu" aria-hidden="true"></span> All Projections
+            </NavLink>
+        </div>
+
+        <div class="nav-item px-3">
             <NavLink class="nav-link" href="analysis">
                 <span class="bi bi-pie-chart-nav-menu" aria-hidden="true"></span> Analysis
             </NavLink>
@@ -61,6 +67,24 @@
                 <span class="bi bi-lightbulb-nav-menu" aria-hidden="true"></span> Plans
             </NavLink>
         </div>
+
+        @if (Workspace.IsWorkspaceOwner || Workspace.IsSystemAdmin)
+        {
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="workspace-users">
+                    <span class="bi bi-people" aria-hidden="true"></span> Users
+                </NavLink>
+            </div>
+        }
+
+        @if (Workspace.IsSystemAdmin)
+        {
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="admin/users">
+                    <span class="bi bi-shield-lock" aria-hidden="true"></span> Admin
+                </NavLink>
+            </div>
+        }
 
         <hr class="my-2" />
 
@@ -113,6 +137,7 @@
 @code {
     [Inject] private IPlanContextService PlanContext { get; set; } = default!;
     [Inject] private IBudgetPlanService PlanService { get; set; } = default!;
+    [Inject] private IWorkspaceContext Workspace { get; set; } = default!;
 
     private List<BudgetPlan> plans = new();
     private bool showPlanDropdown = false;
@@ -121,6 +146,7 @@
     {
         await LoadPlans();
         PlanContext.OnPlanChanged += OnPlanChanged;
+        PlanContext.OnPlansListChanged += OnPlansListChanged;
     }
 
     private async Task LoadPlans()
@@ -131,6 +157,12 @@
     private void OnPlanChanged()
     {
         StateHasChanged();
+    }
+
+    private async void OnPlansListChanged()
+    {
+        await LoadPlans();
+        await InvokeAsync(StateHasChanged);
     }
 
     private void TogglePlanDropdown()
@@ -153,6 +185,7 @@
     public void Dispose()
     {
         PlanContext.OnPlanChanged -= OnPlanChanged;
+        PlanContext.OnPlansListChanged -= OnPlansListChanged;
     }
 }
 

@@ -37,6 +37,7 @@ public class CategoryGroupDto
     public string? CategoryColor { get; set; }
     public List<BudgetItemDto> Items { get; set; } = new();
     public decimal CategoryTotal { get; set; }
+    public decimal? PercentageOfIncome { get; set; } // Null for Income/Exempt
 }
 
 /// <summary>
@@ -49,6 +50,8 @@ public class BudgetItemDto
     public string Description { get; set; } = string.Empty;
     public decimal OriginalAmount { get; set; }
     public string OriginalFrequency { get; set; } = string.Empty;
+    public int? FrequencyInterval { get; set; }
     public decimal MonthlyAmount { get; set; }
     public string ItemType { get; set; } = string.Empty; // "Expense" or "Income"
+    public decimal? PercentageOfIncome { get; set; } // Null for Income/Exempt
 }

@@ -1,0 +1,39 @@
+# Daily pg_dump sidecar for PRODUCTION only.
+#
+#   docker compose -f docker-compose.backup.yml -p budget-backup --env-file .env.prod up -d
+#   (or: make backup-up)
+#
+# Joins the prod stack's internal network so it can reach budget-prod-db.
+# Dumps land on a host bind-mount (BACKUP_DIR) — NOT the Postgres volume —
+# so `make clean` / a volume wipe cannot eat the backups.
+#
+# Requires the prod stack to be up (network budget-prod_internal).
+
+services:
+  backup:
+    image: postgres:14-alpine
+    container_name: budget-prod-backup
+    environment:
+      PGHOST: budget-prod-db
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      TZ: ${BACKUP_TZ:-America/New_York}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ${BACKUP_DIR}:/backups
+      - ./scripts/backup.sh:/backup.sh:ro
+      - ./scripts/backup-entrypoint.sh:/backup-entrypoint.sh:ro
+    networks:
+      - prod_internal
+    restart: unless-stopped
+    # Strip CRLF in case the Windows bind-mount kept it; then start crond.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - tr -d '\r' < /backup-entrypoint.sh > /tmp/backup-entrypoint.sh && exec /bin/sh /tmp/backup-entrypoint.sh
+
+networks:
+  prod_internal:
+    external: true
+    name: budget-prod_internal

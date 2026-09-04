@@ -1,10 +1,12 @@
 using System.Text.Json.Serialization;
+using BudgetApp.Core.Interfaces;
 
 namespace BudgetApp.Core.Entities;
 
-public abstract class Account
+public abstract class Account : IWorkspaceScoped
 {
     public int Id { get; set; }
+    public int WorkspaceId { get; set; }
     public string Name { get; set; } = string.Empty;
     public decimal Balance { get; set; }
     public string? Description { get; set; }

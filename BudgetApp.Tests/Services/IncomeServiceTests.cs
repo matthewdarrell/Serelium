@@ -29,9 +29,9 @@ public class IncomeServiceTests : IDisposable
 
         _context = new BudgetDbContext(options);
         _unitOfWork = new UnitOfWork(_context);
-        _incomeService = new IncomeService(_unitOfWork);
-        _categoryService = new CategoryService(_unitOfWork);
-        _accountService = new AccountService(_unitOfWork);
+        _incomeService = new IncomeService(_unitOfWork, new PlanContextService(), new PlanOverlayService());
+        _categoryService = new CategoryService(_unitOfWork, new PlanContextService());
+        _accountService = new AccountService(_unitOfWork, new PlanContextService(), new PlanOverlayService());
     }
 
     public void Dispose()
@@ -270,14 +270,23 @@ public class IncomeServiceTests : IDisposable
     [Fact]
     public async Task UserViewsUpcomingIncomes_ShouldShowWithinDaysAhead()
     {
-        // Arrange - User has incomes with different due dates
+        // Arrange - Use yesterday as StartDate so NextDueDate always falls within 31 days
+        // (any calendar month is at most 31 days, so today-1+1month <= today+30 always)
         var category = await CreateCategoryAsync();
-        await CreateIncomeAsync(category, name: "Upcoming Paycheck");
+        await _incomeService.CreateIncomeAsync(new Income
+        {
+            Name = "Upcoming Paycheck",
+            Amount = 2000m,
+            CategoryId = category.Id,
+            StartDate = DateTime.Today.AddDays(-1),
+            Frequency = "Monthly",
+            IsActive = true
+        });
 
-        // Act - User views upcoming incomes for next 30 days
-        var upcoming = await _incomeService.GetUpcomingIncomesAsync(30);
+        // Act - User views upcoming incomes for next 31 days
+        var upcoming = await _incomeService.GetUpcomingIncomesAsync(31);
 
-        // Assert - Should include incomes due within 30 days
+        // Assert - Should include incomes due within 31 days
         Assert.NotEmpty(upcoming);
     }
 

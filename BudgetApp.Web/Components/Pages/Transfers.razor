@@ -162,14 +162,29 @@
                             <div class="col-md-6">
                                 <div class="mb-3">
                                     <label class="form-label">Frequency</label>
-                                    <select class="form-select" @bind="editingTransfer.Frequency">
+                                    <select class="form-select" @bind="TransferFrequencySelect">
                                         <option value="">One-time</option>
                                         <option value="Monthly">Monthly</option>
                                         <option value="Weekly">Weekly</option>
                                         <option value="Biweekly">Biweekly</option>
-                                        <option value="Yearly">Yearly</option>
                                         <option value="Quarterly">Quarterly</option>
+                                        <option value="Yearly">Yearly</option>
+                                        <option value="__custom">Custom…</option>
                                     </select>
+                                    @if (customFrequency)
+                                    {
+                                        <div class="input-group mt-2">
+                                            <span class="input-group-text">Every</span>
+                                            <input type="number" min="1" class="form-control" style="max-width: 90px"
+                                                   @bind="editingTransfer.FrequencyInterval" />
+                                            <select class="form-select" @bind="editingTransfer.Frequency">
+                                                <option value="Daily">Days</option>
+                                                <option value="Weekly">Weeks</option>
+                                                <option value="Monthly">Months</option>
+                                                <option value="Yearly">Years</option>
+                                            </select>
+                                        </div>
+                                    }
                                 </div>
                             </div>
                             <div class="col-md-6">
@@ -322,6 +337,47 @@
 
     // Editing states
     private Transfer? editingTransfer;
+
+    // Frequency picker: true when the "Custom… every N" inputs are shown
+    private bool customFrequency;
+
+    // Bound to the Frequency dropdown; "__custom" reveals the interval inputs
+    private string TransferFrequencySelect
+    {
+        get => customFrequency ? "__custom" : (editingTransfer?.Frequency ?? "");
+        set
+        {
+            if (editingTransfer == null) return;
+            if (value == "__custom")
+            {
+                customFrequency = true;
+                if (!FrequencyDisplay.IsCustomUnit(editingTransfer.Frequency))
+                    editingTransfer.Frequency = "Weekly";
+                if (!editingTransfer.FrequencyInterval.HasValue || editingTransfer.FrequencyInterval < 2)
+                    editingTransfer.FrequencyInterval = 2;
+            }
+            else
+            {
+                customFrequency = false;
+                editingTransfer.Frequency = value;
+                editingTransfer.FrequencyInterval = null;
+            }
+        }
+    }
+
+    private void NormalizeEditingFrequency()
+    {
+        if (editingTransfer == null) return;
+        if (customFrequency)
+        {
+            if (!editingTransfer.FrequencyInterval.HasValue || editingTransfer.FrequencyInterval < 1)
+                editingTransfer.FrequencyInterval = 1;
+        }
+        else
+        {
+            editingTransfer.FrequencyInterval = null;
+        }
+    }
     private Transfer? deletingTransfer;
 
     // DataTable state
@@ -485,7 +541,7 @@
                 {
                     var displayType = t.DynamicAmountType == "StatementBalance" ? "Statement Balance" : "Current Balance";
                     builder.OpenElement(0, "span");
-                    builder.AddAttribute(1, "class", "badge bg-warning text-dark");
+                    builder.AddAttribute(1, "class", "badge bg-warning");
                     builder.AddContent(2, displayType);
                     builder.CloseElement();
                 }
@@ -581,12 +637,12 @@
         {
             Name = "Frequency",
             DisplayName = "Frequency",
-            ValueSelector = t => t.Frequency ?? "One-time",
+            ValueSelector = t => FrequencyDisplay.Describe(t.Frequency, t.FrequencyInterval),
             Type = ColumnType.Categorical,
             IsGroupable = true,
             AvailableOptions = new List<string> { "", "Monthly", "Weekly", "Yearly", "Quarterly", "Biweekly" },
             CellTemplate = t => DataTableTemplates.Badge(
-                string.IsNullOrEmpty(t.Frequency) ? "One-time" : t.Frequency,
+                FrequencyDisplay.Describe(t.Frequency, t.FrequencyInterval),
                 string.IsNullOrEmpty(t.Frequency) ? "bg-secondary" : "bg-info")
         });
 
@@ -600,7 +656,7 @@
             AvailableOptions = new List<string> { "Auto", "Manual" },
             CellTemplate = t => DataTableTemplates.Badge(
                 t.IsAutoPay ? "Auto" : "Manual",
-                t.IsAutoPay ? "bg-info" : "bg-warning text-dark")
+                t.IsAutoPay ? "bg-info" : "bg-warning")
         });
 
         // Status
@@ -625,7 +681,8 @@
             Type = ColumnType.Action,
             CellTemplate = DataTableTemplates.ActionButtons<Transfer>(
                 onEdit: ShowEditTransferModal,
-                onDelete: ShowDeleteTransferModal)
+                onDelete: ShowDeleteTransferModal,
+                onDuplicate: ShowDuplicateTransferModal)
         });
 
         return columns;
@@ -685,6 +742,7 @@
             CategoryId = defaultCategoryId,
             DynamicAmountType = "StatementBalance" // Default to StatementBalance
         };
+        customFrequency = false;
         showTransferModal = true;
         StateHasChanged();
     }
@@ -704,11 +762,39 @@
             StartDate = transfer.StartDate,
             EndDate = transfer.EndDate,
             Frequency = transfer.Frequency,
+            FrequencyInterval = transfer.FrequencyInterval,
             IsAutoPay = transfer.IsAutoPay,
             UseDynamicAmount = transfer.UseDynamicAmount,
             DynamicAmountType = string.IsNullOrEmpty(transfer.DynamicAmountType) ? "StatementBalance" : transfer.DynamicAmountType,
             IsActive = transfer.IsActive
         };
+        customFrequency = transfer.FrequencyInterval is > 1;
+        showTransferModal = true;
+        StateHasChanged();
+    }
+
+    private void ShowDuplicateTransferModal(Transfer transfer)
+    {
+        saveErrorMessage = null;
+        // Copy all fields but leave Id = 0 so Save routes to Create (a new transfer)
+        editingTransfer = new Transfer
+        {
+            Name = $"Copy of {transfer.Name}",
+            Description = transfer.Description,
+            CategoryId = transfer.CategoryId,
+            Amount = transfer.Amount,
+            FromAccountId = transfer.FromAccountId,
+            ToAccountId = transfer.ToAccountId,
+            StartDate = transfer.StartDate,
+            EndDate = transfer.EndDate,
+            Frequency = transfer.Frequency,
+            FrequencyInterval = transfer.FrequencyInterval,
+            IsAutoPay = transfer.IsAutoPay,
+            UseDynamicAmount = transfer.UseDynamicAmount,
+            DynamicAmountType = string.IsNullOrEmpty(transfer.DynamicAmountType) ? "StatementBalance" : transfer.DynamicAmountType,
+            IsActive = transfer.IsActive
+        };
+        customFrequency = transfer.FrequencyInterval is > 1;
         showTransferModal = true;
         StateHasChanged();
     }
@@ -737,6 +823,8 @@
             saveErrorMessage = "Please select a category.";
             return;
         }
+
+        NormalizeEditingFrequency();
 
         try
         {

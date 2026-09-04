@@ -1,11 +1,14 @@
+using BudgetApp.Core.Interfaces;
+
 namespace BudgetApp.Core.Entities.Plaid;
 
 /// <summary>
 /// Represents a Plaid Item - a connection to a financial institution
 /// </summary>
-public class PlaidItem
+public class PlaidItem : IWorkspaceScoped
 {
     public int Id { get; set; }
+    public int WorkspaceId { get; set; }
     public string ItemId { get; set; } = string.Empty; // Plaid's Item ID
     public string AccessToken { get; set; } = string.Empty; // Encrypted access token (should use encryption in production)
     public string InstitutionId { get; set; } = string.Empty; // Plaid's institution ID

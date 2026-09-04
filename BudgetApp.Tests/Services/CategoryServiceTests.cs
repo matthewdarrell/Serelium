@@ -27,7 +27,7 @@ public class CategoryServiceTests : IDisposable
 
         _context = new BudgetDbContext(options);
         _unitOfWork = new UnitOfWork(_context);
-        _categoryService = new CategoryService(_unitOfWork);
+        _categoryService = new CategoryService(_unitOfWork, new PlanContextService());
     }
 
     public void Dispose()

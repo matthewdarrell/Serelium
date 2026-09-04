@@ -130,14 +130,29 @@
                             <div class="col-md-6">
                                 <div class="mb-3">
                                     <label class="form-label">Frequency</label>
-                                    <select class="form-select" @bind="editingIncome.Frequency">
+                                    <select class="form-select" @bind="IncomeFrequencySelect">
                                         <option value="">One-time</option>
                                         <option value="Monthly">Monthly</option>
                                         <option value="Weekly">Weekly</option>
                                         <option value="Biweekly">Biweekly</option>
-                                        <option value="Yearly">Yearly</option>
                                         <option value="Quarterly">Quarterly</option>
+                                        <option value="Yearly">Yearly</option>
+                                        <option value="__custom">Custom…</option>
                                     </select>
+                                    @if (customFrequency)
+                                    {
+                                        <div class="input-group mt-2">
+                                            <span class="input-group-text">Every</span>
+                                            <input type="number" min="1" class="form-control" style="max-width: 90px"
+                                                   @bind="editingIncome.FrequencyInterval" />
+                                            <select class="form-select" @bind="editingIncome.Frequency">
+                                                <option value="Daily">Days</option>
+                                                <option value="Weekly">Weeks</option>
+                                                <option value="Monthly">Months</option>
+                                                <option value="Yearly">Years</option>
+                                            </select>
+                                        </div>
+                                    }
                                 </div>
                             </div>
                             <div class="col-md-6">
@@ -252,6 +267,47 @@
 
     // Editing states
     private BudgetApp.Core.Entities.Income? editingIncome;
+
+    // Frequency picker: true when the "Custom… every N" inputs are shown
+    private bool customFrequency;
+
+    // Bound to the Frequency dropdown; "__custom" reveals the interval inputs
+    private string IncomeFrequencySelect
+    {
+        get => customFrequency ? "__custom" : (editingIncome?.Frequency ?? "");
+        set
+        {
+            if (editingIncome == null) return;
+            if (value == "__custom")
+            {
+                customFrequency = true;
+                if (!FrequencyDisplay.IsCustomUnit(editingIncome.Frequency))
+                    editingIncome.Frequency = "Weekly";
+                if (!editingIncome.FrequencyInterval.HasValue || editingIncome.FrequencyInterval < 2)
+                    editingIncome.FrequencyInterval = 2;
+            }
+            else
+            {
+                customFrequency = false;
+                editingIncome.Frequency = value;
+                editingIncome.FrequencyInterval = null;
+            }
+        }
+    }
+
+    private void NormalizeEditingFrequency()
+    {
+        if (editingIncome == null) return;
+        if (customFrequency)
+        {
+            if (!editingIncome.FrequencyInterval.HasValue || editingIncome.FrequencyInterval < 1)
+                editingIncome.FrequencyInterval = 1;
+        }
+        else
+        {
+            editingIncome.FrequencyInterval = null;
+        }
+    }
     private BudgetApp.Core.Entities.Income? deletingIncome;
 
     // DataTable state
@@ -483,12 +539,12 @@
         {
             Name = "Frequency",
             DisplayName = "Frequency",
-            ValueSelector = e => e.Frequency ?? "One-time",
+            ValueSelector = e => FrequencyDisplay.Describe(e.Frequency, e.FrequencyInterval),
             Type = ColumnType.Categorical,
             IsGroupable = true,
             AvailableOptions = new List<string> { "", "Monthly", "Weekly", "Yearly", "Quarterly", "Biweekly" },
             CellTemplate = e => DataTableTemplates.Badge(
-                string.IsNullOrEmpty(e.Frequency) ? "One-time" : e.Frequency,
+                FrequencyDisplay.Describe(e.Frequency, e.FrequencyInterval),
                 string.IsNullOrEmpty(e.Frequency) ? "bg-secondary" : "bg-info")
         });
 
@@ -502,7 +558,7 @@
             AvailableOptions = new List<string> { "Auto", "Manual" },
             CellTemplate = e => DataTableTemplates.Badge(
                 e.IsAutoPay ? "Auto" : "Manual",
-                e.IsAutoPay ? "bg-info" : "bg-warning text-dark")
+                e.IsAutoPay ? "bg-info" : "bg-warning")
         });
 
         // Status
@@ -527,7 +583,8 @@
             Type = ColumnType.Action,
             CellTemplate = DataTableTemplates.ActionButtons<BudgetApp.Core.Entities.Income>(
                 onEdit: ShowEditIncomeModal,
-                onDelete: ShowDeleteIncomeModal)
+                onDelete: ShowDeleteIncomeModal,
+                onDuplicate: ShowDuplicateIncomeModal)
         });
 
         return columns;
@@ -584,6 +641,7 @@
             Frequency = "",
             CategoryId = defaultCategoryId
         };
+        customFrequency = false;
         showIncomeModal = true;
         StateHasChanged();
     }
@@ -600,10 +658,34 @@
             StartDate = income.StartDate,
             EndDate = income.EndDate,
             Frequency = income.Frequency,
+            FrequencyInterval = income.FrequencyInterval,
             DepositAccountId = income.DepositAccountId,
             IsAutoPay = income.IsAutoPay,
             IsActive = income.IsActive
         };
+        customFrequency = income.FrequencyInterval is > 1;
+        showIncomeModal = true;
+        StateHasChanged();
+    }
+
+    private void ShowDuplicateIncomeModal(BudgetApp.Core.Entities.Income income)
+    {
+        // Copy all fields but leave Id = 0 so Save routes to Create (a new income)
+        editingIncome = new BudgetApp.Core.Entities.Income
+        {
+            Name = $"Copy of {income.Name}",
+            Description = income.Description,
+            CategoryId = income.CategoryId,
+            Amount = income.Amount,
+            StartDate = income.StartDate,
+            EndDate = income.EndDate,
+            Frequency = income.Frequency,
+            FrequencyInterval = income.FrequencyInterval,
+            DepositAccountId = income.DepositAccountId,
+            IsAutoPay = income.IsAutoPay,
+            IsActive = income.IsActive
+        };
+        customFrequency = income.FrequencyInterval is > 1;
         showIncomeModal = true;
         StateHasChanged();
     }
@@ -617,6 +699,8 @@
     private async Task SaveIncome()
     {
         if (editingIncome == null) return;
+
+        NormalizeEditingFrequency();
 
         try
         {

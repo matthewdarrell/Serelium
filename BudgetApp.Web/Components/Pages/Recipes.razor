@@ -1,0 +1,474 @@
+@* Route unregistered: recipes are hidden from the UI. Keep this file so the feature can come back. *@
+@using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Common
+@using BudgetApp.Core.Entities
+@using BudgetApp.Core.Interfaces
+@using BudgetApp.Web.Models
+@using BudgetApp.Web.Helpers
+@inject IRecipeService RecipeService
+@inject IPantryService PantryService
+@inject IPlanContextService PlanContext
+@rendermode InteractiveServer
+
+<PageTitle>Recipes</PageTitle>
+
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1>Recipes</h1>
+        <button class="btn btn-primary" @onclick="ShowAddRecipeModal" disabled="@(pantryItems.Count == 0)">
+            <i class="bi bi-plus-circle"></i> Add Recipe
+        </button>
+    </div>
+
+    @if (PlanContext.IsViewingPlan)
+    {
+        <div class="alert alert-info d-flex align-items-center" role="alert">
+            <i class="bi bi-info-circle me-2"></i>
+            <div>Recipes are shared across all budget plans.</div>
+        </div>
+    }
+
+    @if (recipes == null)
+    {
+        <div class="text-center">
+            <div class="spinner-border" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+        </div>
+    }
+    else if (pantryItems.Count == 0)
+    {
+        <div class="alert alert-warning">
+            <h5><i class="bi bi-basket"></i> Add pantry items first</h5>
+            <p class="mb-0">
+                Recipe ingredients are measured in a pantry item's own unit and priced from it, so the
+                pantry has to come first. <a href="pantry">Go to the Pantry</a> to add some items.
+            </p>
+        </div>
+    }
+    else if (!recipes.Any())
+    {
+        <div class="alert alert-info">
+            <h5><i class="bi bi-journal-text"></i> No recipes yet</h5>
+            <p class="mb-0">Add a recipe to see what it costs per serving.</p>
+        </div>
+    }
+    else
+    {
+        <div class="row">
+            @foreach (var recipe in recipes.OrderBy(r => r.Name))
+            {
+                <div class="col-md-6 col-xl-4 mb-4">
+                    <div class="card h-100">
+                        <div class="card-header d-flex justify-content-between align-items-center">
+                            <h6 class="mb-0">
+                                @recipe.Name
+                                @if (!recipe.IsActive)
+                                {
+                                    <span class="badge bg-dark ms-1">Inactive</span>
+                                }
+                            </h6>
+                            <div class="btn-group">
+                                <button class="btn btn-sm btn-outline-primary" title="Edit" @onclick="() => ShowEditRecipeModal(recipe)">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                                <button class="btn btn-sm btn-outline-danger" title="Delete" @onclick="() => ShowDeleteModal(recipe)">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            @if (!string.IsNullOrWhiteSpace(recipe.Description))
+                            {
+                                <p class="text-muted small">@recipe.Description</p>
+                            }
+
+                            <div class="d-flex justify-content-between align-items-baseline mb-2">
+                                <span class="text-muted small">Cost per serving</span>
+                                <span class="h5 mb-0 text-success">
+                                    @RecipeCostCalculator.CalculateCostPerServing(recipe).ToString("C")
+                                </span>
+                            </div>
+                            <div class="d-flex justify-content-between text-muted small mb-3">
+                                <span>Serves @recipe.EnteredForServings.ToString("0.##")</span>
+                                <span>@RecipeCostCalculator.CalculateTotalCost(recipe).ToString("C") total</span>
+                            </div>
+
+                            @if (recipe.Ingredients.Any())
+                            {
+                                <ul class="list-unstyled small mb-0">
+                                    @foreach (var ingredient in recipe.Ingredients.OrderBy(i => i.SortOrder))
+                                    {
+                                        <li class="d-flex justify-content-between">
+                                            <span class="@(ingredient.IsOptional ? "text-muted fst-italic" : "")">
+                                                @ingredient.Quantity.ToString("0.##") @ingredient.PantryItem?.Unit
+                                                @ingredient.PantryItem?.Name
+                                                @if (ingredient.IsOptional)
+                                                {
+                                                    <span class="badge bg-secondary ms-1">optional</span>
+                                                }
+                                            </span>
+                                            <span class="text-muted">
+                                                @((ingredient.Quantity * (ingredient.PantryItem?.UnitPrice ?? 0m)).ToString("C"))
+                                            </span>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                            else
+                            {
+                                <p class="text-muted small mb-0">No ingredients yet.</p>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@* Add/Edit Recipe Modal *@
+@if (showRecipeModal && editingRecipe != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-xl">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(editingRecipe.Id > 0 ? "Edit Recipe" : "Add Recipe")</h5>
+                    <button type="button" class="btn-close" @onclick="HideRecipeModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(errorMessage))
+                    {
+                        <div class="alert alert-danger">@errorMessage</div>
+                    }
+                    <form>
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Name *</label>
+                                <input type="text" class="form-control" @bind="editingRecipe.Name" required />
+                            </div>
+                            <div class="col-md-2 mb-3">
+                                <label class="form-label">Serves *</label>
+                                <input type="number" step="0.5" min="0.5" class="form-control"
+                                       @bind="editingRecipe.EnteredForServings" @bind:event="oninput" required />
+                                <div class="form-text">Quantities below are for this many.</div>
+                            </div>
+                            <div class="col-md-2 mb-3">
+                                <label class="form-label">Prep (min)</label>
+                                <input type="number" min="0" class="form-control" @bind="editingRecipe.PrepMinutes" />
+                            </div>
+                            <div class="col-md-2 mb-3">
+                                <label class="form-label">Cook (min)</label>
+                                <input type="number" min="0" class="form-control" @bind="editingRecipe.CookMinutes" />
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Description</label>
+                            <input type="text" class="form-control" @bind="editingRecipe.Description" />
+                        </div>
+
+                        <hr />
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h6 class="mb-0">Ingredients</h6>
+                            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="AddIngredientRow">
+                                <i class="bi bi-plus"></i> Add Ingredient
+                            </button>
+                        </div>
+
+                        @if (!editingIngredients.Any())
+                        {
+                            <p class="text-muted small">No ingredients yet. Add one to see the cost per serving.</p>
+                        }
+                        else
+                        {
+                            <table class="table table-sm align-middle">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 32%;">Pantry Item</th>
+                                        <th style="width: 18%;">Quantity</th>
+                                        <th style="width: 20%;">Note</th>
+                                        <th style="width: 12%;">Optional</th>
+                                        <th style="width: 12%;" class="text-end">Cost</th>
+                                        <th style="width: 6%;"></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for (var index = 0; index < editingIngredients.Count; index++)
+                                    {
+                                        var row = editingIngredients[index];
+                                        var rowIndex = index;
+                                        var pantryItem = pantryItems.FirstOrDefault(p => p.Id == row.PantryItemId);
+
+                                        <tr>
+                                            <td>
+                                                <select class="form-select form-select-sm" value="@row.PantryItemId"
+                                                        @onchange="e => OnIngredientItemChanged(rowIndex, e)">
+                                                    @foreach (var item in pantryItems)
+                                                    {
+                                                        <option value="@item.Id">@item.Name</option>
+                                                    }
+                                                </select>
+                                            </td>
+                                            <td>
+                                                <div class="input-group input-group-sm">
+                                                    <input type="number" step="0.001" class="form-control"
+                                                           @bind="row.Quantity" @bind:event="oninput" />
+                                                    @* Unit is a read-only label from the pantry item, so a quantity
+                                                       can never be entered in a unit the pantry doesn't track. *@
+                                                    <span class="input-group-text">@(pantryItem?.Unit ?? "unit")</span>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <input type="text" class="form-control form-control-sm"
+                                                       placeholder="diced, to taste..." @bind="row.Notes" />
+                                            </td>
+                                            <td>
+                                                <div class="form-check">
+                                                    <input type="checkbox" class="form-check-input"
+                                                           @bind="row.IsOptional" @bind:event="onchange" />
+                                                    <label class="form-check-label small text-muted">excl. from cost</label>
+                                                </div>
+                                            </td>
+                                            <td class="text-end">
+                                                @if (row.IsOptional)
+                                                {
+                                                    <span class="text-muted">&mdash;</span>
+                                                }
+                                                else
+                                                {
+                                                    @((row.Quantity * (pantryItem?.UnitPrice ?? 0m)).ToString("C"))
+                                                }
+                                            </td>
+                                            <td class="text-end">
+                                                <button type="button" class="btn btn-sm btn-outline-danger"
+                                                        @onclick="() => RemoveIngredientRow(rowIndex)">
+                                                    <i class="bi bi-x"></i>
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </form>
+                </div>
+                <div class="modal-footer justify-content-between">
+                    @* Live cost readout - the payoff that makes the recipe editor worth using *@
+                    <div>
+                        <span class="text-muted me-2">Cost per serving:</span>
+                        <span class="h5 mb-0 text-success">@LiveCostPerServing.ToString("C")</span>
+                        <span class="text-muted ms-2 small">(@LiveTotalCost.ToString("C") total)</span>
+                    </div>
+                    <div>
+                        <button class="btn btn-secondary me-2" @onclick="HideRecipeModal">Cancel</button>
+                        <button class="btn btn-primary" @onclick="SaveRecipe">
+                            @(editingRecipe.Id > 0 ? "Update" : "Add") Recipe
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Delete Modal *@
+@if (showDeleteModal && deletingRecipe != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Delete Recipe</h5>
+                    <button type="button" class="btn-close" @onclick="HideDeleteModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(errorMessage))
+                    {
+                        <div class="alert alert-danger">@errorMessage</div>
+                    }
+                    <p>Are you sure you want to delete <strong>@deletingRecipe.Name</strong>?</p>
+                    <p class="text-muted">Its ingredient list will be removed too. This action cannot be undone.</p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="HideDeleteModal">Cancel</button>
+                    <button class="btn btn-danger" @onclick="ConfirmDelete">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Recipe>? recipes;
+    private List<PantryItem> pantryItems = new();
+
+    private bool showRecipeModal;
+    private Recipe? editingRecipe;
+    private List<RecipeIngredient> editingIngredients = new();
+
+    private bool showDeleteModal;
+    private Recipe? deletingRecipe;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        recipes = (await RecipeService.GetRecipesWithIngredientsAsync()).ToList();
+        pantryItems = (await PantryService.GetActivePantryItemsAsync()).ToList();
+    }
+
+    // Recomputed on every render so the footer tracks edits as they are typed, rather than
+    // only after a save round-trip.
+    private decimal LiveTotalCost => editingIngredients
+        .Where(i => !i.IsOptional)
+        .Sum(i => i.Quantity * (pantryItems.FirstOrDefault(p => p.Id == i.PantryItemId)?.UnitPrice ?? 0m));
+
+    private decimal LiveCostPerServing =>
+        editingRecipe is { EnteredForServings: > 0 }
+            ? LiveTotalCost / editingRecipe.EnteredForServings
+            : 0m;
+
+    private void ShowAddRecipeModal()
+    {
+        errorMessage = null;
+        editingRecipe = new Recipe { EnteredForServings = 4m, IsActive = true };
+        editingIngredients = new List<RecipeIngredient>();
+        showRecipeModal = true;
+        StateHasChanged();
+    }
+
+    private void ShowEditRecipeModal(Recipe recipe)
+    {
+        errorMessage = null;
+        // Clone into new objects so cancelling doesn't leave the card grid showing unsaved edits.
+        editingRecipe = new Recipe
+        {
+            Id = recipe.Id,
+            Name = recipe.Name,
+            Description = recipe.Description,
+            Instructions = recipe.Instructions,
+            EnteredForServings = recipe.EnteredForServings,
+            PrepMinutes = recipe.PrepMinutes,
+            CookMinutes = recipe.CookMinutes,
+            IsActive = recipe.IsActive,
+            CreatedDate = recipe.CreatedDate
+        };
+        editingIngredients = recipe.Ingredients
+            .OrderBy(i => i.SortOrder)
+            .Select(i => new RecipeIngredient
+            {
+                Id = i.Id,
+                RecipeId = i.RecipeId,
+                PantryItemId = i.PantryItemId,
+                Quantity = i.Quantity,
+                IsOptional = i.IsOptional,
+                Notes = i.Notes,
+                SortOrder = i.SortOrder
+            })
+            .ToList();
+        showRecipeModal = true;
+        StateHasChanged();
+    }
+
+    private void HideRecipeModal()
+    {
+        showRecipeModal = false;
+        editingRecipe = null;
+        editingIngredients = new List<RecipeIngredient>();
+        errorMessage = null;
+    }
+
+    private void AddIngredientRow()
+    {
+        if (!pantryItems.Any()) return;
+
+        editingIngredients.Add(new RecipeIngredient
+        {
+            PantryItemId = pantryItems.First().Id,
+            Quantity = 1m
+        });
+    }
+
+    private void RemoveIngredientRow(int index)
+    {
+        if (index >= 0 && index < editingIngredients.Count)
+        {
+            editingIngredients.RemoveAt(index);
+        }
+    }
+
+    private void OnIngredientItemChanged(int index, ChangeEventArgs e)
+    {
+        if (index < 0 || index >= editingIngredients.Count) return;
+
+        if (int.TryParse(e.Value?.ToString(), out var pantryItemId))
+        {
+            editingIngredients[index].PantryItemId = pantryItemId;
+        }
+    }
+
+    private async Task SaveRecipe()
+    {
+        if (editingRecipe == null) return;
+
+        try
+        {
+            if (editingRecipe.Id > 0)
+            {
+                await RecipeService.UpdateRecipeAsync(editingRecipe);
+                await RecipeService.ReplaceIngredientsAsync(editingRecipe.Id, editingIngredients);
+            }
+            else
+            {
+                var created = await RecipeService.CreateRecipeAsync(editingRecipe);
+                if (editingIngredients.Any())
+                {
+                    await RecipeService.ReplaceIngredientsAsync(created.Id, editingIngredients);
+                }
+            }
+
+            await LoadData();
+            HideRecipeModal();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+    }
+
+    private void ShowDeleteModal(Recipe recipe)
+    {
+        errorMessage = null;
+        deletingRecipe = recipe;
+        showDeleteModal = true;
+        StateHasChanged();
+    }
+
+    private void HideDeleteModal()
+    {
+        showDeleteModal = false;
+        deletingRecipe = null;
+        errorMessage = null;
+    }
+
+    private async Task ConfirmDelete()
+    {
+        if (deletingRecipe == null) return;
+
+        try
+        {
+            await RecipeService.DeleteRecipeAsync(deletingRecipe.Id);
+            await LoadData();
+            HideDeleteModal();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+    }
+}

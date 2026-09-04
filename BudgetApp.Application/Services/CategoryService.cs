@@ -8,10 +8,12 @@ namespace BudgetApp.Application.Services;
 public class CategoryService : ICategoryService
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IPlanContextService _planContext;
 
-    public CategoryService(IUnitOfWork unitOfWork)
+    public CategoryService(IUnitOfWork unitOfWork, IPlanContextService planContext)
     {
         _unitOfWork = unitOfWork;
+        _planContext = planContext;
     }
 
     public async Task<IEnumerable<Category>> GetAllCategoriesAsync()
@@ -48,7 +50,8 @@ public class CategoryService : ICategoryService
             throw new InvalidOperationException($"A category with the name '{category.Name}' already exists.");
         }
 
-        // Create a fresh entity to avoid any tracking issues from the UI layer
+        // Categories are reference data shared across real budget and all plans. They are never
+        // plan-scoped, even when created while a plan is active.
         var newCategory = new Category
         {
             Name = category.Name,
@@ -56,7 +59,8 @@ public class CategoryService : ICategoryService
             Description = category.Description ?? string.Empty,
             Color = category.Color ?? string.Empty,
             IsActive = true,
-            CreatedDate = DateTime.UtcNow
+            CreatedDate = DateTime.UtcNow,
+            BudgetPlanId = null
         };
 
         var createdCategory = await _unitOfWork.Categories.AddAsync(newCategory);

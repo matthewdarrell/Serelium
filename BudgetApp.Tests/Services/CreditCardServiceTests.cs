@@ -30,8 +30,8 @@ public class CreditCardServiceTests : IDisposable
         _context = new BudgetDbContext(options);
         _unitOfWork = new UnitOfWork(_context);
         _creditCardService = new CreditCardService(_unitOfWork);
-        _categoryService = new CategoryService(_unitOfWork);
-        _accountService = new AccountService(_unitOfWork);
+        _categoryService = new CategoryService(_unitOfWork, new PlanContextService());
+        _accountService = new AccountService(_unitOfWork, new PlanContextService(), new PlanOverlayService());
     }
 
     public void Dispose()

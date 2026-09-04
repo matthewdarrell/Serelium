@@ -1,4 +1,5 @@
 @page "/plans"
+@rendermode InteractiveServer
 @using BudgetApp.Application.Interfaces
 @using BudgetApp.Core.Interfaces
 @using BudgetApp.Core.Entities
@@ -26,7 +27,7 @@
                 <div class="card-body">
                     <div class="mb-3">
                         <label class="form-label">Plan Name</label>
-                        <input type="text" class="form-control" @bind="newPlanName" placeholder="e.g., After Raise, Retirement Budget" />
+                        <input type="text" class="form-control" @bind="newPlanName" @bind:event="oninput" placeholder="e.g., After Raise, Retirement Budget" />
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Description (optional)</label>
@@ -112,6 +113,9 @@
                                                     <button class="btn btn-sm btn-warning me-1" @onclick="() => StartRename(plan.Id, plan.Name)">
                                                         <i class="bi bi-pencil"></i> Rename
                                                     </button>
+                                                    <button class="btn btn-sm btn-secondary me-1" @onclick="() => ShowCloneModal(plan.Id, plan.Name)">
+                                                        <i class="bi bi-copy"></i> Clone
+                                                    </button>
                                                     <button class="btn btn-sm btn-success me-1" @onclick="() => ShowApplyConfirmation(plan.Id, plan.Name)">
                                                         <i class="bi bi-check2-circle"></i> Apply
                                                     </button>
@@ -184,6 +188,46 @@
     </div>
 }
 
+<!-- Clone Plan Modal -->
+@if (showCloneModal)
+{
+    <div class="modal show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Clone Plan</h5>
+                    <button type="button" class="btn-close" @onclick="HideCloneModal"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Create a copy of "<strong>@cloneSourcePlanName</strong>".</p>
+                    <div class="mb-3">
+                        <label class="form-label">New Plan Name</label>
+                        <input type="text" class="form-control" @bind="clonePlanName" @bind:event="oninput" placeholder="Name for the cloned plan" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Description (optional)</label>
+                        <textarea class="form-control" @bind="clonePlanDescription" rows="2" placeholder="What scenario does this plan represent?"></textarea>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(cloneMessage))
+                    {
+                        <div class="alert alert-danger mb-0">@cloneMessage</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideCloneModal">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="ConfirmClone" disabled="@(string.IsNullOrWhiteSpace(clonePlanName) || isCloning)">
+                        @if (isCloning)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2"></span>
+                        }
+                        Create Clone
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     private List<BudgetPlan> plans = new();
     private string newPlanName = string.Empty;
@@ -202,6 +246,14 @@
     private bool showApplyModal = false;
     private int applyPlanId;
     private string applyPlanName = string.Empty;
+
+    private bool showCloneModal = false;
+    private int cloneSourcePlanId;
+    private string cloneSourcePlanName = string.Empty;
+    private string clonePlanName = string.Empty;
+    private string clonePlanDescription = string.Empty;
+    private bool isCloning = false;
+    private string cloneMessage = string.Empty;
 
     protected override async Task OnInitializedAsync()
     {
@@ -227,6 +279,7 @@
             newPlanName = string.Empty;
             newPlanDescription = string.Empty;
             await LoadPlans();
+            PlanContext.NotifyPlansChanged();
         }
         catch (Exception ex)
         {
@@ -271,6 +324,7 @@
             editingPlanId = null;
             editPlanName = string.Empty;
             await LoadPlans();
+            PlanContext.NotifyPlansChanged();
         }
         catch (Exception ex)
         {
@@ -300,6 +354,7 @@
             await PlanService.DeletePlanAsync(deletePlanId);
             await LoadPlans();
             HideDeleteConfirmation();
+            PlanContext.NotifyPlansChanged();
         }
         catch (Exception ex)
         {
@@ -330,6 +385,7 @@
             PlanContext.SetActivePlan(null, null); // Switch back to real budget
             await LoadPlans();
             HideApplyConfirmation();
+            PlanContext.NotifyPlansChanged();
             createMessage = "Plan applied successfully! Your budget has been updated.";
             createSuccess = true;
         }
@@ -337,6 +393,52 @@
         {
             createMessage = $"Error applying plan: {ex.Message}";
             createSuccess = false;
+        }
+    }
+
+    private void ShowCloneModal(int planId, string planName)
+    {
+        cloneSourcePlanId = planId;
+        cloneSourcePlanName = planName;
+        clonePlanName = $"Copy of {planName}";
+        clonePlanDescription = string.Empty;
+        cloneMessage = string.Empty;
+        showCloneModal = true;
+    }
+
+    private void HideCloneModal()
+    {
+        showCloneModal = false;
+        cloneSourcePlanId = 0;
+        cloneSourcePlanName = string.Empty;
+        clonePlanName = string.Empty;
+        clonePlanDescription = string.Empty;
+        cloneMessage = string.Empty;
+    }
+
+    private async Task ConfirmClone()
+    {
+        isCloning = true;
+        cloneMessage = string.Empty;
+        StateHasChanged();
+
+        try
+        {
+            await PlanService.ClonePlanAsync(cloneSourcePlanId, clonePlanName, clonePlanDescription);
+            await LoadPlans();
+            HideCloneModal();
+            PlanContext.NotifyPlansChanged();
+            createMessage = $"Plan '{clonePlanName}' cloned successfully!";
+            createSuccess = true;
+        }
+        catch (Exception ex)
+        {
+            cloneMessage = $"Error cloning plan: {ex.Message}";
+        }
+        finally
+        {
+            isCloning = false;
+            StateHasChanged();
         }
     }
 }

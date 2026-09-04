@@ -1,11 +1,14 @@
+using BudgetApp.Core.Interfaces;
+
 namespace BudgetApp.Core.Entities.Plaid;
 
 /// <summary>
 /// Represents an account from Plaid (bank account, credit card, etc.)
 /// </summary>
-public class PlaidAccount
+public class PlaidAccount : IWorkspaceScoped
 {
     public int Id { get; set; }
+    public int WorkspaceId { get; set; }
     public int PlaidItemId { get; set; } // FK to PlaidItem
     public string PlaidAccountId { get; set; } = string.Empty; // Plaid's account ID
     public string Name { get; set; } = string.Empty;

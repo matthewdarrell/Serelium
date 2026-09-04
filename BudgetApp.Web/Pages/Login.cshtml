@@ -1,0 +1,46 @@
+@page "/login"
+@model BudgetApp.Web.Pages.LoginModel
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sign in — Budget Manager</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="~/app.css" />
+</head>
+<body class="bg-dark text-light">
+    <div class="container" style="max-width: 28rem; padding-top: 8rem;">
+        <h1 class="mb-4"><i class="bi bi-wallet2"></i> Budget Manager</h1>
+        <div class="card bg-black border-secondary">
+            <div class="card-body p-4">
+                <h2 class="h4 mb-3">Sign in</h2>
+                @if (!string.IsNullOrEmpty(Model.Error))
+                {
+                    <div class="alert alert-danger">@Model.Error</div>
+                }
+                <form method="post">
+                    <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                    <div class="mb-3">
+                        <label class="form-label" for="UserName">Username</label>
+                        <input class="form-control" asp-for="UserName" autofocus />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="Password">Password</label>
+                        <input class="form-control" asp-for="Password" type="password" />
+                    </div>
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" asp-for="RememberMe" />
+                        <label class="form-check-label" asp-for="RememberMe">Remember me</label>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">Sign in</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

@@ -44,7 +44,7 @@
                         <button class="btn btn-outline-danger me-2" @onclick="ShowDeleteConfirmModal">
                             <i class="bi bi-trash"></i> Delete
                         </button>
-                        <span class="badge @(account is CreditCardAccount ? "bg-warning text-dark" : "bg-primary") fs-6">
+                        <span class="badge @(account is CreditCardAccount ? "bg-warning" : "bg-primary") fs-6">
                             @GetAccountTypeName(account)
                         </span>
                     </div>
@@ -88,7 +88,6 @@
                             <h6 class="card-subtitle mb-2 text-muted">
                                 Projection
                                 <select class="form-select form-select-sm d-inline-block w-auto ms-2" @bind="selectedTimeframe" @bind:after="OnTimeframeChanged">
-                                    <option value="90">3 Months</option>
                                     <option value="180">6 Months</option>
                                     <option value="365">12 Months</option>
                                     <option value="1095">36 Months</option>
@@ -163,7 +162,6 @@
                             <h6 class="card-subtitle mb-2 text-muted">
                                 Projection
                                 <select class="form-select form-select-sm d-inline-block w-auto ms-2" @bind="selectedTimeframe" @bind:after="OnTimeframeChanged">
-                                    <option value="90">3 Months</option>
                                     <option value="180">6 Months</option>
                                     <option value="365">12 Months</option>
                                     <option value="1095">36 Months</option>
@@ -199,7 +197,7 @@
                                         }
                                         else if (ccInfo.DaysUntilPayment <= 14)
                                         {
-                                            <span class="badge bg-warning text-dark ms-2">Upcoming</span>
+                                            <span class="badge bg-warning ms-2">Upcoming</span>
                                         }
                                     </h5>
                                     <small class="text-muted">@ccInfo.DaysUntilPayment days until payment</small>
@@ -357,6 +355,10 @@
                                                     </td>
                                                     <td class="@(item.Amount < 0 ? "text-danger" : (item.Amount > 0 ? "text-success" : ""))">
                                                         @(item.Amount != 0 ? item.Amount.ToString("C") : "")
+                                                        @if (item.IsLocked)
+                                                        {
+                                                            <span class="badge bg-info ms-1" title="@($"Locked at {item.LockedAmount?.ToString("C")}")"><i class="bi bi-lock-fill"></i></span>
+                                                        }
                                                     </td>
                                                     <td class="@(item.CurrentDebt.GetValueOrDefault() > 0 ? "text-warning" : "text-success")">
                                                         <strong>@item.CurrentDebt.GetValueOrDefault().ToString("C")</strong>
@@ -376,6 +378,30 @@
                                                                 <i class="bi bi-skip-forward"></i>
                                                             </button>
                                                         }
+                                                        @if (item.SourceItemId.HasValue && item.Type == "Transfer")
+                                                        {
+                                                            @if (item.IsLocked)
+                                                            {
+                                                                <button class="btn btn-sm btn-outline-info ms-1"
+                                                                        @onclick="() => ShowLockModal(item)"
+                                                                        title="@($"Locked at {item.LockedAmount?.ToString("C")} — click to edit")">
+                                                                    <i class="bi bi-lock-fill"></i>
+                                                                </button>
+                                                                <button class="btn btn-sm btn-outline-secondary ms-1"
+                                                                        @onclick="() => UnlockProjectedItem(item)"
+                                                                        title="Unlock amount">
+                                                                    <i class="bi bi-unlock"></i>
+                                                                </button>
+                                                            }
+                                                            else if (item.CanSkip)
+                                                            {
+                                                                <button class="btn btn-sm btn-outline-secondary ms-1"
+                                                                        @onclick="() => ShowLockModal(item)"
+                                                                        title="Lock amount at projected value">
+                                                                    <i class="bi bi-lock"></i>
+                                                                </button>
+                                                            }
+                                                        }
                                                     </td>
                                                 </tr>
                                             }
@@ -389,6 +415,10 @@
                                                     </td>
                                                     <td class="@(item.Amount < 0 ? "text-danger" : "text-success")">
                                                         @item.Amount.ToString("C")
+                                                        @if (item.IsLocked)
+                                                        {
+                                                            <span class="badge bg-info ms-1" title="@($"Locked at {item.LockedAmount?.ToString("C")}")"><i class="bi bi-lock-fill"></i></span>
+                                                        }
                                                     </td>
                                                     <td class="@(item.RunningBalance < 0 ? "text-danger" : "text-success")">
                                                         <strong>@item.RunningBalance.ToString("C")</strong>
@@ -401,6 +431,30 @@
                                                                     title="Skip this occurrence">
                                                                 <i class="bi bi-skip-forward"></i>
                                                             </button>
+                                                        }
+                                                        @if (item.SourceItemId.HasValue && item.Type == "Transfer")
+                                                        {
+                                                            @if (item.IsLocked)
+                                                            {
+                                                                <button class="btn btn-sm btn-outline-info ms-1"
+                                                                        @onclick="() => ShowLockModal(item)"
+                                                                        title="@($"Locked at {item.LockedAmount?.ToString("C")} — click to edit")">
+                                                                    <i class="bi bi-lock-fill"></i>
+                                                                </button>
+                                                                <button class="btn btn-sm btn-outline-secondary ms-1"
+                                                                        @onclick="() => UnlockProjectedItem(item)"
+                                                                        title="Unlock amount">
+                                                                    <i class="bi bi-unlock"></i>
+                                                                </button>
+                                                            }
+                                                            else if (item.CanSkip)
+                                                            {
+                                                                <button class="btn btn-sm btn-outline-secondary ms-1"
+                                                                        @onclick="() => ShowLockModal(item)"
+                                                                        title="Lock amount at projected value">
+                                                                    <i class="bi bi-lock"></i>
+                                                                </button>
+                                                            }
                                                         }
                                                     </td>
                                                 </tr>
@@ -479,6 +533,11 @@
                         <label class="form-label">Available Credit</label>
                         <input type="number" step="0.01" class="form-control" @bind="editAvailableCredit"
                                @oninput="OnAvailableCreditChanged" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Statement Balance</label>
+                        <input type="number" step="0.01" class="form-control" @bind="editStatementBalance" />
+                        <small class="form-text text-muted">Balance frozen at last statement close</small>
                     </div>
                     <div class="alert alert-info">
                         <small>
@@ -748,13 +807,54 @@
     </div>
 }
 
+<!-- Lock Amount Modal -->
+@if (showLockModal && lockingItem != null && account != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">
+                        <i class="bi bi-lock"></i> Lock Amount — @lockingItem.Description
+                    </h5>
+                    <button type="button" class="btn-close" @onclick="HideLockModal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-muted">
+                        Locks this side of the transfer at a confirmed amount.
+                        The other side keeps projecting independently.
+                    </p>
+                    <div class="mb-3">
+                        <label class="form-label">Date</label>
+                        <input type="text" class="form-control" value="@lockingItem.Date.ToString("MM/dd/yyyy")" disabled />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Account Side</label>
+                        <input type="text" class="form-control" value="@account.Name" disabled />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Locked Amount</label>
+                        <input type="number" step="0.01" class="form-control" @bind="lockAmountInput" @bind:event="oninput" />
+                        <small class="form-text text-muted">Enter the confirmed dollar amount (positive). Sign is applied automatically based on which side this is.</small>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideLockModal">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="SaveLock">
+                        <i class="bi bi-lock-fill"></i> Lock
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     [Parameter]
     public int Id { get; set; }
 
     private Account? account;
     private List<ProjectionItem> projectionItems = new();
-    private decimal projectedBalance90 = 0;
     private decimal projectedBalance180 = 0;
     private decimal projectedBalance365 = 0;
     private decimal projectedBalance1095 = 0;
@@ -766,7 +866,7 @@
     private int pageSize = 50;
 
     // Timeframe selection for projections
-    private string selectedTimeframe = "90"; // 90, 180, 365, or 1095 days
+    private string selectedTimeframe = "180"; // 180, 365, or 1095 days
 
     // Balance editing
     private bool showEditBalanceModal = false;
@@ -803,6 +903,11 @@
     // Delete confirmation modal
     private bool showDeleteConfirmModal = false;
 
+    // Lock amount modal
+    private bool showLockModal = false;
+    private ProjectionItem? lockingItem;
+    private decimal lockAmountInput = 0;
+
     protected override async Task OnInitializedAsync()
     {
         await LoadData();
@@ -829,16 +934,14 @@
         // Load projection items for the selected timeframe
         var daysAhead = selectedTimeframe switch
         {
-            "90" => 90,
             "180" => 180,
             "365" => 365,
             "1095" => 1095,
-            _ => 90
+            _ => 180
         };
         projectionItems = (await ProjectionService.GetAccountProjectionAsync(Id, daysAhead)).ToList();
 
         // Load projected balances for all timeframes
-        projectedBalance90 = await ProjectionService.GetProjectedBalanceAsync(Id, DateTime.Today.AddDays(90));
         projectedBalance180 = await ProjectionService.GetProjectedBalanceAsync(Id, DateTime.Today.AddDays(180));
         projectedBalance365 = await ProjectionService.GetProjectedBalanceAsync(Id, DateTime.Today.AddDays(365));
         projectedBalance1095 = await ProjectionService.GetProjectedBalanceAsync(Id, DateTime.Today.AddDays(1095));
@@ -921,6 +1024,7 @@
         {
             editCurrentBalance = creditCard.CurrentBalance;
             editAvailableCredit = creditCard.AvailableCredit ?? 0;
+            editStatementBalance = creditCard.StatementBalance;
             showEditCreditCardModal = true;
         }
     }
@@ -961,6 +1065,7 @@
         try
         {
             creditCard.CurrentBalance = editCurrentBalance;
+            creditCard.StatementBalance = editStatementBalance;
             creditCard.Balance = creditCard.AvailableCredit ?? 0; // Update balance to reflect available credit
             await AccountService.UpdateAccountAsync(creditCard);
             await LoadData();
@@ -998,11 +1103,10 @@
     {
         return selectedTimeframe switch
         {
-            "90" => projectedBalance90,
             "180" => projectedBalance180,
             "365" => projectedBalance365,
             "1095" => projectedBalance1095,
-            _ => projectedBalance90
+            _ => projectedBalance180
         };
     }
 
@@ -1014,11 +1118,10 @@
         // Reload projection items for new timeframe
         var daysAhead = selectedTimeframe switch
         {
-            "90" => 90,
             "180" => 180,
             "365" => 365,
             "1095" => 1095,
-            _ => 90
+            _ => 180
         };
         projectionItems = (await ProjectionService.GetAccountProjectionAsync(Id, daysAhead)).ToList();
 
@@ -1220,6 +1323,72 @@
         catch (Exception ex)
         {
             Console.WriteLine($"Error skipping projected item: {ex.Message}");
+        }
+    }
+
+    private void ShowLockModal(ProjectionItem item)
+    {
+        if (!item.SourceItemId.HasValue || item.Type != "Transfer" || account == null)
+            return;
+
+        lockingItem = item;
+        // Pre-fill with the locked value if already locked, else with the current absolute projected amount.
+        // The "one-click freeze" UX: user can hit Lock immediately to lock at the current dynamic value.
+        lockAmountInput = item.IsLocked
+            ? Math.Abs(item.LockedAmount ?? 0)
+            : Math.Abs(item.Amount);
+        showLockModal = true;
+    }
+
+    private void HideLockModal()
+    {
+        showLockModal = false;
+        lockingItem = null;
+        lockAmountInput = 0;
+    }
+
+    private async Task SaveLock()
+    {
+        if (lockingItem == null || !lockingItem.SourceItemId.HasValue || account == null)
+            return;
+
+        try
+        {
+            // Always store the override as a positive amount; sign is applied during projection
+            // based on which side (FromAccountId vs ToAccountId) this exception targets.
+            var amount = Math.Abs(lockAmountInput);
+            await ProjectionService.LockProjectedAmountAsync(
+                "Transfer",
+                lockingItem.SourceItemId.Value,
+                lockingItem.Date,
+                account.Id,
+                amount);
+            HideLockModal();
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error locking projected item: {ex.Message}");
+        }
+    }
+
+    private async Task UnlockProjectedItem(ProjectionItem item)
+    {
+        if (!item.SourceItemId.HasValue || item.Type != "Transfer" || account == null)
+            return;
+
+        try
+        {
+            await ProjectionService.UnlockProjectedAmountAsync(
+                "Transfer",
+                item.SourceItemId.Value,
+                item.Date,
+                account.Id);
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error unlocking projected item: {ex.Message}");
         }
     }
 }

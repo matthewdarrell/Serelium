@@ -29,9 +29,9 @@ public class ProjectionServiceTests : IDisposable
 
         _context = new BudgetDbContext(options);
         _unitOfWork = new UnitOfWork(_context);
-        _projectionService = new ProjectionService(_unitOfWork);
-        _categoryService = new CategoryService(_unitOfWork);
-        _accountService = new AccountService(_unitOfWork);
+        _projectionService = new ProjectionService(_unitOfWork, new PlanContextService());
+        _categoryService = new CategoryService(_unitOfWork, new PlanContextService());
+        _accountService = new AccountService(_unitOfWork, new PlanContextService(), new PlanOverlayService());
     }
 
     public void Dispose()
@@ -437,6 +437,42 @@ public class ProjectionServiceTests : IDisposable
         Assert.Equal("Third", bills[2].Description);
     }
 
+    [Fact]
+    public async Task UserViewsUpcomingBills_EveryThreeWeeks_SpacesOccurrences21DaysApart()
+    {
+        // Arrange - an autoship expense that recurs every 3 weeks
+        var category = await CreateCategoryAsync();
+        var account = await CreateCheckingAccountAsync();
+
+        var startDate = DateTime.UtcNow.Date.AddDays(2);
+        var expense = new Expense
+        {
+            Name = "Autoship",
+            Amount = 50m,
+            CategoryId = category.Id,
+            PaymentAccountId = account.Id,
+            StartDate = startDate,
+            Frequency = "Weekly",
+            FrequencyInterval = 3,
+            IsActive = true
+        };
+        await _unitOfWork.Expenses.AddAsync(expense);
+        await _unitOfWork.SaveChangesAsync();
+
+        // Act - 90-day window should hold several occurrences
+        var bills = (await _projectionService.GetUpcomingBillsAsync(90))
+            .Where(b => b.Description == "Autoship")
+            .OrderBy(b => b.Date)
+            .ToList();
+
+        // Assert - consecutive occurrences are exactly 21 days apart
+        Assert.True(bills.Count >= 4, $"Expected at least 4 occurrences, got {bills.Count}");
+        for (int i = 1; i < bills.Count; i++)
+        {
+            Assert.Equal(21, (bills[i].Date.Date - bills[i - 1].Date.Date).TotalDays);
+        }
+    }
+
     #endregion
 
     #region WillAccountOverdraftAsync
@@ -685,6 +721,56 @@ public class ProjectionServiceTests : IDisposable
 
         // Assert
         Assert.Empty(projection);
+    }
+
+    #endregion
+
+    #region Stale-Cache Regression — AsNoTracking on Projection Reads
+
+    /// <summary>
+    /// Regression for the stale-projection bug: when AccountService and ProjectionService run with
+    /// separate DbContexts (Transient DI in Blazor Server), a balance update through AccountService
+    /// must not return cached pre-update values from ProjectionService's identity map. ProjectionService
+    /// reads via AsNoTracking so every call sees fresh DB state.
+    /// </summary>
+    [Fact]
+    public async Task BalanceUpdatedThroughSeparateUnitOfWork_NextProjectionReflectsNewBalance()
+    {
+        // Arrange — two DbContexts sharing the same InMemory database
+        var dbName = Guid.NewGuid().ToString();
+        var options = new DbContextOptionsBuilder<BudgetDbContext>()
+            .UseInMemoryDatabase(dbName)
+            .Options;
+
+        // Seed via ctx0
+        using var seedCtx = new BudgetDbContext(options);
+        var seedUoW = new UnitOfWork(seedCtx);
+        var seedAccountService = new AccountService(seedUoW, new PlanContextService(), new PlanOverlayService());
+        var account = await seedAccountService.CreateAccountAsync(new CheckingAccount
+        {
+            Name = "Chase", Balance = 1000m, IsActive = true
+        });
+
+        // ProjectionService gets its own DbContext (mimics Transient DI)
+        using var projCtx = new BudgetDbContext(options);
+        var projUoW = new UnitOfWork(projCtx);
+        var projectionService = new ProjectionService(projUoW, new PlanContextService());
+
+        // First read — caches the Account in projCtx's identity map if we'd used tracked reads
+        var balanceBefore = await projectionService.GetProjectedBalanceAsync(account.Id, DateTime.UtcNow.Date.AddDays(30));
+        Assert.Equal(1000m, balanceBefore);
+
+        // AccountService writes through ITS OWN DbContext (different from projCtx)
+        using var acctCtx = new BudgetDbContext(options);
+        var acctUoW = new UnitOfWork(acctCtx);
+        var accountService = new AccountService(acctUoW, new PlanContextService(), new PlanOverlayService());
+        var fetched = await accountService.GetAccountByIdAsync(account.Id);
+        fetched!.Balance = 2500m;
+        await accountService.UpdateAccountAsync(fetched);
+
+        // ProjectionService re-reads — must see $2500, not the cached $1000
+        var balanceAfter = await projectionService.GetProjectedBalanceAsync(account.Id, DateTime.UtcNow.Date.AddDays(30));
+        Assert.Equal(2500m, balanceAfter);
     }
 
     #endregion

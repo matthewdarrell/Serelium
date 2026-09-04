@@ -1,0 +1,292 @@
+@* Route unregistered: household is hidden from the UI. Keep this file so the feature can come back. *@
+@using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Entities
+@using BudgetApp.Core.Interfaces
+@inject IHouseholdService HouseholdService
+@inject IPlanContextService PlanContext
+@rendermode InteractiveServer
+
+<PageTitle>Household</PageTitle>
+
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1>Household</h1>
+        <button class="btn btn-primary" @onclick="ShowAddMemberModal">
+            <i class="bi bi-plus-circle"></i> Add Member
+        </button>
+    </div>
+
+    @if (PlanContext.IsViewingPlan)
+    {
+        <div class="alert alert-info d-flex align-items-center" role="alert">
+            <i class="bi bi-info-circle me-2"></i>
+            <div>Household members are shared across all budget plans.</div>
+        </div>
+    }
+
+    @if (members == null)
+    {
+        <div class="text-center">
+            <div class="spinner-border" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="row">
+            <div class="col-lg-8">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0">Members (@members.Count(m => m.IsActive) active)</h5>
+                    </div>
+                    <div class="card-body">
+                        @if (!members.Any())
+                        {
+                            <p class="text-muted mb-0">
+                                Add the people you cook for. Meal planning uses their default servings to
+                                scale recipe quantities, so a night when someone is away costs less.
+                            </p>
+                        }
+                        else
+                        {
+                            <div class="list-group">
+                                @foreach (var member in members.OrderBy(m => m.Name))
+                                {
+                                    <div class="list-group-item d-flex justify-content-between align-items-center">
+                                        <div>
+                                            <strong>@member.Name</strong>
+                                            @if (!member.IsActive)
+                                            {
+                                                <span class="badge bg-dark ms-1">Inactive</span>
+                                            }
+                                            <br />
+                                            <small class="text-muted">
+                                                @member.DefaultServings.ToString("0.##")
+                                                serving@(member.DefaultServings == 1m ? "" : "s") per meal
+                                                @if (!string.IsNullOrWhiteSpace(member.Notes))
+                                                {
+                                                    <text> &middot; @member.Notes</text>
+                                                }
+                                            </small>
+                                        </div>
+                                        <div class="btn-group">
+                                            <button class="btn btn-sm btn-outline-primary" title="Edit"
+                                                    @onclick="() => ShowEditMemberModal(member)">
+                                                <i class="bi bi-pencil"></i>
+                                            </button>
+                                            <button class="btn btn-sm btn-outline-danger" title="Delete"
+                                                    @onclick="() => ShowDeleteModal(member)">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-4">
+                <div class="card">
+                    <div class="card-header">
+                        <h6 class="mb-0"><i class="bi bi-info-circle"></i> About servings</h6>
+                    </div>
+                    <div class="card-body small text-muted">
+                        <p>
+                            A "serving" is relative to how a recipe is written. If a recipe says it serves 4
+                            and someone eats a double portion, give them <strong>2</strong>.
+                        </p>
+                        <p class="mb-0">
+                            Zero is allowed &mdash; useful for a guest who is present but isn't eating, so the
+                            meal plan still records who was there.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@* Add/Edit Member Modal *@
+@if (showMemberModal && editingMember != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(editingMember.Id > 0 ? "Edit Member" : "Add Member")</h5>
+                    <button type="button" class="btn-close" @onclick="HideMemberModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(errorMessage))
+                    {
+                        <div class="alert alert-danger">@errorMessage</div>
+                    }
+                    <form>
+                        <div class="mb-3">
+                            <label class="form-label">Name *</label>
+                            <input type="text" class="form-control" @bind="editingMember.Name" required />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Default servings per meal</label>
+                            <input type="number" step="0.25" min="0" class="form-control" @bind="editingMember.DefaultServings" />
+                            <div class="form-text">Used to scale recipes. Zero is allowed.</div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Notes</label>
+                            <input type="text" class="form-control" @bind="editingMember.Notes" />
+                        </div>
+                        @if (editingMember.Id > 0)
+                        {
+                            <div class="form-check">
+                                <input type="checkbox" class="form-check-input" id="memberActive" @bind="editingMember.IsActive" />
+                                <label class="form-check-label" for="memberActive">Active</label>
+                            </div>
+                        }
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="HideMemberModal">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveMember">
+                        @(editingMember.Id > 0 ? "Update" : "Add") Member
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Delete Modal *@
+@if (showDeleteModal && deletingMember != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Delete Member</h5>
+                    <button type="button" class="btn-close" @onclick="HideDeleteModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(errorMessage))
+                    {
+                        <div class="alert alert-danger">@errorMessage</div>
+                    }
+                    <p>Are you sure you want to delete <strong>@deletingMember.Name</strong>?</p>
+                    <p class="text-muted">This action cannot be undone.</p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="HideDeleteModal">Cancel</button>
+                    <button class="btn btn-danger" @onclick="ConfirmDelete">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<HouseholdMember>? members;
+
+    private bool showMemberModal;
+    private HouseholdMember? editingMember;
+    private bool showDeleteModal;
+    private HouseholdMember? deletingMember;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        members = (await HouseholdService.GetAllMembersAsync()).ToList();
+    }
+
+    private void ShowAddMemberModal()
+    {
+        errorMessage = null;
+        editingMember = new HouseholdMember { DefaultServings = 1m, IsActive = true };
+        showMemberModal = true;
+        StateHasChanged();
+    }
+
+    private void ShowEditMemberModal(HouseholdMember member)
+    {
+        errorMessage = null;
+        // Clone so cancelling doesn't leave the list showing unsaved edits.
+        editingMember = new HouseholdMember
+        {
+            Id = member.Id,
+            Name = member.Name,
+            DefaultServings = member.DefaultServings,
+            Notes = member.Notes,
+            IsActive = member.IsActive,
+            CreatedDate = member.CreatedDate
+        };
+        showMemberModal = true;
+        StateHasChanged();
+    }
+
+    private void HideMemberModal()
+    {
+        showMemberModal = false;
+        editingMember = null;
+        errorMessage = null;
+    }
+
+    private async Task SaveMember()
+    {
+        if (editingMember == null) return;
+
+        try
+        {
+            if (editingMember.Id > 0)
+            {
+                await HouseholdService.UpdateMemberAsync(editingMember);
+            }
+            else
+            {
+                await HouseholdService.CreateMemberAsync(editingMember);
+            }
+
+            await LoadData();
+            HideMemberModal();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+    }
+
+    private void ShowDeleteModal(HouseholdMember member)
+    {
+        errorMessage = null;
+        deletingMember = member;
+        showDeleteModal = true;
+        StateHasChanged();
+    }
+
+    private void HideDeleteModal()
+    {
+        showDeleteModal = false;
+        deletingMember = null;
+        errorMessage = null;
+    }
+
+    private async Task ConfirmDelete()
+    {
+        if (deletingMember == null) return;
+
+        try
+        {
+            await HouseholdService.DeleteMemberAsync(deletingMember.Id);
+            await LoadData();
+            HideDeleteModal();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+    }
+}

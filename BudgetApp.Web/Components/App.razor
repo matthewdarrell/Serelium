@@ -1,5 +1,5 @@
 ﻿<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="dark">
 
 <head>
     <meta charset="utf-8" />
@@ -15,7 +15,8 @@
 </head>
 
 <body>
-    <Routes />
+    <Routes @rendermode="InteractiveServer" />
+    @* Cascading auth is registered in Program.cs via AddCascadingAuthenticationState *@
     <script src="_framework/blazor.web.js"></script>
     <script src="@Assets["app.js"]"></script>
 </body>

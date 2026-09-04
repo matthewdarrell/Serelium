@@ -10,7 +10,7 @@ public interface IBudgetAnalysisService
     Task<BudgetAnalysisDto> GetBudgetAnalysisAsync();
 
     /// <summary>
-    /// Normalizes an amount to monthly based on frequency
+    /// Normalizes an amount to monthly based on frequency and optional interval multiplier
     /// </summary>
-    decimal NormalizeToMonthly(decimal amount, string frequency);
+    decimal NormalizeToMonthly(decimal amount, string frequency, int? interval = null);
 }

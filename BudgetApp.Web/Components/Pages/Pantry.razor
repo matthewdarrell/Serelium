@@ -1,0 +1,831 @@
+@* Route unregistered: pantry is hidden from the UI. Keep this file so the feature can come back. *@
+@using BudgetApp.Application.DTOs
+@using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Entities
+@using BudgetApp.Core.Interfaces
+@using BudgetApp.Web.Models
+@using BudgetApp.Web.Helpers
+@using Microsoft.JSInterop
+@using System.Text.Json
+@inject IPantryService PantryService
+@inject IPantryProjectionService PantryProjectionService
+@inject IPlanContextService PlanContext
+@inject IJSRuntime JSRuntime
+@rendermode InteractiveServer
+
+<PageTitle>Pantry</PageTitle>
+
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1>Pantry</h1>
+        <div class="d-flex align-items-center gap-2">
+            <label class="text-muted small mb-0">Look ahead</label>
+            <select class="form-select form-select-sm" style="width: auto;" @bind="horizonDays" @bind:after="LoadData">
+                <option value="30">30 days</option>
+                <option value="90">90 days</option>
+                <option value="365">1 year</option>
+            </select>
+            <button class="btn btn-primary" @onclick="ShowAddItemModal">
+                <i class="bi bi-plus-circle"></i> Add Item
+            </button>
+        </div>
+    </div>
+
+    @if (PlanContext.IsViewingPlan)
+    {
+        <div class="alert alert-info d-flex align-items-center" role="alert">
+            <i class="bi bi-info-circle me-2"></i>
+            <div>
+                Your pantry is shared across all budget plans &mdash; it tracks what you physically have,
+                not a what-if scenario. Edits here affect every plan.
+            </div>
+        </div>
+    }
+
+    @if (items == null)
+    {
+        <div class="text-center">
+            <div class="spinner-border" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+        </div>
+    }
+    else if (!items.Any())
+    {
+        <div class="alert alert-info">
+            <h5><i class="bi bi-basket"></i> Your pantry is empty</h5>
+            <p class="mb-2">
+                Add the things you buy regularly &mdash; protein shakes, drink packets, staples &mdash; with a
+                price and how fast you go through them. This page will then tell you when each one runs out.
+            </p>
+            <p class="mb-0 text-muted small">
+                Tip: start coarse. "Unit = box, pack size = 1, price = $29.99" is perfectly usable;
+                you can refine to per-serving units later.
+            </p>
+        </div>
+    }
+    else
+    {
+        @if (runningOutSoon.Any())
+        {
+            <div class="alert alert-warning d-flex align-items-center" role="alert">
+                <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                <div>
+                    <strong>@runningOutSoon.Count item(s) running out within 14 days:</strong>
+                    @string.Join(", ", runningOutSoon.Select(s => s.Name))
+                </div>
+            </div>
+        }
+
+        <div class="card">
+            <div class="card-body">
+                <DataTable TItem="PantryItem"
+                           Items="@filteredItems"
+                           Columns="@GetColumns()"
+                           GroupByColumnName="@currentGroupByColumn"
+                           OnTableAction="@HandleTableAction" />
+            </div>
+        </div>
+    }
+</div>
+
+@* Add/Edit Item Modal *@
+@if (showItemModal && editingItem != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(editingItem.Id > 0 ? "Edit Pantry Item" : "Add Pantry Item")</h5>
+                    <button type="button" class="btn-close" @onclick="HideItemModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(errorMessage))
+                    {
+                        <div class="alert alert-danger">@errorMessage</div>
+                    }
+                    <form>
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Name *</label>
+                                <input type="text" class="form-control" @bind="editingItem.Name" required />
+                            </div>
+                            <div class="col-md-3 mb-3">
+                                <label class="form-label">Unit *</label>
+                                <input type="text" class="form-control" list="unitOptions" @bind="editingItem.Unit" required />
+                                <datalist id="unitOptions">
+                                    @foreach (var unit in UnitSuggestions)
+                                    {
+                                        <option value="@unit"></option>
+                                    }
+                                </datalist>
+                                <div class="form-text">Recipes measure this item in this unit.</div>
+                            </div>
+                            <div class="col-md-3 mb-3">
+                                <label class="form-label">Store Section</label>
+                                <input type="text" class="form-control" list="sectionOptions" @bind="editingItem.StoreSection" />
+                                <datalist id="sectionOptions">
+                                    @* Loop variable deliberately not named "section" - Razor parses @section as a directive *@
+                                    @foreach (var storeSection in sectionSuggestions)
+                                    {
+                                        <option value="@storeSection"></option>
+                                    }
+                                </datalist>
+                            </div>
+                        </div>
+
+                        <hr />
+                        <h6 class="text-muted">Purchasing</h6>
+                        <div class="row">
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">Pack size *</label>
+                                <div class="input-group">
+                                    <input type="number" step="0.001" class="form-control" @bind="editingItem.PurchasePackSize" required />
+                                    <span class="input-group-text">@(string.IsNullOrWhiteSpace(editingItem.Unit) ? "units" : editingItem.Unit) / pack</span>
+                                </div>
+                                <div class="form-text">How many units come in one pack you buy.</div>
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">Price per pack</label>
+                                <div class="input-group">
+                                    <span class="input-group-text">$</span>
+                                    <input type="number" step="0.01" class="form-control" @bind="editingItem.EstimatedPrice" />
+                                </div>
+                                @if (editingItem.PurchasePackSize > 0)
+                                {
+                                    <div class="form-text">
+                                        = @editingItem.UnitPrice.ToString("C4") per @(string.IsNullOrWhiteSpace(editingItem.Unit) ? "unit" : editingItem.Unit)
+                                    </div>
+                                }
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">&nbsp;</label>
+                                <div class="form-check">
+                                    <input type="checkbox" class="form-check-input" id="wholePack" @bind="editingItem.SoldByWholePackOnly" />
+                                    <label class="form-check-label" for="wholePack">Sold in whole packs only</label>
+                                </div>
+                                <div class="form-check">
+                                    <input type="checkbox" class="form-check-input" id="isStaple" @bind="editingItem.IsStaple" />
+                                    <label class="form-check-label" for="isStaple">Staple (always on hand)</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <hr />
+                        <h6 class="text-muted">How fast do you go through it?</h6>
+                        @if (editingItem.IsStaple)
+                        {
+                            <div class="alert alert-secondary py-2 mb-3 small">
+                                Staples are assumed always on hand, so they don't get a consumption rate or a run-out date.
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="row">
+                                <div class="col-md-3 mb-3">
+                                    <label class="form-label">Quantity</label>
+                                    <input type="number" step="0.001" class="form-control" @bind="editingItem.ConsumptionQuantity" placeholder="none" />
+                                </div>
+                                <div class="col-md-3 mb-3">
+                                    <label class="form-label">Per</label>
+                                    <select class="form-select" @bind="editingItem.ConsumptionFrequency">
+                                        <option value="Daily">Day</option>
+                                        <option value="Weekly">Week</option>
+                                        <option value="Monthly">Month</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-3 mb-3">
+                                    <label class="form-label">Every</label>
+                                    <input type="number" step="1" min="1" class="form-control" @bind="editingItem.ConsumptionInterval" placeholder="1" />
+                                    <div class="form-text">Leave blank for every one.</div>
+                                </div>
+                                <div class="col-md-3 mb-3">
+                                    <label class="form-label">&nbsp;</label>
+                                    <div class="form-control-plaintext">
+                                        @if (editingItem.ConsumptionQuantity is > 0)
+                                        {
+                                            <span class="badge bg-info">@editingItem.DailyConsumptionRate.ToString("0.##") @editingItem.Unit / day</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted small">No standing use</span>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        }
+
+                        <hr />
+                        <h6 class="text-muted">Current stock</h6>
+                        <div class="row">
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">Quantity on hand</label>
+                                <div class="input-group">
+                                    <input type="number" step="0.001" class="form-control" @bind="editingItem.QuantityOnHand" />
+                                    <span class="input-group-text">@(string.IsNullOrWhiteSpace(editingItem.Unit) ? "units" : editingItem.Unit)</span>
+                                </div>
+                                <div class="form-text">Counted as of today. Use Recount later to update it.</div>
+                            </div>
+                            <div class="col-md-8 mb-3">
+                                <label class="form-label">Notes</label>
+                                <input type="text" class="form-control" @bind="editingItem.Notes" />
+                            </div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="HideItemModal">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveItem">
+                        @(editingItem.Id > 0 ? "Update" : "Add") Item
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Recount Modal *@
+@if (showRecountModal && recountingItem != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Recount @recountingItem.Name</h5>
+                    <button type="button" class="btn-close" @onclick="HideRecountModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(errorMessage))
+                    {
+                        <div class="alert alert-danger">@errorMessage</div>
+                    }
+                    <p class="text-muted">
+                        We currently estimate <strong>@GetProjectedQuantity(recountingItem.Id).ToString("0.##") @recountingItem.Unit</strong>
+                        based on a count of @recountingItem.QuantityOnHand.ToString("0.##")
+                        on @(recountingItem.LastCountedDate?.ToString("MMM d, yyyy") ?? "an unknown date").
+                    </p>
+                    <div class="mb-3">
+                        <label class="form-label">Actual quantity on hand</label>
+                        <div class="input-group">
+                            <input type="number" step="0.001" class="form-control" @bind="recountQuantity" />
+                            <span class="input-group-text">@recountingItem.Unit</span>
+                        </div>
+                        <div class="form-text">This resets the estimate and restarts the countdown from today.</div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="HideRecountModal">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveRecount">Save Count</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Delete Modal *@
+@if (showDeleteModal && deletingItem != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Delete Pantry Item</h5>
+                    <button type="button" class="btn-close" @onclick="HideDeleteModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(errorMessage))
+                    {
+                        <div class="alert alert-danger">@errorMessage</div>
+                    }
+                    <p>Are you sure you want to delete <strong>@deletingItem.Name</strong>?</p>
+                    <p class="text-muted">This action cannot be undone.</p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="HideDeleteModal">Cancel</button>
+                    <button class="btn btn-danger" @onclick="ConfirmDelete">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<PantryItem>? items;
+    private List<PantryItem> filteredItems = new();
+    private Dictionary<int, PantryDepletionSummary> depletionByItemId = new();
+    private List<PantryDepletionSummary> runningOutSoon = new();
+    private List<string> sectionSuggestions = new();
+
+    private int horizonDays = 90;
+
+    // Modal state
+    private bool showItemModal;
+    private PantryItem? editingItem;
+    private bool showRecountModal;
+    private PantryItem? recountingItem;
+    private decimal recountQuantity;
+    private bool showDeleteModal;
+    private PantryItem? deletingItem;
+    private string? errorMessage;
+
+    // DataTable state
+    private List<ColumnFilter> activeFilters = new();
+    private ColumnSort? currentSort;
+    private string? currentGroupByColumn;
+
+    private const string StateKey = "tableState_pantry";
+    private bool isFirstRender = true;
+
+    private static readonly string[] UnitSuggestions =
+    {
+        "each", "packet", "bottle", "can", "box", "bag",
+        "cup", "tbsp", "tsp", "oz", "lb", "g", "kg", "ml", "l", "gal"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && isFirstRender)
+        {
+            isFirstRender = false;
+            await LoadStateAsync();
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadData()
+    {
+        items = (await PantryService.GetAllPantryItemsAsync()).ToList();
+
+        var depletion = await PantryProjectionService.GetDepletionProjectionAsync(horizonDays);
+        depletionByItemId = depletion.ToDictionary(d => d.PantryItemId);
+        runningOutSoon = depletionByItemId.Values
+            .Where(d => d.DaysUntilRunOut is <= 14)
+            .OrderBy(d => d.DaysUntilRunOut)
+            .ToList();
+
+        sectionSuggestions = items
+            .Select(i => i.StoreSection)
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Distinct()
+            .OrderBy(s => s)
+            .ToList();
+
+        ApplyFiltersAndSort();
+    }
+
+    private decimal GetProjectedQuantity(int itemId) =>
+        depletionByItemId.TryGetValue(itemId, out var d) ? d.ProjectedQuantityNow : 0m;
+
+    private PantryDepletionSummary? GetDepletion(int itemId) =>
+        depletionByItemId.TryGetValue(itemId, out var d) ? d : null;
+
+    private void ApplyFiltersAndSort()
+    {
+        if (items == null)
+        {
+            filteredItems = new();
+            return;
+        }
+
+        IEnumerable<PantryItem> result = items;
+
+        foreach (var filter in activeFilters)
+        {
+            result = filter.ColumnName switch
+            {
+                "Name" => result.Where(i =>
+                    i.Name.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) ||
+                    (i.Notes?.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) ?? false)),
+                "StoreSection" => ApplyCategoricalFilter(result, filter, i => i.StoreSection),
+                _ => result
+            };
+        }
+
+        if (currentSort != null)
+        {
+            var ascending = currentSort.Direction == SortDirection.Ascending;
+            result = currentSort.ColumnName switch
+            {
+                "Name" => ascending ? result.OrderBy(i => i.Name) : result.OrderByDescending(i => i.Name),
+                "StoreSection" => ascending ? result.OrderBy(i => i.StoreSection) : result.OrderByDescending(i => i.StoreSection),
+                "OnHand" => ascending
+                    ? result.OrderBy(i => GetProjectedQuantity(i.Id))
+                    : result.OrderByDescending(i => GetProjectedQuantity(i.Id)),
+                "RunsOut" => ascending
+                    ? result.OrderBy(i => GetDepletion(i.Id)?.RunOutDate ?? DateTime.MaxValue)
+                    : result.OrderByDescending(i => GetDepletion(i.Id)?.RunOutDate ?? DateTime.MaxValue),
+                "UnitPrice" => ascending ? result.OrderBy(i => i.UnitPrice) : result.OrderByDescending(i => i.UnitPrice),
+                _ => result
+            };
+        }
+        else
+        {
+            // Default view answers the question the page exists for: what runs out first?
+            result = result.OrderBy(i => GetDepletion(i.Id)?.RunOutDate ?? DateTime.MaxValue).ThenBy(i => i.Name);
+        }
+
+        filteredItems = result.ToList();
+    }
+
+    private static IEnumerable<PantryItem> ApplyCategoricalFilter(
+        IEnumerable<PantryItem> source, ColumnFilter filter, Func<PantryItem, string> selector)
+    {
+        if (filter.Value is List<string> selectedValues && selectedValues.Any())
+        {
+            return source.Where(i => selectedValues.Contains(selector(i)));
+        }
+        return source;
+    }
+
+    private List<ColumnDefinition<PantryItem>> GetColumns()
+    {
+        var columns = new List<ColumnDefinition<PantryItem>>
+        {
+            new()
+            {
+                Name = "Name",
+                DisplayName = "Item",
+                ValueSelector = i => i.Name,
+                Type = ColumnType.Text,
+                CellTemplate = item => @<div>
+                    <strong>@item.Name</strong>
+                    @if (item.IsStaple)
+                    {
+                        <span class="badge bg-secondary ms-1">Staple</span>
+                    }
+                    @if (!item.IsActive)
+                    {
+                        <span class="badge bg-dark ms-1">Inactive</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(item.Notes))
+                    {
+                        <br />
+                        <small class="text-muted">@item.Notes</small>
+                    }
+                </div>
+            },
+            new()
+            {
+                Name = "StoreSection",
+                DisplayName = "Section",
+                ValueSelector = i => i.StoreSection,
+                Type = ColumnType.Categorical,
+                IsGroupable = true,
+                AvailableOptions = sectionSuggestions
+            },
+            new()
+            {
+                Name = "OnHand",
+                DisplayName = "On Hand",
+                ValueSelector = i => GetProjectedQuantity(i.Id),
+                Type = ColumnType.Numeric,
+                IsFilterable = false,
+                CellTemplate = item => @<div>@RenderOnHand(item)</div>
+            },
+            new()
+            {
+                Name = "Usage",
+                DisplayName = "Usage",
+                ValueSelector = i => i.DailyConsumptionRate,
+                Type = ColumnType.Numeric,
+                IsFilterable = false,
+                CellTemplate = item => @<div>@RenderUsage(item)</div>
+            },
+            new()
+            {
+                Name = "RunsOut",
+                DisplayName = "Runs Out",
+                ValueSelector = i => GetDepletion(i.Id)?.RunOutDate,
+                Type = ColumnType.Date,
+                IsFilterable = false,
+                CellTemplate = item => @<div>@RenderRunsOut(item)</div>
+            },
+            new()
+            {
+                Name = "UnitPrice",
+                DisplayName = "Price",
+                ValueSelector = i => i.UnitPrice,
+                Type = ColumnType.Currency,
+                IsFilterable = false,
+                CellTemplate = item => @<div>
+                    <div>@item.EstimatedPrice.ToString("C") <small class="text-muted">/ pack</small></div>
+                    <small class="text-muted">@item.UnitPrice.ToString("C4") / @item.Unit</small>
+                </div>
+            },
+            new()
+            {
+                Name = "Actions",
+                DisplayName = "",
+                ValueSelector = _ => null,
+                Type = ColumnType.Action,
+                IsSortable = false,
+                IsFilterable = false,
+                CellTemplate = item => @<div class="btn-group">
+                    <button class="btn btn-sm btn-outline-success" title="Recount" @onclick="() => ShowRecountModal(item)">
+                        <i class="bi bi-clipboard-check"></i>
+                    </button>
+                    <button class="btn btn-sm btn-outline-primary" title="Edit" @onclick="() => ShowEditItemModal(item)">
+                        <i class="bi bi-pencil"></i>
+                    </button>
+                    <button class="btn btn-sm btn-outline-danger" title="Delete" @onclick="() => ShowDeleteModal(item)">
+                        <i class="bi bi-trash"></i>
+                    </button>
+                </div>
+            }
+        };
+
+        return columns;
+    }
+
+    private RenderFragment RenderOnHand(PantryItem item) => @<text>
+        @{
+            var depletion = GetDepletion(item.Id);
+        }
+        @if (depletion == null)
+        {
+            <span class="text-muted">&mdash;</span>
+        }
+        else
+        {
+            <span class="@(depletion.ProjectedQuantityNow <= 0 ? "text-danger fw-bold" : "")">
+                @depletion.ProjectedQuantityNow.ToString("0.##") @item.Unit
+            </span>
+            @if (depletion.IsStale)
+            {
+                <br />
+                <span class="badge bg-warning text-dark" title="Counted @depletion.LastCountedDate?.ToString("MMM d, yyyy") - this is an estimate">
+                    <i class="bi bi-clock-history"></i> Stale count
+                </span>
+            }
+        }
+    </text>;
+
+    private RenderFragment RenderUsage(PantryItem item) => @<text>
+        @if (item.IsStaple)
+        {
+            <span class="text-muted">Always stocked</span>
+        }
+        else if (item.DailyConsumptionRate > 0)
+        {
+            <span>@item.ConsumptionQuantity?.ToString("0.##") / @FormatFrequency(item)</span>
+            <br />
+            <small class="text-muted">@item.DailyConsumptionRate.ToString("0.##") @item.Unit / day</small>
+        }
+        else
+        {
+            <span class="text-muted">&mdash;</span>
+        }
+    </text>;
+
+    private RenderFragment RenderRunsOut(PantryItem item) => @<text>
+        @{
+            var depletion = GetDepletion(item.Id);
+        }
+        @if (depletion?.RunOutDate == null)
+        {
+            <span class="text-muted">&mdash;</span>
+        }
+        else
+        {
+            var days = depletion.DaysUntilRunOut ?? 0;
+            var badgeClass = days <= 3 ? "bg-danger" : days <= 7 ? "bg-warning text-dark" : "bg-secondary";
+            <span class="badge @badgeClass">
+                @(days == 0 ? "Out now" : $"{days} day{(days == 1 ? "" : "s")}")
+            </span>
+            <br />
+            <small class="text-muted">@depletion.RunOutDate.Value.ToString("ddd, MMM d")</small>
+        }
+    </text>;
+
+    private static string FormatFrequency(PantryItem item)
+    {
+        var interval = item.ConsumptionInterval is > 1 ? $"{item.ConsumptionInterval} " : string.Empty;
+        var unit = item.ConsumptionFrequency?.ToLower() switch
+        {
+            "daily" => item.ConsumptionInterval is > 1 ? "days" : "day",
+            "monthly" => item.ConsumptionInterval is > 1 ? "months" : "month",
+            _ => item.ConsumptionInterval is > 1 ? "weeks" : "week"
+        };
+        return $"{interval}{unit}";
+    }
+
+    // ---- Modals ----
+
+    private void ShowAddItemModal()
+    {
+        errorMessage = null;
+        editingItem = new PantryItem
+        {
+            Unit = "each",
+            PurchasePackSize = 1m,
+            SoldByWholePackOnly = true,
+            ConsumptionFrequency = "Weekly",
+            IsActive = true
+        };
+        showItemModal = true;
+        StateHasChanged();
+    }
+
+    private void ShowEditItemModal(PantryItem item)
+    {
+        errorMessage = null;
+        // Clone so cancelling doesn't leave the grid showing edits that were never saved.
+        editingItem = new PantryItem
+        {
+            Id = item.Id,
+            Name = item.Name,
+            Unit = item.Unit,
+            StoreSection = item.StoreSection,
+            QuantityOnHand = item.QuantityOnHand,
+            LastCountedDate = item.LastCountedDate,
+            PurchasePackSize = item.PurchasePackSize,
+            EstimatedPrice = item.EstimatedPrice,
+            SoldByWholePackOnly = item.SoldByWholePackOnly,
+            IsStaple = item.IsStaple,
+            ConsumptionQuantity = item.ConsumptionQuantity,
+            ConsumptionFrequency = item.ConsumptionFrequency ?? "Weekly",
+            ConsumptionInterval = item.ConsumptionInterval,
+            Notes = item.Notes,
+            IsActive = item.IsActive,
+            CreatedDate = item.CreatedDate
+        };
+        showItemModal = true;
+        StateHasChanged();
+    }
+
+    private void HideItemModal()
+    {
+        showItemModal = false;
+        editingItem = null;
+        errorMessage = null;
+    }
+
+    private async Task SaveItem()
+    {
+        if (editingItem == null) return;
+
+        try
+        {
+            if (editingItem.Id > 0)
+            {
+                await PantryService.UpdatePantryItemAsync(editingItem);
+            }
+            else
+            {
+                await PantryService.CreatePantryItemAsync(editingItem);
+            }
+
+            await LoadData();
+            HideItemModal();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+    }
+
+    private void ShowRecountModal(PantryItem item)
+    {
+        errorMessage = null;
+        recountingItem = item;
+        // Pre-fill with the current estimate so confirming an accurate projection is one click.
+        recountQuantity = Math.Max(0m, Math.Round(GetProjectedQuantity(item.Id), 3));
+        showRecountModal = true;
+        StateHasChanged();
+    }
+
+    private void HideRecountModal()
+    {
+        showRecountModal = false;
+        recountingItem = null;
+        errorMessage = null;
+    }
+
+    private async Task SaveRecount()
+    {
+        if (recountingItem == null) return;
+
+        try
+        {
+            await PantryService.RecountAsync(recountingItem.Id, recountQuantity);
+            await LoadData();
+            HideRecountModal();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+    }
+
+    private void ShowDeleteModal(PantryItem item)
+    {
+        errorMessage = null;
+        deletingItem = item;
+        showDeleteModal = true;
+        StateHasChanged();
+    }
+
+    private void HideDeleteModal()
+    {
+        showDeleteModal = false;
+        deletingItem = null;
+        errorMessage = null;
+    }
+
+    private async Task ConfirmDelete()
+    {
+        if (deletingItem == null) return;
+
+        try
+        {
+            await PantryService.DeletePantryItemAsync(deletingItem.Id);
+            await LoadData();
+            HideDeleteModal();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+    }
+
+    // ---- DataTable plumbing ----
+
+    private async void HandleTableAction(DataTableEventArgs eventArgs)
+    {
+        switch (eventArgs.EventType)
+        {
+            case DataTableEventType.Sort:
+                if (eventArgs.ColumnName != null && eventArgs.Data is SortDirection direction)
+                {
+                    currentSort = new ColumnSort { ColumnName = eventArgs.ColumnName, Direction = direction };
+                    ApplyFiltersAndSort();
+                    await SaveStateAsync();
+                }
+                break;
+
+            case DataTableEventType.Filter:
+                if (eventArgs.Data is List<ColumnFilter> filters)
+                {
+                    activeFilters = filters;
+                    ApplyFiltersAndSort();
+                    await SaveStateAsync();
+                }
+                break;
+
+            case DataTableEventType.Group:
+                currentGroupByColumn = eventArgs.ColumnName;
+                await SaveStateAsync();
+                break;
+
+            case DataTableEventType.Edit:
+                break;
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task SaveStateAsync()
+    {
+        try
+        {
+            var state = new TableState
+            {
+                Filters = activeFilters.Select(ColumnFilterState.FromColumnFilter).ToList(),
+                Sort = currentSort != null ? ColumnSortState.FromColumnSort(currentSort) : null,
+                GroupByColumnName = currentGroupByColumn
+            };
+
+            await JSRuntime.InvokeVoidAsync("saveTableState", StateKey, JsonSerializer.Serialize(state));
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error saving table state: {ex.Message}");
+        }
+    }
+
+    private async Task LoadStateAsync()
+    {
+        try
+        {
+            var stateJson = await JSRuntime.InvokeAsync<string?>("loadTableState", StateKey);
+            if (string.IsNullOrEmpty(stateJson)) return;
+
+            var state = JsonSerializer.Deserialize<TableState>(stateJson);
+            if (state == null) return;
+
+            activeFilters = state.Filters.Select(f => f.ToColumnFilter()).ToList();
+            currentSort = state.Sort?.ToColumnSort();
+            currentGroupByColumn = state.GroupByColumnName;
+            ApplyFiltersAndSort();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading table state: {ex.Message}");
+        }
+    }
+}

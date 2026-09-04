@@ -1,13 +1,21 @@
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Entities.Plaid;
+using BudgetApp.Core.Interfaces;
+using BudgetApp.Infrastructure.Identity;
 
 namespace BudgetApp.Infrastructure.Data;
 
-public class BudgetDbContext : DbContext
+public class BudgetDbContext : IdentityDbContext<ApplicationUser>
 {
     // Plan context for query filtering
     public int? CurrentPlanId { get; private set; }
+
+    /// <summary>
+    /// Fail-closed tenancy: null means tenant query filters match nothing.
+    /// </summary>
+    public int? CurrentWorkspaceId { get; private set; }
 
     public BudgetDbContext(DbContextOptions<BudgetDbContext> options) : base(options)
     {
@@ -21,6 +29,12 @@ public class BudgetDbContext : DbContext
         CurrentPlanId = planId;
     }
 
+    public void SetWorkspaceContext(int? workspaceId)
+    {
+        CurrentWorkspaceId = workspaceId;
+    }
+
+    public DbSet<Workspace> Workspaces { get; set; }
     public DbSet<BudgetPlan> BudgetPlans { get; set; }
     public DbSet<Account> Accounts { get; set; }
     public DbSet<CreditCardAccount> CreditCardAccounts { get; set; }
@@ -34,7 +48,19 @@ public class BudgetDbContext : DbContext
     public DbSet<Transaction> Transactions { get; set; }
     public DbSet<RecurringItemException> RecurringItemExceptions { get; set; }
 
+    // Plan overlay (diff/overlay model) entities
+    public DbSet<ExpenseOverride> ExpenseOverrides { get; set; }
+    public DbSet<IncomeOverride> IncomeOverrides { get; set; }
+    public DbSet<TransferOverride> TransferOverrides { get; set; }
+    public DbSet<AccountOverride> AccountOverrides { get; set; }
+
     // Plaid entities
+    // Pantry & meal planning (not plan-scoped — see the query filter block in OnModelCreating)
+    public DbSet<HouseholdMember> HouseholdMembers { get; set; }
+    public DbSet<PantryItem> PantryItems { get; set; }
+    public DbSet<Recipe> Recipes { get; set; }
+    public DbSet<RecipeIngredient> RecipeIngredients { get; set; }
+
     public DbSet<PlaidItem> PlaidItems { get; set; }
     public DbSet<PlaidAccount> PlaidAccounts { get; set; }
     public DbSet<AccountPlaidMapping> AccountPlaidMappings { get; set; }
@@ -323,12 +349,268 @@ public class BudgetDbContext : DbContext
                   .OnDelete(DeleteBehavior.Cascade);
         });
 
-        // Global query filters for plan isolation
-        modelBuilder.Entity<Account>().HasQueryFilter(e => e.BudgetPlanId == CurrentPlanId);
-        modelBuilder.Entity<Expense>().HasQueryFilter(e => e.BudgetPlanId == CurrentPlanId);
-        modelBuilder.Entity<Income>().HasQueryFilter(e => e.BudgetPlanId == CurrentPlanId);
-        modelBuilder.Entity<Transfer>().HasQueryFilter(e => e.BudgetPlanId == CurrentPlanId);
-        modelBuilder.Entity<Category>().HasQueryFilter(e => e.BudgetPlanId == CurrentPlanId);
-        modelBuilder.Entity<RecurringItemException>().HasQueryFilter(e => e.BudgetPlanId == CurrentPlanId);
+        // RecurringItemException configuration
+        modelBuilder.Entity<RecurringItemException>(entity =>
+        {
+            entity.Property(e => e.AmountOverride).HasColumnType("decimal(18,2)");
+        });
+
+        // Plan overlay (override) configurations
+        modelBuilder.Entity<ExpenseOverride>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.OverriddenFields).IsRequired().HasMaxLength(2000);
+
+            entity.HasOne(e => e.BudgetPlan)
+                  .WithMany()
+                  .HasForeignKey(e => e.BudgetPlanId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.Expense)
+                  .WithMany()
+                  .HasForeignKey(e => e.ExpenseId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(e => new { e.BudgetPlanId, e.ExpenseId }).IsUnique();
+        });
+
+        modelBuilder.Entity<IncomeOverride>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.OverriddenFields).IsRequired().HasMaxLength(2000);
+
+            entity.HasOne(e => e.BudgetPlan)
+                  .WithMany()
+                  .HasForeignKey(e => e.BudgetPlanId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.Income)
+                  .WithMany()
+                  .HasForeignKey(e => e.IncomeId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(e => new { e.BudgetPlanId, e.IncomeId }).IsUnique();
+        });
+
+        modelBuilder.Entity<TransferOverride>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.OverriddenFields).IsRequired().HasMaxLength(2000);
+
+            entity.HasOne(e => e.BudgetPlan)
+                  .WithMany()
+                  .HasForeignKey(e => e.BudgetPlanId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.Transfer)
+                  .WithMany()
+                  .HasForeignKey(e => e.TransferId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(e => new { e.BudgetPlanId, e.TransferId }).IsUnique();
+        });
+
+        modelBuilder.Entity<AccountOverride>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Balance).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.CreditLimit).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.CurrentBalance).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.StatementBalance).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.FixedRemaining).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.FlexibleRemaining).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.PaymentsPending).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.ProjectedBalance).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.LoanBalance).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.MonthlyPayment).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.InterestRate).HasColumnType("decimal(18,4)");
+            entity.Property(e => e.OverriddenFields).IsRequired().HasMaxLength(2000);
+
+            entity.HasOne(e => e.BudgetPlan)
+                  .WithMany()
+                  .HasForeignKey(e => e.BudgetPlanId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.Account)
+                  .WithMany()
+                  .HasForeignKey(e => e.AccountId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(e => new { e.BudgetPlanId, e.AccountId }).IsUnique();
+        });
+
+        // ---- Pantry & meal planning ----
+
+        modelBuilder.Entity<HouseholdMember>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.DefaultServings).HasColumnType("decimal(5,2)");
+            entity.Property(e => e.Notes).HasMaxLength(500);
+        });
+
+        modelBuilder.Entity<PantryItem>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Unit).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.StoreSection).HasMaxLength(50);
+            entity.Property(e => e.Notes).HasMaxLength(500);
+            entity.Property(e => e.QuantityOnHand).HasColumnType("decimal(18,3)");
+            entity.Property(e => e.PurchasePackSize).HasColumnType("decimal(18,3)");
+            entity.Property(e => e.EstimatedPrice).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.ConsumptionQuantity).HasColumnType("decimal(18,3)");
+            entity.Property(e => e.ConsumptionFrequency).HasMaxLength(20);
+
+            // Derived on the fly from the counted snapshot — never stored.
+            entity.Ignore(e => e.UnitPrice);
+            entity.Ignore(e => e.DailyConsumptionRate);
+            entity.Ignore(e => e.EffectiveCountDate);
+        });
+
+        modelBuilder.Entity<Recipe>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(150);
+            entity.Property(e => e.Description).HasMaxLength(1000);
+            entity.Property(e => e.Instructions).HasMaxLength(4000);
+            entity.Property(e => e.EnteredForServings).HasColumnType("decimal(5,2)");
+        });
+
+        modelBuilder.Entity<RecipeIngredient>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Quantity).HasColumnType("decimal(18,3)");
+            entity.Property(e => e.Notes).HasMaxLength(200);
+
+            // Ingredient lines belong to their recipe and die with it.
+            entity.HasOne(e => e.Recipe)
+                  .WithMany(r => r.Ingredients)
+                  .HasForeignKey(e => e.RecipeId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            // Restrict, not Cascade: deleting a pantry item that recipes depend on would silently
+            // gut those recipes. PantryService surfaces the usage count and blocks the delete.
+            entity.HasOne(e => e.PantryItem)
+                  .WithMany(p => p.RecipeIngredients)
+                  .HasForeignKey(e => e.PantryItemId)
+                  .OnDelete(DeleteBehavior.Restrict);
+
+            // Deliberately NO unique index on (RecipeId, PantryItemId): "1 cup flour for the dough
+            // plus 2 tbsp for dusting" is a legitimate two-line recipe.
+            entity.HasIndex(e => e.RecipeId);
+        });
+
+        modelBuilder.Entity<Workspace>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.OwnerUserId).HasMaxLength(450);
+        });
+
+        modelBuilder.Entity<ApplicationUser>(entity =>
+        {
+            entity.HasOne<Workspace>()
+                .WithMany()
+                .HasForeignKey(u => u.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Workspace FK + index on every tenant table (skip TPT subclasses; they share Account).
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes().ToList())
+        {
+            var clr = entityType.ClrType;
+            if (!typeof(IWorkspaceScoped).IsAssignableFrom(clr))
+                continue;
+            if (entityType.BaseType != null && typeof(IWorkspaceScoped).IsAssignableFrom(entityType.BaseType.ClrType))
+                continue;
+
+            modelBuilder.Entity(clr).HasIndex("WorkspaceId");
+            modelBuilder.Entity(clr)
+                .HasOne(typeof(Workspace))
+                .WithMany()
+                .HasForeignKey("WorkspaceId")
+                .OnDelete(DeleteBehavior.Restrict);
+        }
+
+        // Workspace first (fail closed), then existing plan isolation.
+        // Overlay-supporting entities show real (BudgetPlanId == null) AND active-plan items.
+        modelBuilder.Entity<Account>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId
+            && (e.BudgetPlanId == null || e.BudgetPlanId == CurrentPlanId));
+        modelBuilder.Entity<Expense>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId
+            && (e.BudgetPlanId == null || e.BudgetPlanId == CurrentPlanId));
+        modelBuilder.Entity<Income>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId
+            && (e.BudgetPlanId == null || e.BudgetPlanId == CurrentPlanId));
+        modelBuilder.Entity<Transfer>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId
+            && (e.BudgetPlanId == null || e.BudgetPlanId == CurrentPlanId));
+        modelBuilder.Entity<Category>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId
+            && e.BudgetPlanId == null);
+
+        modelBuilder.Entity<RecurringItemException>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId
+            && e.BudgetPlanId == CurrentPlanId);
+        modelBuilder.Entity<ExpenseOverride>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId
+            && e.BudgetPlanId == CurrentPlanId);
+        modelBuilder.Entity<IncomeOverride>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId
+            && e.BudgetPlanId == CurrentPlanId);
+        modelBuilder.Entity<TransferOverride>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId
+            && e.BudgetPlanId == CurrentPlanId);
+        modelBuilder.Entity<AccountOverride>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId
+            && e.BudgetPlanId == CurrentPlanId);
+
+        modelBuilder.Entity<BudgetPlan>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
+        modelBuilder.Entity<Transaction>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
+        modelBuilder.Entity<HouseholdMember>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
+        modelBuilder.Entity<PantryItem>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
+        modelBuilder.Entity<Recipe>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
+        modelBuilder.Entity<RecipeIngredient>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
+        modelBuilder.Entity<PlaidItem>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
+        modelBuilder.Entity<PlaidAccount>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
+        modelBuilder.Entity<AccountPlaidMapping>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        StampWorkspaceId();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        StampWorkspaceId();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void StampWorkspaceId()
+    {
+        if (CurrentWorkspaceId is not int workspaceId)
+            return;
+
+        foreach (var entry in ChangeTracker.Entries<IWorkspaceScoped>())
+        {
+            if (entry.State == EntityState.Added && entry.Entity.WorkspaceId == 0)
+                entry.Entity.WorkspaceId = workspaceId;
+        }
     }
 }

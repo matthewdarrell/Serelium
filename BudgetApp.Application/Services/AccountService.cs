@@ -7,25 +7,34 @@ namespace BudgetApp.Application.Services;
 public class AccountService : IAccountService
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IPlanContextService _planContext;
+    private readonly IPlanOverlayService _overlay;
 
-    public AccountService(IUnitOfWork unitOfWork)
+    public AccountService(IUnitOfWork unitOfWork, IPlanContextService planContext, IPlanOverlayService overlay)
     {
         _unitOfWork = unitOfWork;
+        _planContext = planContext;
+        _overlay = overlay;
     }
 
     public async Task<IEnumerable<Account>> GetAllAccountsAsync()
     {
-        return await _unitOfWork.Accounts.GetAllAsync();
+        var all = (await _unitOfWork.Accounts.GetAllAsync()).ToList();
+        return await MergeWithOverridesAsync(all);
     }
 
     public async Task<IEnumerable<Account>> GetActiveAccountsAsync()
     {
-        return await _unitOfWork.Accounts.GetActiveAccountsAsync();
+        var all = (await _unitOfWork.Accounts.GetAllAsync()).ToList();
+        var merged = await MergeWithOverridesAsync(all);
+        return merged.Where(a => a.IsActive);
     }
 
     public async Task<Account?> GetAccountByIdAsync(int id)
     {
-        return await _unitOfWork.Accounts.GetByIdAsync(id);
+        var entity = await _unitOfWork.Accounts.GetByIdAsync(id);
+        if (entity == null) return null;
+        return (await MergeWithOverridesAsync(new[] { entity })).FirstOrDefault();
     }
 
     public async Task<Account?> GetAccountWithTransactionsAsync(int id)
@@ -37,60 +46,72 @@ public class AccountService : IAccountService
     {
         account.CreatedDate = DateTime.UtcNow;
         account.IsActive = true;
-        
+        account.BudgetPlanId = _planContext.ActivePlanId;
+
         var createdAccount = await _unitOfWork.Accounts.AddAsync(account);
         await _unitOfWork.SaveChangesAsync();
-        
+
         return createdAccount;
     }
 
     public async Task<Account> UpdateAccountAsync(Account account)
     {
-        // Fetch the existing tracked entity
-        var existingAccount = await _unitOfWork.Accounts.GetByIdAsync(account.Id);
-        if (existingAccount == null)
-        {
+        var existing = await _unitOfWork.Accounts.GetByIdAsync(account.Id);
+        if (existing == null)
             throw new InvalidOperationException($"Account with ID {account.Id} not found.");
-        }
 
-        // Update base Account properties
-        existingAccount.Name = account.Name;
-        existingAccount.Balance = account.Balance;
-        existingAccount.Description = account.Description;
-        existingAccount.IsActive = account.IsActive;
-        existingAccount.UpdatedDate = DateTime.UtcNow;
+        var planId = _planContext.ActivePlanId;
 
-        // Update type-specific properties
-        if (existingAccount is CreditCardAccount existingCreditCard && account is CreditCardAccount creditCard)
+        if (planId == null || existing.BudgetPlanId == planId)
         {
-            existingCreditCard.CreditLimit = creditCard.CreditLimit;
-            existingCreditCard.CurrentBalance = creditCard.CurrentBalance;
-            existingCreditCard.PaymentDate = creditCard.PaymentDate;
-            existingCreditCard.StatementDay = creditCard.StatementDay;
-            existingCreditCard.AutoPay = creditCard.AutoPay;
-            existingCreditCard.FixedRemaining = creditCard.FixedRemaining;
-            existingCreditCard.FlexibleRemaining = creditCard.FlexibleRemaining;
-            existingCreditCard.PaymentsPending = creditCard.PaymentsPending;
-            existingCreditCard.ProjectedBalance = creditCard.ProjectedBalance;
+            ApplyFieldsToEntity(existing, account);
+            await _unitOfWork.Accounts.UpdateAsync(existing);
+            await _unitOfWork.SaveChangesAsync();
+            return existing;
         }
 
-        await _unitOfWork.Accounts.UpdateAsync(existingAccount);
-        await _unitOfWork.SaveChangesAsync();
-
-        return existingAccount;
+        return await UpsertOverrideAsync(planId.Value, existing, account);
     }
 
     public async Task DeleteAccountAsync(int id)
     {
-        var account = await _unitOfWork.Accounts.GetByIdAsync(id);
-        if (account != null)
+        var existing = await _unitOfWork.Accounts.GetByIdAsync(id);
+        if (existing == null) return;
+
+        var planId = _planContext.ActivePlanId;
+
+        if (planId == null || existing.BudgetPlanId == planId)
         {
-            account.IsActive = false;
-            account.UpdatedDate = DateTime.UtcNow;
-            
-            await _unitOfWork.Accounts.UpdateAsync(account);
+            // Preserved original soft-delete behavior on real budget
+            existing.IsActive = false;
+            existing.UpdatedDate = DateTime.UtcNow;
+            await _unitOfWork.Accounts.UpdateAsync(existing);
             await _unitOfWork.SaveChangesAsync();
+            return;
         }
+
+        var existingOverride = (await _unitOfWork.AccountOverrides.FindAsync(
+            o => o.BudgetPlanId == planId.Value && o.AccountId == id)).FirstOrDefault();
+
+        if (existingOverride == null)
+        {
+            await _unitOfWork.AccountOverrides.AddAsync(new AccountOverride
+            {
+                BudgetPlanId = planId.Value,
+                AccountId = id,
+                IsTombstone = true,
+                OverriddenFields = string.Empty,
+                CreatedDate = DateTime.UtcNow
+            });
+        }
+        else
+        {
+            existingOverride.IsTombstone = true;
+            existingOverride.UpdatedDate = DateTime.UtcNow;
+            await _unitOfWork.AccountOverrides.UpdateAsync(existingOverride);
+        }
+
+        await _unitOfWork.SaveChangesAsync();
     }
 
     public async Task<decimal> GetTotalBalanceAsync()
@@ -116,23 +137,21 @@ public class AccountService : IAccountService
             if (fromAccount.Balance < amount)
                 return false;
 
-            // Update account balances
             fromAccount.Balance -= amount;
             fromAccount.UpdatedDate = DateTime.UtcNow;
-            
+
             toAccount.Balance += amount;
             toAccount.UpdatedDate = DateTime.UtcNow;
 
             await _unitOfWork.Accounts.UpdateAsync(fromAccount);
             await _unitOfWork.Accounts.UpdateAsync(toAccount);
 
-            // Create transaction records
             var fromTransaction = new Transaction
             {
                 AccountId = fromAccountId,
                 Amount = -amount,
                 Description = $"Transfer to {toAccount.Name}: {description}",
-                CategoryId = 1, // TODO: Use a dedicated "Transfer" category
+                CategoryId = 1,
                 TransactionType = "Transfer",
                 TransactionDate = DateTime.UtcNow,
                 CreatedDate = DateTime.UtcNow
@@ -143,7 +162,7 @@ public class AccountService : IAccountService
                 AccountId = toAccountId,
                 Amount = amount,
                 Description = $"Transfer from {fromAccount.Name}: {description}",
-                CategoryId = 1, // TODO: Use a dedicated "Transfer" category
+                CategoryId = 1,
                 TransactionType = "Transfer",
                 TransactionDate = DateTime.UtcNow,
                 CreatedDate = DateTime.UtcNow
@@ -162,5 +181,111 @@ public class AccountService : IAccountService
             await _unitOfWork.RollbackTransactionAsync();
             return false;
         }
+    }
+
+    // ---- Overlay helpers ----
+
+    private async Task<IReadOnlyList<Account>> MergeWithOverridesAsync(IList<Account> entities)
+    {
+        var planId = _planContext.ActivePlanId;
+        if (planId == null) return (IReadOnlyList<Account>)entities;
+
+        var reals = entities.Where(e => e.BudgetPlanId == null).ToList();
+        var planOnly = entities.Where(e => e.BudgetPlanId == planId.Value).ToList();
+        var overrides = (await _unitOfWork.AccountOverrides.GetAllAsync()).ToList();
+
+        return _overlay.MergeAccounts(reals, planOnly, overrides);
+    }
+
+    private static void ApplyFieldsToEntity(Account target, Account incoming)
+    {
+        target.Name = incoming.Name;
+        target.Balance = incoming.Balance;
+        target.Description = incoming.Description;
+        target.IsActive = incoming.IsActive;
+        target.UpdatedDate = DateTime.UtcNow;
+
+        if (target is CreditCardAccount existingCc && incoming is CreditCardAccount incomingCc)
+        {
+            existingCc.CreditLimit = incomingCc.CreditLimit;
+            existingCc.CurrentBalance = incomingCc.CurrentBalance;
+            existingCc.StatementBalance = incomingCc.StatementBalance;
+            existingCc.LastStatementDate = incomingCc.LastStatementDate;
+            existingCc.PaymentDate = incomingCc.PaymentDate;
+            existingCc.StatementDay = incomingCc.StatementDay;
+            existingCc.AutoPay = incomingCc.AutoPay;
+            existingCc.FixedRemaining = incomingCc.FixedRemaining;
+            existingCc.FlexibleRemaining = incomingCc.FlexibleRemaining;
+            existingCc.PaymentsPending = incomingCc.PaymentsPending;
+            existingCc.ProjectedBalance = incomingCc.ProjectedBalance;
+        }
+        else if (target is LoanAccount existingLoan && incoming is LoanAccount incomingLoan)
+        {
+            existingLoan.LoanBalance = incomingLoan.LoanBalance;
+            existingLoan.MonthlyPayment = incomingLoan.MonthlyPayment;
+            existingLoan.InterestRate = incomingLoan.InterestRate;
+            existingLoan.PaymentDay = incomingLoan.PaymentDay;
+            existingLoan.PaymentAccountId = incomingLoan.PaymentAccountId;
+        }
+    }
+
+    private async Task<Account> UpsertOverrideAsync(int planId, Account real, Account incoming)
+    {
+        var existing = (await _unitOfWork.AccountOverrides.FindAsync(
+            o => o.BudgetPlanId == planId && o.AccountId == real.Id)).FirstOrDefault();
+
+        var ov = existing ?? new AccountOverride
+        {
+            BudgetPlanId = planId,
+            AccountId = real.Id,
+            CreatedDate = DateTime.UtcNow,
+            OverriddenFields = string.Empty
+        };
+
+        ov.IsTombstone = false;
+
+        var fields = PlanOverlayService.ParseOverriddenFields(ov.OverriddenFields);
+
+        // Base Account fields
+        PlanOverlayService.DiffField(real.Name, incoming.Name, nameof(Account.Name), fields, v => ov.Name = v);
+        PlanOverlayService.DiffField(real.Balance, incoming.Balance, nameof(Account.Balance), fields, v => ov.Balance = v);
+        PlanOverlayService.DiffField(real.Description, incoming.Description, nameof(Account.Description), fields, v => ov.Description = v);
+        PlanOverlayService.DiffField(real.IsActive, incoming.IsActive, nameof(Account.IsActive), fields, v => ov.IsActive = v);
+
+        // Subclass-specific fields — only diff for matching subclass pairs
+        if (real is CreditCardAccount realCc && incoming is CreditCardAccount inCc)
+        {
+            PlanOverlayService.DiffField(realCc.CreditLimit, inCc.CreditLimit, nameof(CreditCardAccount.CreditLimit), fields, v => ov.CreditLimit = v);
+            PlanOverlayService.DiffField(realCc.CurrentBalance, inCc.CurrentBalance, nameof(CreditCardAccount.CurrentBalance), fields, v => ov.CurrentBalance = v);
+            PlanOverlayService.DiffField(realCc.StatementBalance, inCc.StatementBalance, nameof(CreditCardAccount.StatementBalance), fields, v => ov.StatementBalance = v);
+            PlanOverlayService.DiffField(realCc.LastStatementDate, inCc.LastStatementDate, nameof(CreditCardAccount.LastStatementDate), fields, v => ov.LastStatementDate = v);
+            PlanOverlayService.DiffField(realCc.FixedRemaining, inCc.FixedRemaining, nameof(CreditCardAccount.FixedRemaining), fields, v => ov.FixedRemaining = v);
+            PlanOverlayService.DiffField(realCc.FlexibleRemaining, inCc.FlexibleRemaining, nameof(CreditCardAccount.FlexibleRemaining), fields, v => ov.FlexibleRemaining = v);
+            PlanOverlayService.DiffField(realCc.PaymentsPending, inCc.PaymentsPending, nameof(CreditCardAccount.PaymentsPending), fields, v => ov.PaymentsPending = v);
+            PlanOverlayService.DiffField(realCc.PaymentDate, inCc.PaymentDate, nameof(CreditCardAccount.PaymentDate), fields, v => ov.PaymentDate = v);
+            PlanOverlayService.DiffField(realCc.StatementDay, inCc.StatementDay, nameof(CreditCardAccount.StatementDay), fields, v => ov.StatementDay = v);
+            PlanOverlayService.DiffField(realCc.AutoPay, inCc.AutoPay, nameof(CreditCardAccount.AutoPay), fields, v => ov.AutoPay = v);
+            PlanOverlayService.DiffField(realCc.ProjectedBalance, inCc.ProjectedBalance, nameof(CreditCardAccount.ProjectedBalance), fields, v => ov.ProjectedBalance = v);
+        }
+        else if (real is LoanAccount realLoan && incoming is LoanAccount inLoan)
+        {
+            PlanOverlayService.DiffField(realLoan.LoanBalance, inLoan.LoanBalance, nameof(LoanAccount.LoanBalance), fields, v => ov.LoanBalance = v);
+            PlanOverlayService.DiffField(realLoan.MonthlyPayment, inLoan.MonthlyPayment, nameof(LoanAccount.MonthlyPayment), fields, v => ov.MonthlyPayment = v);
+            PlanOverlayService.DiffField(realLoan.InterestRate, inLoan.InterestRate, nameof(LoanAccount.InterestRate), fields, v => ov.InterestRate = v);
+            PlanOverlayService.DiffField(realLoan.PaymentDay, inLoan.PaymentDay, nameof(LoanAccount.PaymentDay), fields, v => ov.PaymentDay = v);
+            PlanOverlayService.DiffField(realLoan.PaymentAccountId, inLoan.PaymentAccountId, nameof(LoanAccount.PaymentAccountId), fields, v => ov.LoanPaymentAccountId = v);
+        }
+
+        ov.OverriddenFields = PlanOverlayService.SerializeOverriddenFields(fields);
+        ov.UpdatedDate = DateTime.UtcNow;
+
+        if (existing == null)
+            await _unitOfWork.AccountOverrides.AddAsync(ov);
+        else
+            await _unitOfWork.AccountOverrides.UpdateAsync(ov);
+
+        await _unitOfWork.SaveChangesAsync();
+
+        return _overlay.MergeAccounts(new[] { real }, Array.Empty<Account>(), new[] { ov }).First();
     }
 }

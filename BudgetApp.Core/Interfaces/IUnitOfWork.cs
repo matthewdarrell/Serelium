@@ -1,3 +1,5 @@
+using BudgetApp.Core.Entities;
+
 namespace BudgetApp.Core.Interfaces;
 
 public interface IUnitOfWork : IDisposable
@@ -10,6 +12,18 @@ public interface IUnitOfWork : IDisposable
     ITransactionRepository Transactions { get; }
     IRecurringItemExceptionRepository RecurringItemExceptions { get; }
     IBudgetPlanRepository BudgetPlans { get; }
+
+    // Plan overlay repositories (diff/overlay model)
+    IRepository<ExpenseOverride> ExpenseOverrides { get; }
+    IRepository<IncomeOverride> IncomeOverrides { get; }
+    IRepository<TransferOverride> TransferOverrides { get; }
+    IRepository<AccountOverride> AccountOverrides { get; }
+
+    // Pantry & meal planning repositories
+    IHouseholdMemberRepository HouseholdMembers { get; }
+    IPantryItemRepository PantryItems { get; }
+    IRecipeRepository Recipes { get; }
+    IRepository<RecipeIngredient> RecipeIngredients { get; }
 
     // Plaid repositories
     IPlaidItemRepository PlaidItems { get; }

@@ -29,9 +29,9 @@ public class TransferServiceTests : IDisposable
 
         _context = new BudgetDbContext(options);
         _unitOfWork = new UnitOfWork(_context);
-        _transferService = new TransferService(_unitOfWork);
-        _categoryService = new CategoryService(_unitOfWork);
-        _accountService = new AccountService(_unitOfWork);
+        _transferService = new TransferService(_unitOfWork, new PlanContextService(), new PlanOverlayService());
+        _categoryService = new CategoryService(_unitOfWork, new PlanContextService());
+        _accountService = new AccountService(_unitOfWork, new PlanContextService(), new PlanOverlayService());
     }
 
     public void Dispose()
@@ -268,14 +268,23 @@ public class TransferServiceTests : IDisposable
     [Fact]
     public async Task UserViewsUpcomingTransfers_ShouldShowWithinDaysAhead()
     {
-        // Arrange - User has transfers with different due dates
+        // Arrange - Use yesterday as StartDate so NextDueDate always falls within 31 days
+        // (any calendar month is at most 31 days, so today-1+1month <= today+30 always)
         var category = await CreateCategoryAsync();
-        await CreateTransferAsync(category, name: "Upcoming Transfer");
+        await _transferService.CreateTransferAsync(new Transfer
+        {
+            Name = "Upcoming Transfer",
+            Amount = 500m,
+            CategoryId = category.Id,
+            StartDate = DateTime.Today.AddDays(-1),
+            Frequency = "Monthly",
+            IsActive = true
+        });
 
-        // Act - User views upcoming transfers for next 30 days
-        var upcoming = await _transferService.GetUpcomingTransfersAsync(30);
+        // Act - User views upcoming transfers for next 31 days
+        var upcoming = await _transferService.GetUpcomingTransfersAsync(31);
 
-        // Assert - Should include transfers due within 30 days
+        // Assert - Should include transfers due within 31 days
         Assert.NotEmpty(upcoming);
     }
 

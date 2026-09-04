@@ -1,0 +1,21 @@
+# Caddy routing for the BudgetApp LAN stacks.
+#
+# Plain HTTP on the local network (no public domain / no TLS). For LAN devices to
+# resolve these names, point them at this host's static LAN IP via your router's
+# local DNS or each device's hosts file (see CLAUDE.md).
+#
+# The reverse_proxy targets are the app containers' names (${STACK_NAME}-web),
+# resolved over the shared "budget_proxy" Docker network.
+
+{
+	# LAN-only: don't try to provision public TLS certs.
+	auto_https off
+}
+
+http://budget.local {
+	reverse_proxy budget-prod-web:8080
+}
+
+http://staging.budget.local {
+	reverse_proxy budget-staging-web:8080
+}
