@@ -45,6 +45,8 @@ from Admin (`/admin/users`) or, as workspace owner, `/workspace-users`. Bootstra
 `ADMIN_BOOTSTRAP_PASSWORD` in `.env.prod` / `.env.staging`. Every Blazor page is `[Authorize]`
 (`Components/Pages/_Imports.razor`); `MapRazorComponents` also `.RequireAuthorization()`, so
 anonymous requests are challenged to `/login` and never see budget UI. Login is `[AllowAnonymous]`.
+Password fields (login, `/admin/users`, `/workspace-users`) have a show/hide button **beside**
+the input so it does not cover the 1Password icon.
 
 **Where things run:**
 - **Staging** is the development target. Deploy with `make staging-restart` and exercise the app at http://staging.budget.local (or http://localhost:8091). This is where you verify a change actually works.

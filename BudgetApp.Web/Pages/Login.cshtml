@@ -28,11 +28,21 @@
                     <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
                     <div class="mb-3">
                         <label class="form-label" for="UserName">Username</label>
-                        <input class="form-control" asp-for="UserName" autofocus />
+                        <input class="form-control" asp-for="UserName" autocomplete="username" autofocus />
                     </div>
                     <div class="mb-3">
                         <label class="form-label" for="Password">Password</label>
-                        <input class="form-control" asp-for="Password" type="password" />
+                        <div class="d-flex gap-2">
+                            <input class="form-control" asp-for="Password" type="password" autocomplete="current-password" />
+                            <button type="button"
+                                    class="btn btn-outline-secondary flex-shrink-0"
+                                    id="toggle-password"
+                                    title="Show password"
+                                    aria-label="Show password"
+                                    aria-pressed="false">
+                                <i class="bi bi-eye" aria-hidden="true"></i>
+                            </button>
+                        </div>
                     </div>
                     <div class="form-check mb-3">
                         <input class="form-check-input" asp-for="RememberMe" />
@@ -43,5 +53,21 @@
             </div>
         </div>
     </div>
+    <script>
+        (function () {
+            var input = document.getElementById('Password');
+            var btn = document.getElementById('toggle-password');
+            if (!input || !btn) return;
+            btn.addEventListener('click', function () {
+                var show = input.type === 'password';
+                input.type = show ? 'text' : 'password';
+                var label = show ? 'Hide password' : 'Show password';
+                btn.title = label;
+                btn.setAttribute('aria-label', label);
+                btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+                btn.querySelector('i').className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
+            });
+        })();
+    </script>
 </body>
 </html>
