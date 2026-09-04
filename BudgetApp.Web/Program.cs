@@ -87,10 +87,16 @@ using (var scope = app.Services.CreateScope())
 
 await IdentityBootstrap.EnsureAdminAsync(app.Services, app.Configuration);
 
-app.UseForwardedHeaders(new ForwardedHeadersOptions
+var forwardedHeaders = new ForwardedHeadersOptions
 {
-    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
-});
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+    ForwardLimit = 1
+};
+// Caddy on the Docker proxy network is the only hop. Without this, ASP.NET ignores
+// X-Forwarded-Proto from non-loopback addresses and HTTPS cookies/login break.
+forwardedHeaders.KnownNetworks.Clear();
+forwardedHeaders.KnownProxies.Clear();
+app.UseForwardedHeaders(forwardedHeaders);
 
 if (!app.Environment.IsDevelopment())
 {

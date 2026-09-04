@@ -80,16 +80,20 @@ and `ASPNETCORE_ENVIRONMENT` reach the process. The connection string's `Host=` 
 stack's db container name (`budget-prod-db` / `budget-staging-db`) — both for container DNS and
 for the `Host=` → Npgsql auto-detection in `Program.cs`.
 
-**Reverse proxy**: `docker-compose.proxy.yml` runs one Caddy container (`budget-caddy`) on port
-80, configured by `Caddyfile`. Caddy and both app containers share an **external** Docker
+**Reverse proxy**: `docker-compose.proxy.yml` runs one Caddy container (`budget-caddy`) on ports
+80 and 443, configured by `Caddyfile`. Caddy and both app containers share an **external** Docker
 network `budget_proxy` (create once: `make net-create`), so Caddy resolves `budget-prod-web` /
-`budget-staging-web` by name. `auto_https off` keeps it plain HTTP for the LAN.
+`budget-staging-web` by name.
 
-**HTTPS/HSTS**: `Program.cs` adds `UseForwardedHeaders` and gates `UseHsts()` +
-`UseHttpsRedirection()` behind config flag `Security:EnableHttpsRedirect` (default **false**,
-set in `appsettings.Production.json`). This is required for plain-HTTP LAN access — otherwise
-HSTS makes browsers force HTTPS on `budget.local` and break it. Flip it to `true` (e.g. via
-`Security__EnableHttpsRedirect` env var) only when serving over a real domain + TLS.
+**Hostnames**:
+- `http://budget.local` / `http://staging.budget.local` — explicit HTTP in the Caddyfile (LAN).
+- `https://budget.athenity.tplinkdns.com` — production, Let's Encrypt. Requires Deco port-forward
+  of **80 and 443** to this PC. Staging is never published on the DDNS name.
+
+**HTTPS/HSTS**: the app process stays HTTP on 8080. Caddy terminates TLS for the public hostname
+and sets HSTS **only** on that site. Do **not** set `Security:EnableHttpsRedirect` — that would
+HSTS `budget.local` and break LAN HTTP. `UseForwardedHeaders` trusts the Docker proxy hop so
+`X-Forwarded-Proto=https` reaches Identity cookies.
 
 **Secrets**: `.env.prod` / `.env.staging` are git-ignored; `.env.example` is the committed
 template. Each stack has a distinct Postgres password, and each supplies its own
@@ -565,7 +569,7 @@ make help                            # Print all targets
 ```
 
 **URLs**: staging http://staging.budget.local (or http://localhost:8091) · production
-http://budget.local (or http://localhost:8090).
+http://budget.local (or http://localhost:8090) · public https://budget.athenity.tplinkdns.com.
 
 **IMPORTANT**: The app is compiled *inside* the container, so any code change needs a rebuild.
 Use `make staging-restart`, never `make staging-up` alone — the latter reuses the previously
