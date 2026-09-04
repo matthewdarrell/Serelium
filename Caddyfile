@@ -1,8 +1,7 @@
 # Caddy routing for the BudgetApp stacks.
 #
 # LAN: explicit http:// so .local never tries Let's Encrypt.
-# Public: athenity.tplinkdns.com (Deco DDNS is one hostname; it does not
-# serve budget.athenity.tplinkdns.com). HTTPS once Deco forwards 80+443 here.
+# Public: athenity.ddns.net (No-IP). HTTPS once Deco forwards 80+443 here.
 
 http://budget.local {
 	reverse_proxy budget-prod-web:8080
@@ -12,7 +11,7 @@ http://staging.budget.local {
 	reverse_proxy budget-staging-web:8080
 }
 
-athenity.tplinkdns.com {
+athenity.ddns.net {
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	}
