@@ -42,7 +42,9 @@ and owner of the first workspace (existing prod rows are backfilled onto it). A 
 one budget (Real Budget + what-if plans). Many users can share a workspace; a user has exactly one.
 Fail-closed EF query filters: no workspace on the DbContext → no tenant rows. Create extra users
 from Admin (`/admin/users`) or, as workspace owner, `/workspace-users`. Bootstrap password:
-`ADMIN_BOOTSTRAP_PASSWORD` in `.env.prod` / `.env.staging`.
+`ADMIN_BOOTSTRAP_PASSWORD` in `.env.prod` / `.env.staging`. Every Blazor page is `[Authorize]`
+(`Components/Pages/_Imports.razor`); `MapRazorComponents` also `.RequireAuthorization()`, so
+anonymous requests are challenged to `/login` and never see budget UI. Login is `[AllowAnonymous]`.
 
 **Where things run:**
 - **Staging** is the development target. Deploy with `make staging-restart` and exercise the app at http://staging.budget.local (or http://localhost:8091). This is where you verify a change actually works.
