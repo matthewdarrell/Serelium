@@ -3,8 +3,10 @@
 @using BudgetApp.Application.Interfaces
 @using BudgetApp.Core.Interfaces
 @using BudgetApp.Core.Entities
+@using BudgetApp.Web.Services
 @inject IBudgetPlanService PlanService
 @inject IPlanContextService PlanContext
+@inject PlanSelectionService PlanSelection
 @inject NavigationManager Navigation
 
 <PageTitle>Budget Plans</PageTitle>
@@ -293,9 +295,9 @@
         }
     }
 
-    private void ViewPlan(int planId, string planName)
+    private async Task ViewPlan(int planId, string planName)
     {
-        PlanContext.SetActivePlan(planId, planName);
+        await PlanSelection.SelectAsync(planId, planName);
         Navigation.NavigateTo("");
     }
 
@@ -382,7 +384,7 @@
         try
         {
             await PlanService.ApplyPlanAsync(applyPlanId);
-            PlanContext.SetActivePlan(null, null); // Switch back to real budget
+            await PlanSelection.SelectAsync(null, null);
             await LoadPlans();
             HideApplyConfirmation();
             PlanContext.NotifyPlansChanged();

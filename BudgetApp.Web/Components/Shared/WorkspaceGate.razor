@@ -1,8 +1,10 @@
 @using System.Security.Claims
 @using BudgetApp.Core.Interfaces
 @using BudgetApp.Infrastructure.Identity
+@using BudgetApp.Web.Services
 @inject IWorkspaceContext WorkspaceContext
 @inject AuthenticationStateProvider AuthState
+@inject PlanSelectionService PlanSelection
 
 @if (_ready)
 {
@@ -30,6 +32,7 @@
                     userId,
                     user.HasClaim(WorkspaceClaimTypes.IsSystemAdmin, "true"),
                     user.HasClaim(WorkspaceClaimTypes.IsWorkspaceOwner, "true"));
+                await PlanSelection.RestoreAsync();
             }
         }
 

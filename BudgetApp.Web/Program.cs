@@ -6,6 +6,7 @@ using BudgetApp.Infrastructure.Data;
 using BudgetApp.Infrastructure.Identity;
 using BudgetApp.Web.Components;
 using BudgetApp.Web.Hosting;
+using BudgetApp.Web.Services;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -37,6 +38,7 @@ if (string.IsNullOrWhiteSpace(connectionString))
 
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(connectionString);
+builder.Services.AddScoped<PlanSelectionService>();
 
 builder.Services.ConfigureApplicationCookie(options =>
 {

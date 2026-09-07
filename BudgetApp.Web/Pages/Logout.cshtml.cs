@@ -1,4 +1,5 @@
 using BudgetApp.Infrastructure.Identity;
+using BudgetApp.Web.Hosting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -20,6 +21,10 @@ public class LogoutModel : PageModel
     public async Task<IActionResult> OnPostAsync()
     {
         await _signInManager.SignOutAsync();
+        var path = HttpContext.Request.PathBase.HasValue && HttpContext.Request.PathBase.Value != "/"
+            ? HttpContext.Request.PathBase.Value
+            : "/";
+        Response.Cookies.Delete(ActivePlanCookie.Name, new CookieOptions { Path = path });
         return LocalRedirect("~/login");
     }
 }

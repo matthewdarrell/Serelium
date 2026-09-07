@@ -37,6 +37,11 @@ reaches outward.
 unconditionally and **throws at startup** if `ConnectionStrings:DefaultConnection` is missing, so an
 app can never silently come up against the wrong database.
 
+**Active plan persistence:** the what-if plan is remembered in cookie `budget.plan`
+(`workspaceId:planId`). Restored in `WorkspaceGate` before pages load so a refresh stays on
+the plan. Switching a plan remounts `@Body` (`@key` on ActivePlanId) so the current page
+reloads data without navigating away. Logout deletes the cookie.
+
 **Auth / workspaces:** Cookie login (Razor Page `/login`). Username `TheMallard` is the system admin
 and owner of the first workspace (existing prod rows are backfilled onto it). A **workspace** is
 one budget (Real Budget + what-if plans). Many users can share a workspace; a user has exactly one.

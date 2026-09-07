@@ -132,6 +132,7 @@
     [Inject] private IPlanContextService PlanContext { get; set; } = default!;
     [Inject] private IBudgetPlanService PlanService { get; set; } = default!;
     [Inject] private IWorkspaceContext Workspace { get; set; } = default!;
+    [Inject] private PlanSelectionService PlanSelection { get; set; } = default!;
 
     private List<BudgetPlan> plans = new();
     private bool showPlanDropdown = false;
@@ -164,15 +165,15 @@
         showPlanDropdown = !showPlanDropdown;
     }
 
-    private void SwitchToRealBudget()
+    private async Task SwitchToRealBudget()
     {
-        PlanContext.SetActivePlan(null, null);
+        await PlanSelection.SelectAsync(null, null);
         showPlanDropdown = false;
     }
 
-    private void SwitchToPlan(int planId, string planName)
+    private async Task SwitchToPlan(int planId, string planName)
     {
-        PlanContext.SetActivePlan(planId, planName);
+        await PlanSelection.SelectAsync(planId, planName);
         showPlanDropdown = false;
     }
 
@@ -186,4 +187,5 @@
 @using BudgetApp.Core.Interfaces
 @using BudgetApp.Application.Interfaces
 @using BudgetApp.Core.Entities
+@using BudgetApp.Web.Services
 @implements IDisposable

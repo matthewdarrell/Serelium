@@ -32,7 +32,7 @@
             </div>
         }
 
-        <article class="content px-4">
+        <article class="content px-4" @key="PlanContext.ActivePlanId ?? 0">
             @Body
         </article>
     </main>
@@ -48,6 +48,7 @@
 
 @code {
     [Inject] private IPlanContextService PlanContext { get; set; } = default!;
+    [Inject] private PlanSelectionService PlanSelection { get; set; } = default!;
     [Inject] private NavigationManager Nav { get; set; } = default!;
 
     private string LogoutAction => new Uri(new Uri(Nav.BaseUri), "logout").AbsolutePath;
@@ -62,9 +63,9 @@
         StateHasChanged();
     }
 
-    private void SwitchToRealBudget()
+    private async Task SwitchToRealBudget()
     {
-        PlanContext.SetActivePlan(null, null);
+        await PlanSelection.SelectAsync(null, null);
     }
 
     public void Dispose()
@@ -74,4 +75,5 @@
 }
 
 @using BudgetApp.Core.Interfaces
+@using BudgetApp.Web.Services
 @implements IDisposable

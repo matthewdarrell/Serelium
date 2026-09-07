@@ -33,6 +33,16 @@ window.loadTableState = function(key) {
     }
 };
 
+window.setActivePlanCookie = function(value) {
+    var base = document.querySelector('base')?.getAttribute('href') || '/';
+    var path = base.replace(/\/+$/, '') || '/';
+    if (!value) {
+        document.cookie = 'budget.plan=; path=' + path + '; max-age=0; samesite=lax';
+    } else {
+        document.cookie = 'budget.plan=' + encodeURIComponent(value) + '; path=' + path + '; max-age=2592000; samesite=lax';
+    }
+};
+
 window.clearTableState = function(key) {
     try {
         sessionStorage.removeItem(key);

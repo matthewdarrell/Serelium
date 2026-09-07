@@ -30,6 +30,7 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="..\BudgetApp.Web\Hosting\ForwardedPrefix.cs" Link="Hosting\ForwardedPrefix.cs" />
+    <Compile Include="..\BudgetApp.Web\Hosting\ActivePlanCookie.cs" Link="Hosting\ActivePlanCookie.cs" />
   </ItemGroup>
 
 </Project>
