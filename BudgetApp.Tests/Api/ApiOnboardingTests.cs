@@ -78,7 +78,14 @@ public class ApiOnboardingTests
         Assert.DoesNotContain(WorkspaceName, json);
         Assert.DoesNotContain(WorkspaceName, markdown);
         using (var doc = JsonDocument.Parse(json))
+        {
             Assert.False(doc.RootElement.TryGetProperty("connection", out _));
+            var feedback = doc.RootElement.GetProperty("feedback").GetRawText();
+            Assert.DoesNotContain(AccountName, feedback);
+            Assert.DoesNotContain(ExpenseName, feedback);
+            Assert.DoesNotContain(WorkspaceName, feedback);
+            Assert.DoesNotContain(user.UserId, feedback);
+        }
         Assert.DoesNotContain("## Connection", markdown);
 
         using var garbage = ApiTestUsers.Client(factory, "bgt_garbage-onboard-9f3c");
@@ -120,6 +127,82 @@ public class ApiOnboardingTests
         AssertNoSecrets(body, user, secrets);
         Assert.Contains(WorkspaceName, body);
         Assert.DoesNotContain(user.ApiKey, body);
+    }
+
+    [Fact]
+    public async Task StartHereWhyAndFeedback_LeadTheDocument()
+    {
+        using var factory = new BudgetApiFactory();
+        using var client = ApiTestUsers.Client(factory, null);
+        var body = await client.GetStringAsync("/api/v1/onboarding");
+        using var json = JsonDocument.Parse(body);
+        var root = json.RootElement;
+
+        Assert.Equal("startHere", root.EnumerateObject().First().Name);
+        var lines = root.GetProperty("startHere").GetString()!.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.InRange(lines.Length, 6, 10);
+        var start = root.GetProperty("startHere").GetString()!;
+        Assert.Contains("/api-keys", start);
+        Assert.Contains("/me", start);
+        Assert.Contains("bank-sync", start);
+        Assert.Contains("confirm with the user before changing amounts or creating accounts", start);
+        Assert.Contains("Rules of engagement", start);
+        Assert.Contains("/feedback", start);
+
+        var why = root.GetProperty("whyUseThisApp");
+        Assert.Equal("Why use this app", why.GetProperty("title").GetString());
+        Assert.Equal(5, why.GetProperty("bullets").GetArrayLength());
+        var whyText = why.GetRawText();
+        foreach (var phrase in new[]
+        {
+            "only shows what already happened",
+            "does not know the plan",
+            "which bills are due",
+            "padded estimates",
+            "should not be paid yet",
+            "check bills off",
+            "quietly go up",
+            "6 months",
+            "checking goes negative",
+            "over its limit",
+            "visible, undoable record",
+            "expense amount history",
+            "unskip",
+            "undo",
+            "summarizes spending",
+            "runs a budget"
+        })
+        {
+            Assert.Contains(phrase, whyText, StringComparison.OrdinalIgnoreCase);
+        }
+
+        var feedback = root.GetProperty("feedback").GetRawText();
+        foreach (var phrase in new[]
+        {
+            "API keys", "passwords", "full account numbers", "full card numbers", "SSNs", "last 4",
+            "FeatureRequest", "source", "agentName", "severity",
+            "New", "Triaged", "Planned", "Done", "WontFix",
+            "Only the app admin changes status"
+        })
+        {
+            Assert.Contains(phrase, feedback);
+        }
+
+        var rules = root.GetProperty("rulesOfEngagement").GetRawText();
+        var quick = root.GetProperty("quickStart").GetRawText();
+        Assert.Contains("/feedback", rules);
+        Assert.Contains("/feedback", quick);
+
+        var markdown = await client.GetStringAsync("/api/v1/onboarding?format=markdown");
+        var headings = markdown.Replace("\r\n", "\n").Split('\n').Where(line => line.StartsWith('#')).ToList();
+        Assert.Equal("# Budget app agent onboarding", headings[0]);
+        Assert.Equal("## Start here", headings[1]);
+        Assert.Equal("## Why use this app", headings[2]);
+        Assert.Equal("## Feedback", headings[3]);
+        Assert.Contains("only shows what already happened", markdown);
+        Assert.Contains("full account numbers", markdown);
+        Assert.Contains("SSNs", markdown);
+        Assert.Contains("last 4", markdown);
     }
 
     [Fact]

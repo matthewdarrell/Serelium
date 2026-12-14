@@ -11,6 +11,19 @@ public static class OnboardingMarkdown
     {
         var sb = new StringBuilder();
         sb.Append("# Budget app agent onboarding\n\n");
+        sb.Append("## Start here\n\n");
+        sb.Append(doc.StartHere.Trim()).Append("\n\n");
+        sb.Append("## Why use this app\n\n");
+        sb.Append(doc.WhyUseThisApp.Pitch.Trim()).Append("\n\n");
+        foreach (var bullet in doc.WhyUseThisApp.Bullets)
+            sb.Append("- ").Append(bullet).Append('\n');
+        sb.Append('\n');
+        sb.Append("## Feedback\n\n");
+        sb.Append(doc.Feedback.Submit).Append("\n\n");
+        sb.Append(doc.Feedback.When).Append("\n\n");
+        sb.Append(doc.Feedback.Include).Append("\n\n");
+        sb.Append(doc.Feedback.LeaveOut).Append("\n\n");
+        sb.Append(doc.Feedback.Status).Append("\n\n");
         sb.Append("baseUrl: ").Append(doc.BaseUrl).Append('\n');
         sb.Append("apiBaseUrl: ").Append(doc.ApiBaseUrl).Append("\n\n");
 

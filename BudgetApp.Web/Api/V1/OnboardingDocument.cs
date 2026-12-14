@@ -4,6 +4,9 @@ namespace BudgetApp.Web.Api.V1;
 
 public sealed class OnboardingDocument
 {
+    public string StartHere { get; init; } = "";
+    public OnboardingWhyUse WhyUseThisApp { get; init; } = new();
+    public OnboardingFeedbackSection Feedback { get; init; } = new();
     public string BaseUrl { get; init; } = "";
     public string ApiBaseUrl { get; init; } = "";
     public OnboardingAppSection App { get; init; } = new();
@@ -81,6 +84,22 @@ public sealed class OnboardingConnection
     public string WorkspaceName { get; init; } = "";
 }
 
+public sealed class OnboardingWhyUse
+{
+    public string Title { get; init; } = "";
+    public string Pitch { get; init; } = "";
+    public IReadOnlyList<string> Bullets { get; init; } = [];
+}
+
+public sealed class OnboardingFeedbackSection
+{
+    public string Submit { get; init; } = "";
+    public string When { get; init; } = "";
+    public string Include { get; init; } = "";
+    public string LeaveOut { get; init; } = "";
+    public string Status { get; init; } = "";
+}
+
 public static class OnboardingDocumentBuilder
 {
     public static OnboardingDocument Build(string baseUrl, OnboardingConnection? connection)
@@ -89,6 +108,9 @@ public static class OnboardingDocumentBuilder
         var keysUrl = baseUrl + ApiKeyPageCopy.Route;
         return new OnboardingDocument
         {
+            StartHere = StartHereText(api, keysUrl),
+            WhyUseThisApp = Why(),
+            Feedback = Feedback(api),
             BaseUrl = baseUrl,
             ApiBaseUrl = api,
             App = App(),
@@ -103,7 +125,7 @@ public static class OnboardingDocumentBuilder
             },
             FinancialConnections = Money(api),
             DailyRoutine = Daily(api),
-            RulesOfEngagement = Rules(),
+            RulesOfEngagement = Rules(api),
             QuickStart = Quick(api, keysUrl),
             Links = new OnboardingLinks
             {
@@ -117,6 +139,38 @@ public static class OnboardingDocumentBuilder
             Connection = connection
         };
     }
+
+    private static string StartHereText(string api, string keysUrl) =>
+        "This document is how an agent learns the budget app and keeps one household's plan current.\n" +
+        "First, ask the user to create an API key at " + keysUrl + " and store it as BUDGET_API_KEY. You cannot create the key.\n" +
+        "Second, call GET " + api + "/me and confirm the response is 200 with a workspaceId.\n" +
+        "Third, set up the daily bank-sync cycle: push balances, ingest transactions, match them, then read the overdraft forecast.\n" +
+        "One rule: confirm with the user before changing amounts or creating accounts.\n" +
+        "Detail lives in the App, Auth, API reference, Financial connections, Daily routine, Rules of engagement, and Quick start sections.\n" +
+        "Problems and ideas go to POST " + api + "/feedback. Use source User when the user raised it and source Agent when you did.";
+
+    private static OnboardingWhyUse Why() => new()
+    {
+        Title = "Why use this app",
+        Pitch = "A bank feed shows what already happened. This app holds the plan, so an agent can run the budget with the user instead of only summarizing spending.",
+        Bullets =
+        [
+            "A bank or Plaid connector only shows what already happened: balances and past transactions.",
+            "It does not know the plan: which bills are due when, which amounts are fixed and which are padded estimates, and which cards should not be paid yet.",
+            "This app holds that plan. Combined with real bank data, an agent can check bills off as they actually clear, catch bills that quietly go up, and project real balances 6 months ahead to warn before checking goes negative or a card goes over its limit.",
+            "Every change the agent makes is a visible, undoable record in the app rather than a chat message, so its help is consistent and checkable. Skips and matches come back with unskip and undo. Amount changes are logged in the expense amount history.",
+            "That is the difference between an agent that summarizes spending and one that actually runs a budget with you."
+        ]
+    };
+
+    private static OnboardingFeedbackSection Feedback(string api) => new()
+    {
+        Submit = "Submit feature requests, bugs, and complaints with POST " + api + "/feedback. An API key is required. Anonymous posting is not accepted. Set source to Agent when the agent raised the issue, or User when the user raised it.",
+        When = "Send feedback whenever the user or the agent complains about the app, wishes the app did something it does not, or hits API behavior that is wrong or confusing.",
+        Include = "Include type (FeatureRequest, Bug, Complaint, or Other), source (Agent or User), title (max 150), and description (max 4000). Optional: severity (Low, Medium, High, or Critical), context (max 1000, such as the endpoint or request id), and agentName (max 100).",
+        LeaveOut = "Leave out API keys and other secrets, passwords, full account numbers, full card numbers, and SSNs. Mask an account or card number to the last 4 digits at most. A title or description that contains an API key is rejected and is not stored.",
+        Status = "Check status with GET " + api + "/feedback (newest first) and GET " + api + "/feedback/{id}. Status is New, Triaged, Planned, Done, or WontFix. Only the app admin changes status. The API does not accept PUT, PATCH, or DELETE. A workspace may submit at most 20 items per rolling hour and 200 per rolling 24 hours (429 after that). The same type, title, and description within 24 hours is a duplicate and returns 409."
+    };
 
     private static OnboardingAppSection App() => new()
     {
@@ -215,9 +269,10 @@ public static class OnboardingDocumentBuilder
         "Tell the user what changed, in plain language: balances updated, bills checked off, proposals waiting, and anything at risk."
     ];
 
-    private static IReadOnlyList<string> Rules() =>
+    private static IReadOnlyList<string> Rules(string api) =>
     [
         "Confirm with the user before you change an amount, create an account, apply a plan, or delete anything.",
+        "When the user or you complain, wish the app did something, or hit API behavior that is wrong or confusing, POST " + api + "/feedback. source is User when they raised it and Agent when you did. Leave out API keys, passwords, full account numbers, full card numbers, and SSNs.",
         "Apply account and bill corrections only after the user says yes.",
         "Never delete data to tidy up. Account delete is a soft delete. Expense, income, and transfer delete on the real budget is permanent.",
         "Call match with dryRun=true before dryRun=false.",
@@ -242,7 +297,8 @@ public static class OnboardingDocumentBuilder
         "Dry-run match, then apply: curl -s -X POST -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/bank-transactions/match?dryRun=true\"",
         "Review proposals: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/matches?status=Proposed\"",
         "Forecast: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/forecast/overdrafts?daysAhead=180&atRiskOnly=true\"",
-        "First daily run is complete when balances are written, ingest has been called, match has run for real, proposals are confirmed or rejected, and any at-risk account has been told to the user."
+        "First daily run is complete when balances are written, ingest has been called, match has run for real, proposals are confirmed or rejected, and any at-risk account has been told to the user.",
+        "If something is wrong, missing, or confusing, tell the user you are filing it and POST " + api + "/feedback with type, source (User or Agent), title, and description. Leave out secrets and full account, card, or SSN numbers. Check later with GET " + api + "/feedback."
     ];
 
     private static IReadOnlyList<string> Gotchas() =>
