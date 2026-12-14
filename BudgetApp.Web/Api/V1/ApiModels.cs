@@ -1,0 +1,356 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace BudgetApp.Web.Api.V1;
+
+public sealed class MeResponse
+{
+    public string UserId { get; set; } = "";
+    public string UserName { get; set; } = "";
+    public int WorkspaceId { get; set; }
+    public bool IsSystemAdmin { get; set; }
+    public bool IsWorkspaceOwner { get; set; }
+    public int? ActivePlanId { get; set; }
+    public string? ActivePlanName { get; set; }
+}
+
+public sealed class CreateApiKeyRequest
+{
+    [Required, MaxLength(100)]
+    public string Name { get; set; } = "";
+}
+
+public sealed class AccountWriteRequest : IValidatableObject
+{
+    [Required]
+    public string Type { get; set; } = "";
+
+    [Required, MaxLength(100)]
+    public string Name { get; set; } = "";
+
+    [MaxLength(500)]
+    public string? Description { get; set; }
+
+    public decimal Balance { get; set; }
+    public bool IsActive { get; set; } = true;
+
+    public decimal? CreditLimit { get; set; }
+    public decimal CurrentBalance { get; set; }
+    public decimal StatementBalance { get; set; }
+    public DateTime? LastStatementDate { get; set; }
+
+    [Range(1, 31)]
+    public int PaymentDate { get; set; } = 15;
+
+    [Range(1, 31)]
+    public int StatementDay { get; set; } = 1;
+
+    public bool AutoPay { get; set; }
+    public decimal FixedRemaining { get; set; }
+    public decimal FlexibleRemaining { get; set; }
+    public decimal PaymentsPending { get; set; }
+
+    public decimal LoanBalance { get; set; }
+    public decimal MonthlyPayment { get; set; }
+
+    [Range(typeof(decimal), "0", "999.99")]
+    public decimal InterestRate { get; set; }
+
+    [Range(1, 31)]
+    public int LoanPaymentDay { get; set; } = 1;
+
+    public int? PaymentAccountId { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (ApiMapping.CanonicalAccountType(Type) == null)
+            yield return new ValidationResult("Type must be Checking, Savings, CreditCard, or Loan.", [nameof(Type)]);
+        if (CreditLimit is < 0)
+            yield return new ValidationResult("Credit limit cannot be negative.", [nameof(CreditLimit)]);
+    }
+}
+
+public sealed class UpdateBalanceRequest : IValidatableObject
+{
+    public decimal? Balance { get; set; }
+    public decimal? CurrentBalance { get; set; }
+    public decimal? StatementBalance { get; set; }
+    public decimal? LoanBalance { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (Balance is null && CurrentBalance is null && StatementBalance is null && LoanBalance is null)
+            yield return new ValidationResult("Provide balance, currentBalance, statementBalance, or loanBalance.");
+    }
+}
+
+public sealed class AccountResponse
+{
+    public int Id { get; set; }
+    public string Type { get; set; } = "";
+    public string Name { get; set; } = "";
+    public decimal Balance { get; set; }
+    public string? Description { get; set; }
+    public bool IsActive { get; set; }
+    public DateTime CreatedDate { get; set; }
+    public DateTime? UpdatedDate { get; set; }
+    public int? BudgetPlanId { get; set; }
+
+    public decimal? CreditLimit { get; set; }
+    public decimal? CurrentBalance { get; set; }
+    public decimal? StatementBalance { get; set; }
+    public DateTime? LastStatementDate { get; set; }
+    public int? PaymentDate { get; set; }
+    public int? StatementDay { get; set; }
+    public bool? AutoPay { get; set; }
+    public decimal? FixedRemaining { get; set; }
+    public decimal? FlexibleRemaining { get; set; }
+    public decimal? PaymentsPending { get; set; }
+    public decimal? AvailableCredit { get; set; }
+
+    public decimal? LoanBalance { get; set; }
+    public decimal? MonthlyPayment { get; set; }
+    public decimal? InterestRate { get; set; }
+    public int? LoanPaymentDay { get; set; }
+    public int? PaymentAccountId { get; set; }
+}
+
+public sealed class CategoryWriteRequest : IValidatableObject
+{
+    [Required, MaxLength(50)]
+    public string Name { get; set; } = "";
+
+    [Required]
+    public string Type { get; set; } = "";
+
+    [MaxLength(500)]
+    public string? Description { get; set; }
+
+    [MaxLength(20)]
+    public string? Color { get; set; }
+
+    public bool IsActive { get; set; } = true;
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (!Enum.TryParse<BudgetApp.Core.Enums.CategoryType>(Type, ignoreCase: true, out _))
+            yield return new ValidationResult("Type must be Fixed, Flexible, Savings, Investing, Exempt, or Income.", [nameof(Type)]);
+    }
+}
+
+public sealed class CategoryResponse
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Type { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string Color { get; set; } = "";
+    public bool IsActive { get; set; }
+    public DateTime CreatedDate { get; set; }
+    public DateTime? UpdatedDate { get; set; }
+}
+
+public sealed class ExpenseWriteRequest : IValidatableObject
+{
+    [Required, MaxLength(100)]
+    public string Name { get; set; } = "";
+
+    [MaxLength(500)]
+    public string? Description { get; set; }
+
+    [Range(typeof(decimal), "-999999999.99", "999999999.99")]
+    public decimal Amount { get; set; }
+
+    public DateTime StartDate { get; set; }
+    public DateTime? EndDate { get; set; }
+
+    [MaxLength(20)]
+    public string? Frequency { get; set; }
+
+    public int? FrequencyInterval { get; set; }
+
+    [MaxLength(20)]
+    public string? ExpenseType { get; set; }
+
+    public bool AutoPay { get; set; }
+
+    [Range(1, int.MaxValue)]
+    public int CategoryId { get; set; }
+
+    public int? PaymentAccountId { get; set; }
+    public bool IsActive { get; set; } = true;
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (EndDate.HasValue && EndDate.Value.Date < StartDate.Date)
+            yield return new ValidationResult("End date cannot be before the start date.", [nameof(EndDate)]);
+        if (FrequencyInterval is < 1)
+            yield return new ValidationResult("Frequency interval must be at least 1.", [nameof(FrequencyInterval)]);
+    }
+}
+
+public sealed class IncomeWriteRequest : IValidatableObject
+{
+    [Required, MaxLength(100)]
+    public string Name { get; set; } = "";
+
+    [MaxLength(500)]
+    public string? Description { get; set; }
+
+    [Range(typeof(decimal), "-999999999.99", "999999999.99")]
+    public decimal Amount { get; set; }
+
+    public DateTime StartDate { get; set; }
+    public DateTime? EndDate { get; set; }
+
+    [MaxLength(20)]
+    public string? Frequency { get; set; }
+
+    public int? FrequencyInterval { get; set; }
+    public bool AutoPay { get; set; }
+
+    [Range(1, int.MaxValue)]
+    public int CategoryId { get; set; }
+
+    public int? DepositAccountId { get; set; }
+    public bool IsActive { get; set; } = true;
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (EndDate.HasValue && EndDate.Value.Date < StartDate.Date)
+            yield return new ValidationResult("End date cannot be before the start date.", [nameof(EndDate)]);
+        if (FrequencyInterval is < 1)
+            yield return new ValidationResult("Frequency interval must be at least 1.", [nameof(FrequencyInterval)]);
+    }
+}
+
+public sealed class TransferWriteRequest : IValidatableObject
+{
+    [Required, MaxLength(100)]
+    public string Name { get; set; } = "";
+
+    [MaxLength(500)]
+    public string? Description { get; set; }
+
+    [Range(typeof(decimal), "-999999999.99", "999999999.99")]
+    public decimal Amount { get; set; }
+
+    public DateTime StartDate { get; set; }
+    public DateTime? EndDate { get; set; }
+
+    [MaxLength(20)]
+    public string? Frequency { get; set; }
+
+    public int? FrequencyInterval { get; set; }
+
+    [MaxLength(500)]
+    public string? Notes { get; set; }
+
+    public bool AutoPay { get; set; }
+    public bool UseDynamicAmount { get; set; }
+
+    [MaxLength(30)]
+    public string? DynamicAmountType { get; set; }
+
+    [Range(1, int.MaxValue)]
+    public int CategoryId { get; set; }
+
+    public int? FromAccountId { get; set; }
+    public int? ToAccountId { get; set; }
+    public bool IsActive { get; set; } = true;
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (EndDate.HasValue && EndDate.Value.Date < StartDate.Date)
+            yield return new ValidationResult("End date cannot be before the start date.", [nameof(EndDate)]);
+        if (FrequencyInterval is < 1)
+            yield return new ValidationResult("Frequency interval must be at least 1.", [nameof(FrequencyInterval)]);
+        if (UseDynamicAmount && DynamicAmountType is not ("CurrentBalance" or "StatementBalance"))
+            yield return new ValidationResult("Dynamic amount type must be CurrentBalance or StatementBalance.", [nameof(DynamicAmountType)]);
+    }
+}
+
+public sealed class RecurringItemResponse
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+    public decimal Amount { get; set; }
+    public DateTime StartDate { get; set; }
+    public DateTime? EndDate { get; set; }
+    public string Frequency { get; set; } = "";
+    public int? FrequencyInterval { get; set; }
+    public DateTime? NextDueDate { get; set; }
+    public bool AutoPay { get; set; }
+    public bool IsActive { get; set; }
+    public DateTime CreatedDate { get; set; }
+    public DateTime? UpdatedDate { get; set; }
+    public int CategoryId { get; set; }
+    public int? BudgetPlanId { get; set; }
+
+    public string? ExpenseType { get; set; }
+    public int? PaymentAccountId { get; set; }
+    public int? DepositAccountId { get; set; }
+    public int? FromAccountId { get; set; }
+    public int? ToAccountId { get; set; }
+    public string? Notes { get; set; }
+    public bool? UseDynamicAmount { get; set; }
+    public string? DynamicAmountType { get; set; }
+}
+
+public sealed class PlanWriteRequest
+{
+    [Required, MaxLength(100)]
+    public string Name { get; set; } = "";
+
+    [MaxLength(500)]
+    public string? Description { get; set; }
+}
+
+public sealed class PlanResponse
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string? Description { get; set; }
+    public bool IsActive { get; set; }
+    public DateTime CreatedDate { get; set; }
+    public DateTime? UpdatedDate { get; set; }
+}
+
+public sealed class OccurrenceRequest : IValidatableObject
+{
+    [Required]
+    public string ItemType { get; set; } = "";
+
+    [Range(1, int.MaxValue)]
+    public int ItemId { get; set; }
+
+    public DateTime OccurrenceDate { get; set; }
+    public int? AccountId { get; set; }
+
+    [MaxLength(500)]
+    public string? Reason { get; set; }
+
+    public decimal? Amount { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (ApiMapping.CanonicalItemType(ItemType) == null)
+            yield return new ValidationResult("Item type must be Expense, Income, or Transfer.", [nameof(ItemType)]);
+        if (OccurrenceDate == default)
+            yield return new ValidationResult("Occurrence date is required.", [nameof(OccurrenceDate)]);
+    }
+}
+
+public sealed class ProjectedBalanceResponse
+{
+    public int AccountId { get; set; }
+    public DateTime Date { get; set; }
+    public decimal Balance { get; set; }
+}
+
+public sealed class OverdraftResponse
+{
+    public int AccountId { get; set; }
+    public bool WillOverdraft { get; set; }
+    public DateTime? NextOverdraftDate { get; set; }
+}

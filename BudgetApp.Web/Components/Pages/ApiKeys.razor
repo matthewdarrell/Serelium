@@ -1,0 +1,183 @@
+@page "/api-keys"
+@using BudgetApp.Application.DTOs
+@using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Interfaces
+@inject IApiKeyService KeyService
+@inject IWorkspaceContext Workspace
+@rendermode InteractiveServer
+
+<PageTitle>API Keys</PageTitle>
+
+<div class="container-fluid">
+    <div class="page-header">
+        <h1>API Keys</h1>
+    </div>
+    <p class="text-secondary">
+        A key acts as you, and only inside your workspace. Send it as <code>X-Api-Key</code> or
+        <code>Authorization: Bearer</code>. The full key is shown once, when you create it.
+    </p>
+
+    @if (!string.IsNullOrEmpty(error))
+    {
+        <div class="alert alert-danger">@error</div>
+    }
+
+    @if (!string.IsNullOrEmpty(createdKey))
+    {
+        <div class="alert alert-warning">
+            <strong>Copy this key now.</strong> It will not be shown again.
+            <input class="form-control mt-2 font-monospace" readonly value="@createdKey" />
+        </div>
+    }
+
+    <div class="card mb-4">
+        <div class="card-body">
+            <h2 class="h5">New key</h2>
+            <div class="row g-2 align-items-end">
+                <div class="col-md-6">
+                    <label class="form-label" for="api-key-name">Name</label>
+                    <input id="api-key-name" class="form-control" maxlength="100" @bind="newName" placeholder="Laptop agent" />
+                </div>
+                <div class="col-12 col-md-auto">
+                    <button class="btn btn-primary w-100" @onclick="CreateAsync" disabled="@busy">Create key</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead>
+                <tr>
+                    @if (Workspace.IsSystemAdmin)
+                    {
+                        <th>User</th>
+                    }
+                    <th>Name</th>
+                    <th>Prefix</th>
+                    <th>Created</th>
+                    <th>Last used</th>
+                    <th>Status</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (keys.Count == 0)
+                {
+                    <tr>
+                        <td colspan="@(Workspace.IsSystemAdmin ? 7 : 6)" class="text-secondary">No API keys yet.</td>
+                    </tr>
+                }
+                @foreach (var key in keys)
+                {
+                    <tr>
+                        @if (Workspace.IsSystemAdmin)
+                        {
+                            <td>@(string.IsNullOrEmpty(key.UserName) ? key.UserId : key.UserName)</td>
+                        }
+                        <td>@key.Name</td>
+                        <td><code>@key.KeyPrefix…</code></td>
+                        <td>@key.CreatedDate.ToLocalTime().ToString("g")</td>
+                        <td>@(key.LastUsedAt?.ToLocalTime().ToString("g") ?? "Never")</td>
+                        <td>
+                            @if (key.RevokedAt != null)
+                            {
+                                <span class="badge bg-secondary">Revoked</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-success">Active</span>
+                            }
+                        </td>
+                        <td class="text-end">
+                            @if (key.RevokedAt == null)
+                            {
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => RevokeAsync(key)" disabled="@busy">Revoke</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private List<ApiKeySummaryDto> keys = new();
+    private string newName = "";
+    private string? createdKey;
+    private string? error;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (string.IsNullOrEmpty(Workspace.UserId))
+            return;
+
+        var listed = await KeyService.ListVisibleAsync(Workspace.UserId, Workspace.IsSystemAdmin);
+        keys = listed.ToList();
+    }
+
+    private async Task CreateAsync()
+    {
+        error = null;
+        createdKey = null;
+        if (string.IsNullOrWhiteSpace(newName))
+        {
+            error = "Name the key so you can tell it apart later.";
+            return;
+        }
+
+        if (string.IsNullOrEmpty(Workspace.UserId))
+        {
+            error = "You are not signed in to a workspace.";
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            var created = await KeyService.CreateAsync(Workspace.UserId, newName.Trim());
+            createdKey = created.PlaintextKey;
+            newName = "";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task RevokeAsync(ApiKeySummaryDto key)
+    {
+        if (string.IsNullOrEmpty(Workspace.UserId))
+            return;
+
+        error = null;
+        busy = true;
+        try
+        {
+            var revoked = await KeyService.RevokeAsync(key.Id, Workspace.UserId, Workspace.IsSystemAdmin);
+            if (!revoked)
+                error = "That key could not be revoked.";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}
