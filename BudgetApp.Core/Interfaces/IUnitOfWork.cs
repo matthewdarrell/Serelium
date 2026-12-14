@@ -36,6 +36,8 @@ public interface IUnitOfWork : IDisposable
     IRepository<TransactionMatch> TransactionMatches { get; }
     IRepository<ExpenseAmountHistory> ExpenseAmountHistory { get; }
 
+    IFeedbackRepository FeedbackItems { get; }
+
     Task<int> SaveChangesAsync();
     Task BeginTransactionAsync();
     Task CommitTransactionAsync();

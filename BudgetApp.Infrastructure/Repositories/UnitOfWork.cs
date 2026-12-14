@@ -94,6 +94,7 @@ public class UnitOfWork : IUnitOfWork
         BankTransactions = new Repository<BankTransaction>(_context);
         TransactionMatches = new Repository<TransactionMatch>(_context);
         ExpenseAmountHistory = new Repository<ExpenseAmountHistory>(_context);
+        FeedbackItems = new FeedbackRepository(_context);
     }
 
     public IAccountRepository Accounts { get; private set; } = null!;
@@ -119,6 +120,7 @@ public class UnitOfWork : IUnitOfWork
     public IRepository<BankTransaction> BankTransactions { get; private set; } = null!;
     public IRepository<TransactionMatch> TransactionMatches { get; private set; } = null!;
     public IRepository<ExpenseAmountHistory> ExpenseAmountHistory { get; private set; } = null!;
+    public IFeedbackRepository FeedbackItems { get; private set; } = null!;
 
     public async Task<int> SaveChangesAsync()
     {
