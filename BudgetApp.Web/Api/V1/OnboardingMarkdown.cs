@@ -1,0 +1,109 @@
+using System.Text;
+
+namespace BudgetApp.Web.Api.V1;
+
+/// <summary>
+/// Renders <see cref="OnboardingDocument"/> as a skill file. The strings are the same object the JSON serializer writes.
+/// </summary>
+public static class OnboardingMarkdown
+{
+    public static string Render(OnboardingDocument doc)
+    {
+        var sb = new StringBuilder();
+        sb.Append("# Budget app agent onboarding\n\n");
+        sb.Append("baseUrl: ").Append(doc.BaseUrl).Append('\n');
+        sb.Append("apiBaseUrl: ").Append(doc.ApiBaseUrl).Append("\n\n");
+
+        sb.Append("## App\n\n");
+        Line(sb, "What this app is", doc.App.WhatThisAppIs);
+        Line(sb, "Workspaces", doc.App.Workspaces);
+        sb.Append("### Account types\n\n");
+        foreach (var account in doc.App.AccountTypes)
+        {
+            sb.Append("#### ").Append(account.Type).Append("\n\n");
+            sb.Append(account.Meaning).Append("\n\n");
+            sb.Append(account.BalanceFields).Append("\n\n");
+        }
+
+        Line(sb, "Expenses", doc.App.Expenses);
+        Line(sb, "Amount policy", doc.App.AmountPolicy);
+        Line(sb, "Incomes", doc.App.Incomes);
+        Line(sb, "Transfers", doc.App.Transfers);
+        Line(sb, "Skips", doc.App.Skips);
+        Line(sb, "Plans", doc.App.Plans);
+        Line(sb, "Projections", doc.App.Projections);
+        Line(sb, "Overdraft forecast", doc.App.OverdraftForecast);
+        Line(sb, "Bank matching", doc.App.BankMatching);
+        Line(sb, "Amount signs", doc.App.AmountSigns);
+
+        sb.Append("## Auth\n\n");
+        sb.Append(doc.Auth.Header).Append("\n\n");
+        sb.Append(doc.Auth.Scope).Append("\n\n");
+        sb.Append("### Create a key\n\n");
+        Numbered(sb, doc.Auth.CreateKey);
+        sb.Append("### Verify\n\n");
+        sb.Append(doc.Auth.Verify).Append("\n\n");
+
+        sb.Append("## API reference\n\n");
+        sb.Append(doc.ApiReference.Header).Append("\n\n");
+        foreach (var route in doc.ApiReference.Routes)
+        {
+            sb.Append("### ").Append(route.Method).Append(' ').Append(route.Path).Append("\n\n");
+            sb.Append(route.Summary).Append("\n\n");
+            sb.Append("- Auth: ").Append(route.Auth).Append('\n');
+            sb.Append("- Query: ").Append(route.Query).Append('\n');
+            sb.Append("- Body: ").Append(route.Body).Append('\n');
+            sb.Append("- Responses: ").Append(route.Responses).Append("\n\n");
+        }
+
+        sb.Append("### Gotchas\n\n");
+        Numbered(sb, doc.ApiReference.Gotchas);
+
+        sb.Append("## Financial connections\n\n");
+        sb.Append(doc.FinancialConnections.Overview).Append("\n\n");
+        sb.Append("### Built-in Plaid\n\n");
+        sb.Append(doc.FinancialConnections.BuiltInPlaid).Append("\n\n");
+        sb.Append("### Setup\n\n");
+        Numbered(sb, doc.FinancialConnections.Setup);
+        sb.Append("### Daily cycle\n\n");
+        Numbered(sb, doc.FinancialConnections.DailyCycle);
+        sb.Append("### Aliases and amount policy\n\n");
+        sb.Append(doc.FinancialConnections.AliasesAndAmountPolicy).Append("\n\n");
+
+        sb.Append("## Daily routine\n\n");
+        Numbered(sb, doc.DailyRoutine);
+        sb.Append("## Rules of engagement\n\n");
+        Numbered(sb, doc.RulesOfEngagement);
+        sb.Append("## Quick start\n\n");
+        Numbered(sb, doc.QuickStart);
+
+        sb.Append("## Links\n\n");
+        sb.Append("- Onboarding: ").Append(doc.Links.Onboarding).Append('\n');
+        sb.Append("- OpenAPI: ").Append(doc.Links.OpenApi).Append('\n');
+        sb.Append("- OpenAPI auth: ").Append(doc.Links.OpenApiAuth).Append('\n');
+        sb.Append("- Docs: ").Append(doc.Links.Docs).Append('\n');
+        sb.Append("- API keys page: ").Append(doc.Links.ApiKeys).Append("\n\n");
+
+        if (doc.Connection != null)
+        {
+            sb.Append("## Connection\n\n");
+            sb.Append("keyValid: ").Append(doc.Connection.KeyValid ? "true" : "false").Append('\n');
+            sb.Append("workspaceId: ").Append(doc.Connection.WorkspaceId).Append('\n');
+            sb.Append("workspaceName: ").Append(doc.Connection.WorkspaceName).Append('\n');
+        }
+
+        return sb.ToString();
+    }
+
+    private static void Line(StringBuilder sb, string title, string text)
+    {
+        sb.Append("### ").Append(title).Append("\n\n");
+        sb.Append(text).Append("\n\n");
+    }
+
+    private static void Numbered(StringBuilder sb, IReadOnlyList<string> steps)
+    {
+        for (var i = 0; i < steps.Count; i++)
+            sb.Append(i + 1).Append(". ").Append(steps[i]).Append("\n\n");
+    }
+}

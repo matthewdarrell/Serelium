@@ -30,5 +30,6 @@ public sealed record AuthenticatedApiKey(
     string UserId,
     string UserName,
     int WorkspaceId,
+    string WorkspaceName,
     bool IsSystemAdmin,
     bool IsWorkspaceOwner);

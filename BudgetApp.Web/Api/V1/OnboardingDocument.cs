@@ -1,0 +1,259 @@
+using BudgetApp.Web.Api;
+
+namespace BudgetApp.Web.Api.V1;
+
+public sealed class OnboardingDocument
+{
+    public string BaseUrl { get; init; } = "";
+    public string ApiBaseUrl { get; init; } = "";
+    public OnboardingAppSection App { get; init; } = new();
+    public OnboardingAuthSection Auth { get; init; } = new();
+    public OnboardingApiReference ApiReference { get; init; } = new();
+    public OnboardingFinancialConnections FinancialConnections { get; init; } = new();
+    public IReadOnlyList<string> DailyRoutine { get; init; } = [];
+    public IReadOnlyList<string> RulesOfEngagement { get; init; } = [];
+    public IReadOnlyList<string> QuickStart { get; init; } = [];
+    public OnboardingLinks Links { get; init; } = new();
+    public OnboardingConnection? Connection { get; init; }
+}
+
+public sealed class OnboardingAppSection
+{
+    public string WhatThisAppIs { get; init; } = "";
+    public string Workspaces { get; init; } = "";
+    public IReadOnlyList<OnboardingAccountType> AccountTypes { get; init; } = [];
+    public string Expenses { get; init; } = "";
+    public string AmountPolicy { get; init; } = "";
+    public string Incomes { get; init; } = "";
+    public string Transfers { get; init; } = "";
+    public string Skips { get; init; } = "";
+    public string Plans { get; init; } = "";
+    public string Projections { get; init; } = "";
+    public string OverdraftForecast { get; init; } = "";
+    public string BankMatching { get; init; } = "";
+    public string AmountSigns { get; init; } = "";
+}
+
+public sealed class OnboardingAccountType
+{
+    public string Type { get; init; } = "";
+    public string Meaning { get; init; } = "";
+    public string BalanceFields { get; init; } = "";
+}
+
+public sealed class OnboardingAuthSection
+{
+    public string Header { get; init; } = "";
+    public string Scope { get; init; } = "";
+    public IReadOnlyList<string> CreateKey { get; init; } = [];
+    public string Verify { get; init; } = "";
+}
+
+public sealed class OnboardingApiReference
+{
+    public string Header { get; init; } = "";
+    public IReadOnlyList<OnboardingRoute> Routes { get; init; } = [];
+    public IReadOnlyList<string> Gotchas { get; init; } = [];
+}
+
+public sealed class OnboardingFinancialConnections
+{
+    public string Overview { get; init; } = "";
+    public string BuiltInPlaid { get; init; } = "";
+    public IReadOnlyList<string> Setup { get; init; } = [];
+    public IReadOnlyList<string> DailyCycle { get; init; } = [];
+    public string AliasesAndAmountPolicy { get; init; } = "";
+}
+
+public sealed class OnboardingLinks
+{
+    public string Onboarding { get; init; } = "";
+    public string OpenApi { get; init; } = "";
+    public string OpenApiAuth { get; init; } = "";
+    public string Docs { get; init; } = "";
+    public string ApiKeys { get; init; } = "";
+}
+
+public sealed class OnboardingConnection
+{
+    public bool KeyValid { get; init; }
+    public int WorkspaceId { get; init; }
+    public string WorkspaceName { get; init; } = "";
+}
+
+public static class OnboardingDocumentBuilder
+{
+    public static OnboardingDocument Build(string baseUrl, OnboardingConnection? connection)
+    {
+        var api = baseUrl + "/api/v1";
+        var keysUrl = baseUrl + ApiKeyPageCopy.Route;
+        return new OnboardingDocument
+        {
+            BaseUrl = baseUrl,
+            ApiBaseUrl = api,
+            App = App(),
+            Auth = Auth(api, keysUrl),
+            ApiReference = new OnboardingApiReference
+            {
+                Header = "X-Api-Key or Authorization: Bearer on every route below except GET /api/v1/onboarding. " +
+                         "Omit X-Budget-Plan, or send real, for the real budget. A plan id reads and writes that overlay. Categories ignore the header. " +
+                         "Match, confirm, reject, undo, and manual link reject any other plan id with 400.",
+                Routes = OnboardingCatalog.Routes,
+                Gotchas = Gotchas()
+            },
+            FinancialConnections = Money(api),
+            DailyRoutine = Daily(api),
+            RulesOfEngagement = Rules(),
+            QuickStart = Quick(api, keysUrl),
+            Links = new OnboardingLinks
+            {
+                Onboarding = api + "/onboarding",
+                OpenApi = api + "/openapi.json",
+                OpenApiAuth = "GET /api/v1/openapi.json is anonymous and returns 200 with no key. It is the other unauthenticated /api route. " +
+                              "The document lists operations. This onboarding document is the one to follow. A global security scheme in the file does not mean this URL requires a key.",
+                Docs = "This app does not host a docs page. The human-readable contract is docs/API.md in the repository. It is not served over HTTP.",
+                ApiKeys = keysUrl
+            },
+            Connection = connection
+        };
+    }
+
+    private static OnboardingAppSection App() => new()
+    {
+        WhatThisAppIs = "Projection-only household budget. It does not keep a spending ledger. Future balances are calculated on demand from current account balances plus recurring expenses, incomes, transfers, and loan payments. Nothing is pre-generated. An outside feed can post bank transactions; those rows are matched to expense occurrences so a real charge checks that occurrence off.",
+        Workspaces = "A workspace is one budget: the real budget plus optional what-if plans. A person belongs to exactly one workspace. A workspace can have several people. Every account, category, expense, income, transfer, plan, bank transaction, and match is workspace-scoped. An API key is scoped to exactly one workspace and acts as that workspace's current owner. It is never a system admin, so it cannot see other workspaces. Ids from another workspace look missing and return 404.",
+        AccountTypes =
+        [
+            new()
+            {
+                Type = "Checking",
+                Meaning = "Cash account. No extra persisted fields.",
+                BalanceFields = "balance is the cash on hand. Positive means money you have. Daily sync sends balance only."
+            },
+            new()
+            {
+                Type = "Savings",
+                Meaning = "Cash account, same shape as checking. No extra persisted fields.",
+                BalanceFields = "balance is the cash on hand. Daily sync sends balance only."
+            },
+            new()
+            {
+                Type = "CreditCard",
+                Meaning = "Card debt plus statement settings. creditLimit null means no limit (the forecast cannot flag it: tracked false). statementDay is the statement-close day of month (1-31, default 1). paymentDate is the due day of month (1-31, default 15). autoPay is the card's autopay flag. statementBalance is the balance frozen at the last statement close, with lastStatementDate. fixedRemaining, flexibleRemaining, and paymentsPending are stored card fields. availableCredit is calculated, not stored.",
+                BalanceFields = "currentBalance is the debt (positive means you owe). balance is available credit: creditLimit - currentBalance, or 0 when there is no limit. The server derives balance. Do not send balance to set debt. Daily sync sends currentBalance only, never statementBalance."
+            },
+            new()
+            {
+                Type = "Loan",
+                Meaning = "Principal plus a fixed payment. monthlyPayment is the payment amount. interestRate is the annual percent (5.5 means 5.5%). loanPaymentDay is the day of month (entity field PaymentDay, 1-31, default 1). paymentAccountId is the account that pays. Amortization reads the stored loan and ignores plan overlays.",
+                BalanceFields = "loanBalance is the principal owed. balance is -loanBalance. Daily sync sends loanBalance only. Do not send balance to set principal."
+            }
+        ],
+        Expenses = "An expense is a recurring bill. amount is a positive magnitude. frequency is Daily, Weekly, Biweekly, Monthly, Quarterly, Semiannually, Yearly, or Annually. Empty frequency means one-time, on startDate. frequencyInterval multiplies the base unit (null or 1 leaves it unchanged; Weekly + 3 is every 3 weeks). Unknown frequency is treated as monthly. startDate is required. endDate, when set, stops the series and cannot be before startDate. paymentAccountId is the account that pays. categoryId is required. autoPay is a flag. isActive false hides it. expenseType is an optional label (max 20) and is not amountPolicy. amountPolicy and matchAlias live on the real expense row only. They are not plan-overlay fields.",
+        AmountPolicy = "Fixed: a confident name match can auto-apply, including a name match within 2%. Two consecutive equal Fixed charges (within 0.01) on consecutive occurrences, within 25% of the current amount, update the amount and log source AutoUpdate. That rule does not run for yearly, quarterly, semiannual, one-time, or any interval of about 3 months or longer (monthly interval >= 3, weekly interval >= 13). Those stay as amountProposals. Estimate: matches only when a matchAlias fragment hits, at any amount. Never amount-matched and never amount-updated. Unset: exact and near matches can be proposed, but the amount is never auto-updated. Confirm with updateAmount true is how an Unset or Fixed \"amount differs\" proposal becomes the new amount (source ProposalAccepted).",
+        Incomes = "Same recurrence fields as an expense. amount is positive and the projection adds it. depositAccountId is where it lands. autoPay on the JSON body is stored as IsAutoPay. No amountPolicy and no matchAlias. The response shape still includes those two properties as null.",
+        Transfers = "Moves a positive amount from fromAccountId to toAccountId. The projection emits two sides: negative on the source, positive on the destination. A credit-card payment is a transfer, not a separate payment action. useDynamicAmount with dynamicAmountType CurrentBalance or StatementBalance recalculates the amount from the projected card at that date. Each side of one occurrence can be locked at a confirmed amount.",
+        Skips = "A skip is a RecurringItemException. Identity is itemType (Expense, Income, or Transfer) + itemId + occurrence date + optional accountId. accountId null on a transfer skips both sides; a value skips that side. AmountOverride null means skip. AmountOverride set means lock that side at that amount. Lock and skip replace each other on the same tuple. isActive false means the row is ignored. Exceptions are plan-scoped. Real-budget skips and locks are inherited into every plan and a plan cannot remove them. POST /projections/skip and /unskip and /lock and /unlock return 404 when that item is not in the key's workspace and active plan. Skipping an occurrence that is already skipped leaves the existing exception in place.",
+        Plans = "A plan is an overlay, not a copy. Send X-Budget-Plan: <id> to read and write it. Omit the header, or send real, for the real budget. Unknown id is 400. Field overrides and plan-only rows apply on read. Deleting a real row inside a plan tombstones it. Apply copies the overlay onto the real budget and deletes the plan. That is destructive: confirm with the user, or try the change inside a plan first. Categories are never plan-scoped.",
+        Projections = "Calculated when you ask. The generator builds occurrences from UTC today-7 through today+daysAhead. The look-back lets a dynamic card payment see a statement close that already happened. The balance walk then starts at the stored balance and applies only occurrences dated today through the horizon. StatementClose rows are markers and are not amounts. A bill dated today or later is still subtracted even when the bank balance you just stored already includes that charge. Skip it, or match it, or the forecast counts it twice. Occurrences before today are not added to the running balance again.",
+        OverdraftForecast = "GET /forecast/overdrafts is the Accounts-page warning in one call. asOf is UTC today. daysAhead defaults to 180 and must be 1-3650. atRiskOnly=true returns only flagged accounts; atRiskCount still counts every flagged account. Checking and savings start at balance and riskKind is Overdraft when the running balance goes below 0. A card's running balance is available credit; below 0 is OverLimit. A card with no limit is tracked false and is never flagged. A loan's currentBalance in this response is the stored balance (principal negated). A flagged loan is riskKind Overdraft. Alert the user immediately when atRiskCount is not zero.",
+        BankMatching = "POST /bank-transactions/ingest upserts by providerTxnId (max 1000). Pending rows are stored and never matched. POST /bank-transactions/match considers posted debits (amount < 0) with an accountId, in a range of at most 120 days, default UTC today-10 through today. Statuses are Applied, Proposed, Rejected, and Undone. An Applied match skips the occurrence with reason auto-match <providerTxnId>. Undo unskips only when this match created that skip. Rejected and Undone triples are not proposed again. Manual link is kind Manual. These calls reject X-Budget-Plan other than real.",
+        AmountSigns = "Store expense, income, and transfer amounts as positive magnitudes. The projection signs them: expense negative, income positive, transfer source negative, transfer destination positive. Bank rows use the app sign: negative = money out, positive = money in. Plaid's transaction amount is the opposite (positive = outflow). Convert with appAmount = -plaidAmount before ingest."
+    };
+
+    private static OnboardingAuthSection Auth(string api, string keysUrl) => new()
+    {
+        Header = "Send X-Api-Key: <key> or Authorization: Bearer <key>. There is no other credential. Cookie login is not accepted on /api.",
+        Scope = "Each key belongs to exactly one workspace. It acts as that workspace's current owner (isWorkspaceOwner true, isSystemAdmin false). Only a system admin, or that workspace's owner, can create or revoke a key, and only while signed in to the web UI. POST " + api + "/api-keys and DELETE " + api + "/api-keys/{id} always return 403, including for an unknown id. GET " + api + "/api-keys lists this workspace only and never returns plaintext.",
+        CreateKey =
+        [
+            "Tell the user to sign in to the budget app in a browser. You cannot create the key for them.",
+            "Open " + keysUrl + ". The side navigation link is \"" + ApiKeyPageCopy.PageTitle + "\" with a key icon. Every signed-in user can open the page. The route is " + ApiKeyPageCopy.Route + ".",
+            "Who can create a key: a system admin, or the owner of that workspace. Anyone else sees \"" + ApiKeyPageCopy.MembersCannotManage + "\" and no form. A member's key list is empty.",
+            "An owner has no workspace picker and can create keys only for their own workspace. A system admin sees a \"" + ApiKeyPageCopy.WorkspaceLabel + "\" dropdown and may create a key for any workspace, including one they do not own. The key stays on the workspace chosen here.",
+            "In the \"" + ApiKeyPageCopy.NewKeyHeading + "\" panel, fill \"" + ApiKeyPageCopy.NameLabel + "\" (placeholder \"" + ApiKeyPageCopy.NamePlaceholder + "\", max 100 characters). The name is required. The page says \"" + ApiKeyPageCopy.NameRequired + "\" when it is blank.",
+            "Click \"" + ApiKeyPageCopy.CreateButton + "\".",
+            "The plaintext is shown once, in a read-only text box, under \"" + ApiKeyPageCopy.CopyNow + "\" and \"" + ApiKeyPageCopy.ShownOnce + "\". There is no copy-to-clipboard button. The user selects the value. Leaving the page or creating another key clears it. It is not written to the database or to browser storage. The database keeps a SHA-256 hex hash and a 12-character prefix.",
+            "The user stores the key in an environment variable or a secret store, for example BUDGET_API_KEY. They must not paste it into chat, logs, tickets, or source. You must not print it or write it to a log.",
+            "To revoke, the same person opens the page and clicks \"" + ApiKeyPageCopy.RevokeButton + "\" on an active row. Revoked keys show a Revoked badge and then return 401. There is no undo."
+        ],
+        Verify = "curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" " + api + "/me   A usable key returns 200 with workspaceId. A missing, unknown, or revoked key returns 401. This onboarding URL does not: an unusable key is ignored and the body has no connection object."
+    };
+
+    private static OnboardingFinancialConnections Money(string api) => new()
+    {
+        Overview = "You keep the budget current. Link the user's banks with whatever Plaid-based connector you already have (a finance MCP connector, Plaid Link in your own process, or another aggregator). Do not ask the user to link a bank inside this app. List the provider accounts, propose a mapping from each provider account id to an app account id, and store that mapping in a durable file on your side (for example accounts.map.json). Create a missing app account only after the user confirms the name, type, and which balance field it uses.",
+        BuiltInPlaid = "The app contains a Plaid client (PlaidService, BalanceSyncService, PlaidItem, PlaidAccount, AccountPlaidMapping) but it is not usable today. The Accounts page does not render Connect, Sync, or the Link modal. Those methods and the Link JavaScript remain in the repo and nothing on the page calls them. No /api route exposes Plaid. No hosted service syncs balances. No webhook endpoint is registered. Configuration is the Plaid section: ClientId, Secret, Environment (the code defaults an empty value to sandbox), EnabledProducts, and WebhookUrl. Docker supplies the same settings as Plaid__ClientId, Plaid__Secret, Plaid__Environment, and Plaid__WebhookUrl. Do not read or repeat the values. A filled-in config does not turn on a link flow. Treat in-app Plaid as not enabled.",
+        Setup =
+        [
+            "GET " + api + "/accounts and read id, name, and type.",
+            "List provider accounts from your connector (provider account id, name, mask, type, current balance).",
+            "Propose the mapping to the user in plain language. Do not guess a match you did not show them.",
+            "After they confirm, POST a missing account. Checking or Savings: send balance. CreditCard: send currentBalance and creditLimit when you know it. Loan: send loanBalance, monthlyPayment, interestRate, and loanPaymentDay. Never send statementBalance as the live debt.",
+            "Write the mapping where you will find it tomorrow. The app does not store your provider account ids except the ones you send on ingest as providerAccountId."
+        ],
+        DailyCycle =
+        [
+            "PUT " + api + "/accounts/{id}/balance. Checking and savings: {\"balance\": <cash>}. Credit card: {\"currentBalance\": <debt>} and nothing else. Loan: {\"loanBalance\": <principal>}. Do not send statementBalance.",
+            "POST " + api + "/bank-transactions/ingest with posted and pending rows, at most 1000 per call. Same providerTxnId updates the row. App sign: negative = money out. Plaid positive = outflow, so amount = -plaidAmount. Set accountId from your mapping. Pending rows are kept and are not matched.",
+            "POST " + api + "/bank-transactions/match?dryRun=true first. Read the result to the user when anything would change an amount or check off a bill. Then call it again with dryRun=false. Default window is UTC today-10 through today. Do not exceed 120 days. Do not send X-Budget-Plan.",
+            "GET " + api + "/matches?status=Proposed. For each row, POST " + api + "/matches/{id}/confirm or /reject. Confirm body is optional {\"updateAmount\": false}. Set updateAmount true only when the user accepts the new amount and the match note is \"amount differs\". Reject when the pair is wrong so it is not proposed again.",
+            "GET " + api + "/forecast/overdrafts?daysAhead=180&atRiskOnly=true. If atRiskCount is not zero, tell the user immediately which account, the date, and the amount. Checking below 0 is an overdraft. A card over its limit is OverLimit."
+        ],
+        AliasesAndAmountPolicy = "matchAlias is a pipe-separated list of bank-descriptor fragments on the real expense. A case-insensitive substring hit on the transaction name or merchant counts as an alias. Confirming a Proposed match that has no name signal (AmountOnly, or a weak name score) appends the merchant name, or the transaction name with PPD/ACH ID: tails and runs of 6+ digits removed. Duplicates are skipped. The column stops at 200 characters. Fixed bills can auto-apply and, after two consecutive matching new amounts, auto-update. Estimate bills are only checked off by an alias, at any amount, and the amount never changes. Unset bills can be proposed but are not auto-updated. Set amountPolicy with PATCH /expenses/{id} after the user agrees. Prefer PATCH over PUT."
+    };
+
+    private static IReadOnlyList<string> Daily(string api) =>
+    [
+        "Read your saved provider-account mapping. If it is missing, stop and run setup. Do not create accounts on a hunch.",
+        "Pull fresh balances and transactions from the connector you already use.",
+        "PUT " + api + "/accounts/{id}/balance for each mapped account. Cash: balance. Card: currentBalance. Loan: loanBalance. Never statementBalance.",
+        "POST " + api + "/bank-transactions/ingest. Negative amount = money out. Convert Plaid with amount = -plaidAmount. Include pending. Reuse providerTxnId so the call is idempotent.",
+        "POST " + api + "/bank-transactions/match?dryRun=true. If the dry run would change amounts, show the user and wait. Otherwise POST the same range with dryRun=false.",
+        "GET " + api + "/matches?status=Proposed and confirm or reject each one. Confirm with {\"updateAmount\": true} only after the user accepts an \"amount differs\" proposal.",
+        "GET " + api + "/forecast/overdrafts?daysAhead=180&atRiskOnly=true. Alert immediately when atRiskCount is not zero.",
+        "Tell the user what changed, in plain language: balances updated, bills checked off, proposals waiting, and anything at risk."
+    ];
+
+    private static IReadOnlyList<string> Rules() =>
+    [
+        "Confirm with the user before you change an amount, create an account, apply a plan, or delete anything.",
+        "Apply account and bill corrections only after the user says yes.",
+        "Never delete data to tidy up. Account delete is a soft delete. Expense, income, and transfer delete on the real budget is permanent.",
+        "Call match with dryRun=true before dryRun=false.",
+        "Never print, log, or paste the API key. Tell the user to keep it in BUDGET_API_KEY or a secret store.",
+        "Be idempotent. Reuse providerTxnId. PUT balance and PATCH are safe to retry.",
+        "Alert immediately when the overdraft forecast flags an account. Do not wait for the next digest.",
+        "Prefer PATCH. PUT replaces the whole record.",
+        "Try a destructive edit on a plan (X-Budget-Plan) or ask first. Applying a plan writes it onto the real budget and deletes the plan.",
+        "Report outcomes in plain language: what you changed, what is waiting, and what is at risk."
+    ];
+
+    private static IReadOnlyList<string> Quick(string api, string keysUrl) =>
+    [
+        "Ask the user to create a key at " + keysUrl + ". They sign in, open API Keys, fill Name under New key, and click Create key. They store the one-time value as BUDGET_API_KEY.",
+        "Verify the key: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" " + api + "/me",
+        "List accounts: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" " + api + "/accounts",
+        "List expenses: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" " + api + "/expenses",
+        "Propose a provider-account mapping. Create missing accounts only after the user confirms.",
+        "First balance sync: curl -s -X PUT -H \"X-Api-Key: $BUDGET_API_KEY\" -H \"Content-Type: application/json\" -d \"{\\\"balance\\\":1200}\" " + api + "/accounts/ACCOUNT_ID/balance",
+        "Card debt uses currentBalance, not balance and not statementBalance: curl -s -X PUT -H \"X-Api-Key: $BUDGET_API_KEY\" -H \"Content-Type: application/json\" -d \"{\\\"currentBalance\\\":400}\" " + api + "/accounts/CARD_ID/balance",
+        "Ingest one posted charge (negative = money out): curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" -H \"Content-Type: application/json\" -d \"{\\\"transactions\\\":[{\\\"providerTxnId\\\":\\\"prov-1\\\",\\\"providerAccountId\\\":\\\"prov-acct\\\",\\\"accountId\\\":ACCOUNT_ID,\\\"date\\\":\\\"2026-12-14\\\",\\\"amount\\\":-45.10,\\\"name\\\":\\\"GROCER\\\",\\\"pending\\\":false}]}\" " + api + "/bank-transactions/ingest",
+        "Dry-run match, then apply: curl -s -X POST -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/bank-transactions/match?dryRun=true\"",
+        "Review proposals: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/matches?status=Proposed\"",
+        "Forecast: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/forecast/overdrafts?daysAhead=180&atRiskOnly=true\"",
+        "First daily run is complete when balances are written, ingest has been called, match has run for real, proposals are confirmed or rejected, and any at-risk account has been told to the user."
+    ];
+
+    private static IReadOnlyList<string> Gotchas() =>
+    [
+        "PUT replaces the editable record. Prefer PATCH. PATCH runs JsonPatch.Merge: every JSON property that is present replaces the stored value, and every property that is absent stays as it is. A present JSON null is written through. On a nullable field (matchAlias, endDate, description, paymentAccountId, frequency, and nullable account fields) that clears it. On a non-nullable field it is 400. Expense fields that cannot be null: name, amount, startDate, categoryId, autoPay, isActive. amountPolicy cannot be null; send Fixed, Estimate, or Unset. Account fields that cannot be null include name, type, balance, isActive, currentBalance, statementBalance, paymentDate, statementDay, autoPay, and the other card and loan numbers. PUT /expenses/{id} is different for two fields: omitting amountPolicy or matchAlias, or sending them null, keeps the stored values. POST defaults a missing amountPolicy to Unset.",
+        "X-Budget-Plan selects a plan overlay for reads and writes. Omit it, or send real, for the real budget. An unknown id is 400. Categories ignore the header. POST /bank-transactions/match, POST /matches, confirm, reject, and undo reject any other value with 400. They always use the real budget.",
+        "Skip one occurrence with POST /projections/skip: itemType, itemId, occurrenceDate, optional accountId, optional reason. Unskip removes that skip. Skipping an occurrence that is already skipped does not create a second row. Lock (accountId and amount required) and skip replace each other on the same item, date, and accountId. Unlock requires accountId. All four return 404 when the expense, income, or transfer is not in this workspace and active plan. The check happens before the lock fields are validated. Real-budget skips and locks are inherited into a plan and the plan cannot remove them.",
+        "The overdraft forecast uses UTC for today. asOf is DateTime.UtcNow.Date. daysAhead defaults to 180. Other projection routes default to 365, and upcoming bills default to 30. All of them require daysAhead from 1 to 3650.",
+        "Send dates as YYYY-MM-DD.",
+        "Amounts: expense, income, and transfer amounts are positive magnitudes. Bank ingest uses the app sign, negative = money out. Plaid positive = outflow, so send the negation. Cash accounts use balance. Cards use currentBalance and never statementBalance on a balance sync. Loans use loanBalance. The stored loan balance field is the principal negated.",
+        "Ingest accepts at most 1000 transactions per call. Match accepts at most 120 days. Match defaults to UTC today-10 through today. removePendingOlderThanDays defaults to 10.",
+        "Fixed auto-updates only after two consecutive matching new amounts on a short cadence, and only within 25%. Estimate never auto-updates and matches only by alias. Unset is not auto-updated. Confirming a proposal that has no name signal appends a descriptor to matchAlias. updateAmount true on confirm works only when the note is \"amount differs\"."
+    ];
+}
