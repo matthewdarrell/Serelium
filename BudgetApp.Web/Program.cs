@@ -5,6 +5,7 @@ using BudgetApp.Core.Configuration;
 using BudgetApp.Infrastructure;
 using BudgetApp.Infrastructure.Data;
 using BudgetApp.Infrastructure.Identity;
+using BudgetApp.Web;
 using BudgetApp.Web.Api;
 using BudgetApp.Web.Api.V1;
 using BudgetApp.Web.Components;
@@ -96,6 +97,12 @@ builder.Services.AddAuthorization(options =>
     {
         policy.AddAuthenticationSchemes(ApiKeyDefaults.Scheme);
         policy.RequireAuthenticatedUser();
+    });
+
+    options.AddPolicy(AppPolicies.SystemAdmin, policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.RequireClaim(WorkspaceClaimTypes.IsSystemAdmin, "true");
     });
 });
 
