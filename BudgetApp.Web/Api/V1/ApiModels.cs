@@ -179,12 +179,23 @@ public sealed class ExpenseWriteRequest : IValidatableObject
     public int? PaymentAccountId { get; set; }
     public bool IsActive { get; set; } = true;
 
+    /// <summary>Fixed, Estimate, or Unset. Null on PUT keeps the stored value. POST defaults to Unset.</summary>
+    [MaxLength(20)]
+    public string? AmountPolicy { get; set; }
+
+    /// <summary>Pipe-separated bank descriptor fragments. Null on PUT keeps the stored value.</summary>
+    [MaxLength(200)]
+    public string? MatchAlias { get; set; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (EndDate.HasValue && EndDate.Value.Date < StartDate.Date)
             yield return new ValidationResult("End date cannot be before the start date.", [nameof(EndDate)]);
         if (FrequencyInterval is < 1)
             yield return new ValidationResult("Frequency interval must be at least 1.", [nameof(FrequencyInterval)]);
+        if (!string.IsNullOrWhiteSpace(AmountPolicy)
+            && BudgetApp.Core.Common.AmountPolicies.Canonical(AmountPolicy) == null)
+            yield return new ValidationResult("Amount policy must be Fixed, Estimate, or Unset.", [nameof(AmountPolicy)]);
     }
 }
 
@@ -288,6 +299,8 @@ public sealed class RecurringItemResponse
     public int? BudgetPlanId { get; set; }
 
     public string? ExpenseType { get; set; }
+    public string? AmountPolicy { get; set; }
+    public string? MatchAlias { get; set; }
     public int? PaymentAccountId { get; set; }
     public int? DepositAccountId { get; set; }
     public int? FromAccountId { get; set; }
@@ -336,6 +349,69 @@ public sealed class OccurrenceRequest : IValidatableObject
     {
         if (ApiMapping.CanonicalItemType(ItemType) == null)
             yield return new ValidationResult("Item type must be Expense, Income, or Transfer.", [nameof(ItemType)]);
+        if (OccurrenceDate == default)
+            yield return new ValidationResult("Occurrence date is required.", [nameof(OccurrenceDate)]);
+    }
+}
+
+public sealed class IngestBankTransactionsRequest
+{
+    [Required]
+    public List<IngestBankTransactionRequest> Transactions { get; set; } = new();
+}
+
+public sealed class IngestBankTransactionRequest : IValidatableObject
+{
+    [Required, MaxLength(128)]
+    public string ProviderTxnId { get; set; } = "";
+
+    [MaxLength(128)]
+    public string? ProviderAccountId { get; set; }
+
+    public int? AccountId { get; set; }
+    public DateOnly Date { get; set; }
+    public decimal Amount { get; set; }
+
+    [Required, MaxLength(500)]
+    public string Name { get; set; } = "";
+
+    [MaxLength(200)]
+    public string? MerchantName { get; set; }
+
+    [MaxLength(100)]
+    public string? CategoryPrimary { get; set; }
+
+    [MaxLength(200)]
+    public string? CategoryDetailed { get; set; }
+
+    public bool Pending { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (Date == default)
+            yield return new ValidationResult("Date is required.", [nameof(Date)]);
+        if (AccountId is <= 0)
+            yield return new ValidationResult("Account id must be a positive integer.", [nameof(AccountId)]);
+    }
+}
+
+public sealed class ConfirmMatchRequest
+{
+    public bool UpdateAmount { get; set; }
+}
+
+public sealed class ManualMatchRequest : IValidatableObject
+{
+    [Range(1, int.MaxValue)]
+    public int BankTransactionId { get; set; }
+
+    [Range(1, int.MaxValue)]
+    public int ExpenseId { get; set; }
+
+    public DateOnly OccurrenceDate { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
         if (OccurrenceDate == default)
             yield return new ValidationResult("Occurrence date is required.", [nameof(OccurrenceDate)]);
     }
