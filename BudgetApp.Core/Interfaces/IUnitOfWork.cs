@@ -30,6 +30,8 @@ public interface IUnitOfWork : IDisposable
     IPlaidAccountRepository PlaidAccounts { get; }
     IAccountPlaidMappingRepository AccountPlaidMappings { get; }
 
+    IApiKeyRepository ApiKeys { get; }
+
     Task<int> SaveChangesAsync();
     Task BeginTransactionAsync();
     Task CommitTransactionAsync();

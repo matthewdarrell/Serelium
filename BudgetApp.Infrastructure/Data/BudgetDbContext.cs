@@ -65,6 +65,8 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<PlaidAccount> PlaidAccounts { get; set; }
     public DbSet<AccountPlaidMapping> AccountPlaidMappings { get; set; }
 
+    public DbSet<ApiKey> ApiKeys { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -517,6 +519,23 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>
                 .WithMany()
                 .HasForeignKey(u => u.WorkspaceId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // API keys are keyed by user, not by workspace. Authentication looks them up
+        // before a workspace filter is applied, so this table has no query filter.
+        modelBuilder.Entity<ApiKey>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.UserId).IsRequired().HasMaxLength(450);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.KeyPrefix).IsRequired().HasMaxLength(24);
+            entity.Property(e => e.KeyHash).IsRequired().HasMaxLength(64);
+            entity.HasIndex(e => e.KeyHash).IsUnique();
+            entity.HasIndex(e => e.UserId);
+            entity.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         // Workspace FK + index on every tenant table (skip TPT subclasses; they share Account).
