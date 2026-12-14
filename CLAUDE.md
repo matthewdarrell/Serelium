@@ -32,10 +32,11 @@ reaches outward.
 
 ### Deployment Options
 
-**PostgreSQL is the only supported database.** There is no SQLite, no local file database, and no
-`dotnet run` workflow — the app only ever runs inside Docker. `Program.cs` calls `UseNpgsql`
-unconditionally and **throws at startup** if `ConnectionStrings:DefaultConnection` is missing, so an
-app can never silently come up against the wrong database.
+**PostgreSQL is the only supported database** for staging and production. There is no SQLite and no
+local file database. The app runs in Docker. `Program.cs` calls `UseNpgsql` and **throws at startup**
+if `ConnectionStrings:DefaultConnection` is missing, unless the host environment is `Testing` and
+`Testing:UseInMemory` is true. That pair is the xUnit `WebApplicationFactory` only. Docker sets
+`Staging` or `Production` and never takes the InMemory path.
 
 **Active plan persistence:** the what-if plan is remembered in cookie `budget.plan`
 (`workspaceId:planId`). Restored in `WorkspaceGate` before pages load so a refresh stays on
@@ -174,10 +175,48 @@ Core (entities + ports)
 **Service Layer**: Application services contain business logic and use repositories through the Unit of Work pattern:
 - Core Services: `IAccountService`, `ICreditCardService`, `IExpenseService`, `IIncomeService`, `ITransferService`, `IProjectionService`
 - Plan Services: `IBudgetPlanService`, `IBudgetAnalysisService`, `IPlanContextService`
-- Data Services: `IImportExportService`
+- Data Services: `IImportExportService`, `IApiKeyService`
 - Plaid Services: `IPlaidService`, `IBalanceSyncService`
 
 **IMPORTANT**: There is NO TransactionService - this is a projection-only app that does not track individual transactions.
+
+## Agent API (`/api/v1`)
+
+A versioned JSON API so an agent with a user's API key can do the budget work the UI does: accounts (all four types, including credit-card and loan fields and balance updates), expenses, incomes, transfers, categories, plans and their overlays, projections, and analysis. Endpoints call Application services. They do not reimplement plan rules or balance math.
+
+Curl examples and the endpoint table: `docs/API.md`. The machine-readable contract is `GET /api/v1/openapi.json` (anonymous). Every other `/api` route requires a key.
+
+### Auth
+
+Per-user keys. `ApiKeySecrets` generates `bgt_` + 32 random bytes (base64url) and stores SHA-256 hex (`Convert.ToHexString`) plus a 12-character display prefix. The plaintext is returned only from create, including the `/api-keys` page, which keeps it in component state until the next render cycle clears it. Revoke sets `RevokedAt`. Lookup is by the unique `KeyHash`.
+
+The key is not workspace-scoped in the database. `ApiKeyAuthenticationHandler` loads the user and copies `workspace_id`, `is_system_admin`, and `is_workspace_owner` claims. `ApiWorkspaceMiddleware` writes `IWorkspaceContext` (and optional `X-Budget-Plan` onto `IPlanContextService`) **before** the endpoint resolves services. `UnitOfWork` is transient and copies those values into its own `DbContext` in the constructor, so an endpoint filter is too late.
+
+Send `X-Api-Key` or `Authorization: Bearer`. The `ApiKey` authorization policy names that scheme only, so a missing key is 401 JSON and not a redirect to `/login`. Cookie auth (`budget.auth`, `IdentityConstants.ApplicationScheme`) is unchanged and is not accepted on `/api`. A key with no workspace, a revoked key, an unknown key, or a locked-out user is rejected. Cross-workspace ids are invisible to the query filters and return 404.
+
+`GET /api/v1/openapi.json` is the exception: it exposes no workspace data.
+
+### Conventions
+
+- camelCase JSON, ProblemDetails, DataAnnotations on `BudgetApp.Web.Api.V1` request models.
+- `X-Budget-Plan: <id>` selects a plan overlay. Omit it or send `real` for the real budget. Unknown plan → 400. Categories ignore the header.
+- Credit card: `CurrentBalance` is debt; `Balance` is available credit (`CreditLimit - CurrentBalance`, or 0 if there is no limit). Loan: `LoanBalance` is principal; `Balance` is `-LoanBalance`. Both formulas live in `AccountBalanceRules` and are what Accounts.razor and Loans.razor save. `PUT /accounts/{id}/balance` goes through `IAccountService` so a plan overlay applies. Do not use `LoanService.UpdateLoanBalanceAsync` from the API — it sets principal and does not negate `Balance`.
+- Account delete is soft on the real budget. Recurring-item delete is hard on the real budget and a tombstone in a plan.
+- Loan amortization is not plan-overlay aware (`LoanService` reads the stored loan).
+
+### Where it lives
+
+| Piece | Location |
+|---|---|
+| Entity | `BudgetApp.Core/Entities/ApiKey.cs` (not `IWorkspaceScoped`, no query filter) |
+| Ports | `IApiKeyRepository`, `IApiKeyUserLookup` in Core |
+| Use case | `IApiKeyService` / `ApiKeyService`, `ApiKeySecrets`, `AccountBalanceRules` |
+| Persistence | `ApiKeyRepository`, `ApiKeyUserLookup`, migration `AddApiKeys` |
+| HTTP | `BudgetApp.Web/Api/` (handler, middleware, filters) and `BudgetApp.Web/Api/V1/` (routes, models) |
+| UI | `/api-keys` (`Components/Pages/ApiKeys.razor`), nav link for every signed-in user. Admins see every key. |
+| Tests | `BudgetApp.Tests/Api/` via `WebApplicationFactory`. Environment `Testing` + `Testing:UseInMemory` + a unique `Testing:DatabaseName` per factory. |
+
+Not in the API: import/export, Plaid, pantry, and user administration. An MCP server is not shipped; `docs/API.md` sketches the tool-to-route map.
 
 ## Database
 
@@ -220,6 +259,8 @@ feature, so recording it as applied is accurate — the database really does alr
 |---|---|
 | `InitialCreate` | The full pre-pantry schema — 19 tables (accounts/TPT, categories, recurring items, plan overlay, Plaid). |
 | `AddPantryAndRecipes` | `HouseholdMembers`, `PantryItems`, `Recipes`, `RecipeIngredients`. |
+| `AddWorkspacesAndIdentity` | Workspaces, ASP.NET Identity, `WorkspaceId` on tenant tables. |
+| `AddApiKeys` | `ApiKeys` only (`KeyHash` unique, FK to `AspNetUsers` cascade). Additive: no changes to existing tables. `Down` drops `ApiKeys`. |
 
 > **History note.** The chain was rebuilt from scratch on 2026-08-02. Every prior migration had been
 > scaffolded against SQLite and emitted SQLite type names (`TEXT`, `INTEGER`) plus
@@ -788,6 +829,7 @@ public async Task UserCreatesExpenseAndLinksToAccount_ShouldGenerateProjectedTra
 - ✅ Projection Service: Recurring item-based projections, skip/unskip, account projections, cash flow
 - ✅ Pantry depletion: decay-from-last-count, run-out dates, standing consumption rates, recount/restock, staleness
 - ✅ Recipes: cost per serving, optional-ingredient exclusion, duplicate ingredient lines, scaling by headcount
+- ✅ Agent API: `BudgetApp.Tests/Api` — missing, invalid, and revoked keys; cookie scheme stays the default; workspace isolation; expense CRUD and plan overlay; checking, credit-card, and loan balance updates
 - 🔄 **Need to add**: Plaid integration tests, balance sync workflows, UI component tests
 
 #### Before Committing
@@ -1064,6 +1106,7 @@ warns about it and the results are surprising.
 - **/creditcards** - Credit cards page with payment tracking and projections
 - ~~**/projection**~~ - removed; use `/all-projections`
 - **/plans** - Budget Plans page for what-if scenario planning (create, rename, apply, delete plans)
+- **/api-keys** - Create and revoke API keys for the signed-in user. System admins see every user's keys. The plaintext is shown once.
 - **/analysis** - Budget Analysis page showing monthly breakdown by category type
 - **/pantry**, **/recipes**, **/household** — **unregistered** (404). Page files and services remain.
 - **Note**: Income page uses route `/incomes` (plural) to avoid naming conflict with Income entity class
