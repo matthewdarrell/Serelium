@@ -1,4 +1,5 @@
 using BudgetApp.Application.Interfaces;
+using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Interfaces;
 
@@ -50,6 +51,8 @@ public class ExpenseService : IExpenseService
         expense.CreatedDate = DateTime.UtcNow;
         expense.IsActive = true;
         expense.BudgetPlanId = _planContext.ActivePlanId;
+        expense.AmountPolicy = AmountPolicies.Normalize(expense.AmountPolicy);
+        expense.MatchAlias = string.IsNullOrWhiteSpace(expense.MatchAlias) ? null : expense.MatchAlias.Trim();
 
         expense.StartDate = DateTime.SpecifyKind(expense.StartDate, DateTimeKind.Utc);
         if (expense.EndDate.HasValue)
@@ -80,7 +83,8 @@ public class ExpenseService : IExpenseService
             return existing;
         }
 
-        // Plan context + target is real → write override
+        // Amount policy and match alias stay on the real row. They are not overlay fields.
+        ApplyMatchFields(existing, expense);
         return await UpsertOverrideAsync(planId.Value, existing, expense);
     }
 
@@ -358,6 +362,23 @@ public class ExpenseService : IExpenseService
         target.AutoPay = incoming.AutoPay;
         target.PaymentAccountId = incoming.PaymentAccountId;
         target.IsActive = incoming.IsActive;
+        ApplyMatchFields(target, incoming);
+        target.UpdatedDate = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Amount policy and match alias are real-budget columns. A plan edit still writes
+    /// them onto the real row; they are intentionally absent from ExpenseOverride.
+    /// </summary>
+    private static void ApplyMatchFields(Expense target, Expense incoming)
+    {
+        var policy = AmountPolicies.Normalize(incoming.AmountPolicy);
+        var alias = string.IsNullOrWhiteSpace(incoming.MatchAlias) ? null : incoming.MatchAlias.Trim();
+        if (target.AmountPolicy == policy && target.MatchAlias == alias)
+            return;
+
+        target.AmountPolicy = policy;
+        target.MatchAlias = alias;
         target.UpdatedDate = DateTime.UtcNow;
     }
 

@@ -312,6 +312,7 @@ public class BudgetPlanService : IBudgetPlanService
                 Name = src.Name, Description = src.Description, Amount = src.Amount,
                 StartDate = src.StartDate, EndDate = src.EndDate,
                 Frequency = src.Frequency, FrequencyInterval = src.FrequencyInterval, ExpenseType = src.ExpenseType,
+                AmountPolicy = src.AmountPolicy, MatchAlias = src.MatchAlias,
                 AutoPay = src.AutoPay, IsActive = src.IsActive,
                 CreatedDate = DateTime.UtcNow,
                 CategoryId = src.CategoryId,

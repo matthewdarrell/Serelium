@@ -1,4 +1,5 @@
 using BudgetApp.Application.Interfaces;
+using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
 
 namespace BudgetApp.Application.Services;
@@ -392,6 +393,8 @@ public class PlanOverlayService : IPlanOverlayService
         UpdatedDate = src.UpdatedDate,
         CategoryId = src.CategoryId,
         PaymentAccountId = src.PaymentAccountId,
+        AmountPolicy = string.IsNullOrWhiteSpace(src.AmountPolicy) ? AmountPolicies.Unset : src.AmountPolicy,
+        MatchAlias = src.MatchAlias,
         BudgetPlanId = src.BudgetPlanId,
         Category = src.Category!, // navigation populated by EF fixup on the source; UI binds to .Category?.Name
         PaymentAccount = src.PaymentAccount
