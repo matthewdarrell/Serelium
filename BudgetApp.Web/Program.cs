@@ -113,7 +113,8 @@ builder.Services.AddOpenApi(options =>
                 "Authenticate with X-Api-Key or Authorization: Bearer. " +
                 "POST and DELETE /api/v1/api-keys always return 403; create and revoke keys while signed in at /api-keys. " +
                 "Send X-Budget-Plan with a plan id to read and write that plan's overlay; omit it for the real budget. " +
-                "Skip, unskip, lock, and unlock return 404 when the recurring item is not in this workspace and active plan."
+                "Skip, unskip, lock, and unlock return 404 when the recurring item is not in this workspace and active plan. " +
+                "POST /api/v1/feedback files a request for this workspace. The API cannot change its status."
         };
         document.Components ??= new OpenApiComponents();
         document.Components.SecuritySchemes ??= new Dictionary<string, OpenApiSecurityScheme>();

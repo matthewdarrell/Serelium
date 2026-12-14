@@ -37,7 +37,8 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<AuthenticationS
         {
             new(ClaimTypes.NameIdentifier, authenticated.UserId),
             new(ClaimTypes.Name, authenticated.UserName),
-            new(WorkspaceClaimTypes.WorkspaceId, authenticated.WorkspaceId.ToString())
+            new(WorkspaceClaimTypes.WorkspaceId, authenticated.WorkspaceId.ToString()),
+            new(ApiKeyDefaults.ApiKeyIdClaim, authenticated.ApiKeyId.ToString())
         };
         // A key is confined to one workspace. Never copy is_system_admin, even when
         // the workspace owner is also the system admin.

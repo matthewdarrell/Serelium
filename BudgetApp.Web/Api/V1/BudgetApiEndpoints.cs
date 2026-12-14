@@ -26,6 +26,7 @@ public static class BudgetApiEndpoints
         MapForecast(api);
         MapAnalysis(api);
         MapBankTransactions(api);
+        FeedbackEndpoints.Map(api);
         return api;
     }
 

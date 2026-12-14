@@ -1,4 +1,6 @@
 using System.ComponentModel.DataAnnotations;
+using BudgetApp.Core.Common;
+using BudgetApp.Core.Entities;
 
 namespace BudgetApp.Web.Api.V1;
 
@@ -470,4 +472,70 @@ public sealed class OverdraftForecastAccountResponse
     public bool Tracked { get; set; }
 
     public ForecastRiskKind? RiskKind { get; set; }
+}
+
+public sealed class FeedbackWriteRequest : IValidatableObject
+{
+    [Required, MaxLength(20)]
+    public string Type { get; set; } = "";
+
+    [Required, MaxLength(20)]
+    public string Source { get; set; } = "";
+
+    [Required, MaxLength(150)]
+    public string Title { get; set; } = "";
+
+    [Required, MaxLength(4000)]
+    public string Description { get; set; } = "";
+
+    [MaxLength(20)]
+    public string? Severity { get; set; }
+
+    [MaxLength(1000)]
+    public string? Context { get; set; }
+
+    [MaxLength(100)]
+    public string? AgentName { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (!string.IsNullOrWhiteSpace(Type) && FeedbackKinds.CanonicalType(Type) == null)
+            yield return new ValidationResult("Type must be FeatureRequest, Bug, Complaint, or Other.", [nameof(Type)]);
+        if (!string.IsNullOrWhiteSpace(Source) && FeedbackKinds.CanonicalSource(Source) == null)
+            yield return new ValidationResult("Source must be Agent or User.", [nameof(Source)]);
+        if (!string.IsNullOrWhiteSpace(Severity) && FeedbackKinds.CanonicalSeverity(Severity) == null)
+            yield return new ValidationResult("Severity must be Low, Medium, High, or Critical.", [nameof(Severity)]);
+    }
+}
+
+public sealed class FeedbackResponse
+{
+    public int Id { get; set; }
+    public int WorkspaceId { get; set; }
+    public string Type { get; set; } = "";
+    public string Source { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string? Severity { get; set; }
+    public string? Context { get; set; }
+    public string? AgentName { get; set; }
+    public string Status { get; set; } = "";
+    public DateTime CreatedUtc { get; set; }
+    public DateTime UpdatedUtc { get; set; }
+
+    public static FeedbackResponse From(FeedbackItem item) => new()
+    {
+        Id = item.Id,
+        WorkspaceId = item.WorkspaceId,
+        Type = item.Type,
+        Source = item.Source,
+        Title = item.Title,
+        Description = item.Description,
+        Severity = item.Severity,
+        Context = item.Context,
+        AgentName = item.AgentName,
+        Status = item.Status,
+        CreatedUtc = item.CreatedUtc,
+        UpdatedUtc = item.UpdatedUtc
+    };
 }
