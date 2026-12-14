@@ -2,7 +2,7 @@
 
 New agents start at `GET /api/v1/onboarding`. No API key. The response explains the app, how the user creates a key on the signed-in API Keys page, every `/api/v1` route, and how to keep bank balances and transactions current. `?format=markdown` or `Accept: text/markdown` returns `text/markdown; charset=utf-8` from the same document. A valid `X-Api-Key` adds `connection` with `keyValid`, `workspaceId`, and `workspaceName` only. An invalid key is ignored and the response stays anonymous (still 200, no `connection`). The URL does not return user data, workspace rows, secrets, or environment values. Example URLs in the body use the request's scheme, host, and `PathBase` (`X-Forwarded-Prefix`).
 
-Adding a `/api/v1` route requires adding it to `OnboardingCatalog` in the same change. `ApiOnboardingTests` fails if a registered `/api/v1` route is missing from that catalog, or if the catalog names a route that is not registered. `GET /api/v1/openapi.json` is excluded from that check. It stays the other anonymous `/api` route.
+Adding a `/api/v1` route requires adding it to `OnboardingCatalog` in the same change. `ApiOnboardingTests` fails if a registered `/api/v1` route is missing from that catalog, or if the catalog names a route that is not registered. `GET /api/v1/openapi.json` is excluded from that check. It stays the other anonymous `/api` route. The feedback routes below are in that catalog. A new route that is not added there fails the suite.
 
 JSON API for an agent that holds a user's API key. It calls the same Application services as the Blazor UI, so workspace filters, plan overlays, and balance rules match the pages.
 
@@ -188,6 +188,36 @@ Confirm turns Proposed into Applied and skips the occurrence (`auto-match <provi
 
 `PATCH /expenses/{id}` of `amount` on the real budget logs source `Manual`. `PATCH /accounts/{id}` updates scalar fields through the same service as PUT. Account type cannot change. An explicit null for a required field is 400. Patching a card or loan balance is rewritten by `AccountBalanceRules`, the same as PUT.
 
+## Feedback
+
+`POST /api/v1/feedback` files a feature request, bug, or complaint for the key's workspace. An API key is required. There is no anonymous posting. `source` is `Agent` when the agent noticed it and `User` when the user raised it.
+
+```bash
+curl -s -H "X-Api-Key: $BUDGET_API_KEY" -H "Content-Type: application/json" \
+  -d '{"type":"Bug","source":"User","title":"Match ignored a fixed bill","description":"POST /bank-transactions/match left the rent occurrence open.","severity":"Medium","context":"POST /api/v1/bank-transactions/match","agentName":"household-agent"}' \
+  http://localhost:8091/api/v1/feedback
+```
+
+| Field | Required | Values |
+|---|---|---|
+| `type` | yes | `FeatureRequest`, `Bug`, `Complaint`, `Other` |
+| `source` | yes | `Agent` or `User` |
+| `title` | yes | max 150, trimmed |
+| `description` | yes | max 4000, trimmed |
+| `severity` | no | `Low`, `Medium`, `High`, `Critical` |
+| `context` | no | max 1000. Endpoint, request id, or other locator. |
+| `agentName` | no | max 100 |
+
+Strings are trimmed. A bad enum, a missing field, or a field over its max length is 400 ProblemDetails with an `errors` object. A title or description that contains an API key (`bgt_` followed by 20 or more url-safe characters) is 400 and is not stored. A 12-character display prefix is not long enough to trip that check. Do not send API keys, passwords, full account numbers, full card numbers, or SSNs. Mask a number to the last 4 digits at most.
+
+Success is 201 with a `Location` header and the created row. Status is always `New`. The body ignores `status`, `adminNote`, `submittedByUserId`, and `apiKeyId` if a client sends them. The response never includes `submittedByUserId` (the workspace owner's user id), `apiKeyId`, or `adminNote`.
+
+`GET /api/v1/feedback` lists this workspace only, newest first. Optional `status` (`New`, `Triaged`, `Planned`, `Done`, `WontFix`) is 400 when it is not one of those. `limit` is 1–200 and defaults to 200. `offset` defaults to 0 and cannot be negative. `GET /api/v1/feedback/{id}` returns one row, or 404 when the id belongs to another workspace.
+
+The API does not change status. PUT, PATCH, and DELETE on `/api/v1/feedback` and `/api/v1/feedback/{id}` are not registered. A system admin sets status and an admin note on the signed-in page `/admin/feedback`. That page lists every workspace. The nav link is visible only to a system admin.
+
+Caps, enforced in `FeedbackService` from rows already stored for the workspace (not middleware): 20 submissions in a rolling hour, and 200 in a rolling 24 hours. The next create is 429 ProblemDetails and is not stored. The same workspace, type, title, and description within 24 hours is 409 ProblemDetails. The detail names the existing id. The original row is kept. Repeating that same payload does not add another row, so it does not by itself consume the cap. A different title does.
+
 ## Endpoints
 
 | Method | Path | Notes |
@@ -237,12 +267,15 @@ Confirm turns Proposed into Applied and skips the occurrence (`auto-match <provi
 | POST | `/api/v1/matches/{id}/confirm` | Proposed → Applied. Optional `{ "updateAmount": true }`. |
 | POST | `/api/v1/matches/{id}/reject` | Proposed → Rejected. Not proposed again. |
 | POST | `/api/v1/matches/{id}/undo` | Applied → Undone. Unskips only the skip this match created. |
+| POST | `/api/v1/feedback` | API key required. 201, 400, 409 duplicate within 24 hours, 429 over 20/hour or 200/24 hours. |
+| GET | `/api/v1/feedback` | This workspace, newest first. Optional `status`. `limit` default 200 max 200. `offset` default 0. |
+| GET | `/api/v1/feedback/{id}` | 404 outside this workspace. No status change on the API. |
 
 Skip, unskip, lock, and unlock return 404 ProblemDetails when the expense, income, or transfer does not exist in the key's workspace and active plan. A plan-only item is visible only when `X-Budget-Plan` selects that plan. The check is on the endpoint; `ProjectionService` itself is unchanged.
 
 ## Not exposed
 
-Import/export, Plaid linking, pantry, and user administration stay on the Blazor pages. Pantry and Plaid Link are hidden in the UI today.
+Import/export, Plaid linking, pantry, and user administration stay on the Blazor pages. Pantry and Plaid Link are hidden in the UI today. Feedback status changes stay on `/admin/feedback` (system admin). The API can file and read feedback. It cannot triage it.
 
 ## MCP wrapper (not shipped)
 
