@@ -354,3 +354,44 @@ public sealed class OverdraftResponse
     public bool WillOverdraft { get; set; }
     public DateTime? NextOverdraftDate { get; set; }
 }
+
+/// <summary>
+/// Label for a projection that already went below zero. Null when that account is not flagged.
+/// </summary>
+public enum ForecastRiskKind
+{
+    Overdraft,
+    OverLimit
+}
+
+public sealed class OverdraftForecastResponse
+{
+    public DateTime AsOf { get; set; }
+    public int DaysAhead { get; set; }
+    public int AtRiskCount { get; set; }
+    public List<OverdraftForecastAccountResponse> Accounts { get; set; } = [];
+}
+
+public sealed class OverdraftForecastAccountResponse
+{
+    public int AccountId { get; set; }
+    public string Name { get; set; } = "";
+    public string Type { get; set; } = "";
+
+    /// <summary>Cash balance, or credit-card debt. Loans report the stored balance (principal negated).</summary>
+    public decimal CurrentBalance { get; set; }
+
+    public decimal? CreditLimit { get; set; }
+    public decimal? AvailableCredit { get; set; }
+    public bool WillOverdraft { get; set; }
+    public DateTime? FirstOverdraftDate { get; set; }
+    public decimal? FirstOverdraftAmount { get; set; }
+    public DateTime? WorstOverdraftDate { get; set; }
+    public decimal? WorstOverdraftAmount { get; set; }
+    public decimal ProjectedBalance { get; set; }
+
+    /// <summary>False for a credit card with no limit. The projection cannot flag that card.</summary>
+    public bool Tracked { get; set; }
+
+    public ForecastRiskKind? RiskKind { get; set; }
+}

@@ -184,7 +184,7 @@ Core (entities + ports)
 
 ## Agent API (`/api/v1`)
 
-A versioned JSON API so an agent with a user's API key can do the budget work the UI does: accounts (all four types, including credit-card and loan fields and balance updates), expenses, incomes, transfers, categories, plans and their overlays, projections, and analysis. Endpoints call Application services. They do not reimplement plan rules or balance math.
+A versioned JSON API so an agent with a user's API key can do the budget work the UI does: accounts (all four types, including credit-card and loan fields and balance updates), expenses, incomes, transfers, categories, plans and their overlays, projections, analysis, and the Accounts-page overdraft forecast. Endpoints call Application services. They do not reimplement plan rules, balance math, or the projection.
 
 Curl examples and the endpoint table: `docs/API.md`. The machine-readable contract is `GET /api/v1/openapi.json` (anonymous). Every other `/api` route requires a key.
 
@@ -211,6 +211,17 @@ Send `X-Api-Key` or `Authorization: Bearer`. The `ApiKey` authorization policy n
 - Credit card: `CurrentBalance` is debt; `Balance` is available credit (`CreditLimit - CurrentBalance`, or 0 if there is no limit). Loan: `LoanBalance` is principal; `Balance` is `-LoanBalance`. Both formulas live in `AccountBalanceRules` and are what Accounts.razor and Loans.razor save. `PUT /accounts/{id}/balance` goes through `IAccountService` so a plan overlay applies. Do not use `LoanService.UpdateLoanBalanceAsync` from the API — it sets principal and does not negate `Balance`.
 - Account delete is soft on the real budget. Recurring-item delete is hard on the real budget and a tombstone in a plan.
 - Loan amortization is not plan-overlay aware (`LoanService` reads the stored loan).
+- `daysAhead` on projection routes and on `GET /api/v1/forecast/overdrafts` is 1–3650. The forecast defaults to 180, matching the Accounts page. The other projection routes keep their own defaults.
+
+### Overdraft forecast
+
+`GET /api/v1/forecast/overdrafts` (`daysAhead`, optional `atRiskOnly=true`) is the Accounts-page warning, exposed in one call. It calls `ProjectionService.GetAllAccountProjectionSummariesAsync` once and joins account metadata from `IAccountService` (id, name, type, cash balance or card debt, and for cards `creditLimit` / `availableCredit`). It does not run a second projection and it does not redo the running-balance math.
+
+`asOf` is that projection's UTC today. `atRiskCount` is how many accounts the summary flags (`WillOverdraft`). Flagged rows sort by `firstOverdraftDate`, then name; the rest sort by name. `atRiskOnly=true` drops the unflagged rows and leaves `atRiskCount` as the full flagged count.
+
+Checking and savings: the summary starts at the cash balance and `riskKind` is `Overdraft` when it goes below 0. Credit cards: the summary's running balance is available credit (`CreditLimit - CurrentBalance`, the figure `AccountBalanceRules` stores on `Balance`). Below 0 is over the limit and `riskKind` is `OverLimit`. `availableCredit` on the response stays null when the card has no limit (`Balance` stores 0 in that case). A no-limit card is `tracked: false` because the summary cannot flag it — `WillOverdraft` stays false and every overdraft field stays null. Loans stay in the list. `currentBalance` for a loan is the stored `Balance` (principal negated). A loan the summary flags is `riskKind` `Overdraft`, because the summary uses the same below-zero test it uses for cash accounts.
+
+What that one call counts: `GenerateProjectedTransactionsInMemory` builds occurrences from 7 days before today through today + `daysAhead` (the look-back lets a dynamic card payment see a statement close that already happened). The summary walk then keeps transactions dated from today through the horizon and drops `StatementClose` rows. Those rows are markers for the statement-balance simulation, not amounts. Included: active expenses, incomes, both sides of transfers (card payments are transfers), and each loan's amortization payment posted on the loan account. Skipped occurrences are omitted. A locked transfer side uses the locked amount. `X-Budget-Plan` is set before the call, so the overlay applies. Real-budget skips and locks are inherited into a plan. The loan payment is not also deducted from `PaymentAccountId` by this generator.
 
 ### Where it lives
 
@@ -838,7 +849,7 @@ public async Task UserCreatesExpenseAndLinksToAccount_ShouldGenerateProjectedTra
 - ✅ Projection Service: Recurring item-based projections, skip/unskip, account projections, cash flow
 - ✅ Pantry depletion: decay-from-last-count, run-out dates, standing consumption rates, recount/restock, staleness
 - ✅ Recipes: cost per serving, optional-ingredient exclusion, duplicate ingredient lines, scaling by headcount
-- ✅ Agent API: `BudgetApp.Tests/Api` — missing, invalid, and revoked keys; cookie scheme stays the default; workspace isolation; expense CRUD and plan overlay; checking, credit-card, and loan balance updates; admin, owner, and member key management; a key confined to its workspace; API-key callers cannot create or revoke keys; projection skip/unskip/lock/unlock 404 when the item is missing; `LastUsedAt` written at most once a minute
+- ✅ Agent API: `BudgetApp.Tests/Api` — missing, invalid, and revoked keys; cookie scheme stays the default; workspace isolation; expense CRUD and plan overlay; checking, credit-card, and loan balance updates; admin, owner, and member key management; a key confined to its workspace; API-key callers cannot create or revoke keys; projection skip/unskip/lock/unlock 404 when the item is missing; `LastUsedAt` written at most once a minute; `GET /api/v1/forecast/overdrafts` (401 without a key, workspace isolation, checking `Overdraft`, card `OverLimit`, no-limit card `tracked: false`, inactive accounts excluded, `atRiskOnly`, `X-Budget-Plan`, `daysAhead` default 180 and 1–3650, amounts equal to `GetAllAccountProjectionSummariesAsync`)
 - 🔄 **Need to add**: Plaid integration tests, balance sync workflows, UI component tests
 
 #### Before Committing

@@ -18,6 +18,7 @@ public static class BudgetApiEndpoints
         MapTransfers(api);
         MapPlans(api);
         MapProjections(api);
+        MapForecast(api);
         MapAnalysis(api);
         return api;
     }
@@ -584,6 +585,35 @@ public static class BudgetApiEndpoints
             return Results.NoContent();
         }).WithName("UnlockOccurrence")
           .WithSummary("Remove a lock. 404 when the item is missing, before accountId is checked.");
+    }
+
+    private static void MapForecast(RouteGroupBuilder api)
+    {
+        var forecast = api.MapGroup("/forecast").WithTags("Forecast");
+
+        forecast.MapGet("/overdrafts", async (
+            IProjectionService projections,
+            IAccountService accounts,
+            int daysAhead = 180,
+            bool atRiskOnly = false) =>
+        {
+            var problem = ValidateDays(daysAhead);
+            if (problem != null)
+                return problem;
+
+            var summaries = await projections.GetAllAccountProjectionSummariesAsync(daysAhead);
+            var forecastAccounts = await accounts.GetAllAccountsAsync();
+            return Results.Ok(ApiMapping.OverdraftForecast(
+                forecastAccounts,
+                summaries,
+                daysAhead,
+                atRiskOnly,
+                DateTime.UtcNow.Date));
+        })
+        .WithName("GetOverdraftForecast")
+        .WithSummary("Accounts-page overdraft and over-limit forecast. daysAhead defaults to 180 (1–3650). atRiskOnly=true returns only flagged accounts. A credit card with no limit is included with tracked=false.")
+        .Produces<OverdraftForecastResponse>(StatusCodes.Status200OK)
+        .ProducesValidationProblem();
     }
 
     private static void MapAnalysis(RouteGroupBuilder api)

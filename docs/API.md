@@ -32,7 +32,7 @@ A key cannot read or change another workspace: those ids look missing and return
 - `PUT` replaces the editable fields. `PUT /accounts/{id}/balance` is the partial balance update. GET, change, PUT.
 - Omit `X-Budget-Plan`, or send `real`, for the real budget. Send a plan id to read and write that plan's overlay. Categories are never plan-scoped. An unknown plan id is 400.
 - Creates return 201 and a `Location` header. Deletes, apply, and skip/lock return 204.
-- `daysAhead` on projection routes is 1–3650.
+- `daysAhead` on projection routes is 1–3650. `GET /api/v1/forecast/overdrafts` uses that same check and defaults to 180, matching the Accounts page.
 
 ### Balances
 
@@ -76,9 +76,55 @@ curl -s -X PUT -H "X-Api-Key: $BUDGET_API_KEY" -H "Content-Type: application/jso
 curl -s -X PUT -H "X-Api-Key: $BUDGET_API_KEY" -H "Content-Type: application/json" \
   -d '{"loanBalance":8000}' \
   http://localhost:8091/api/v1/accounts/5/balance
+
+# Overdraft / over-limit forecast (Accounts page, 180-day default)
+curl -s -H "X-Api-Key: $BUDGET_API_KEY" \
+  "http://localhost:8091/api/v1/forecast/overdrafts?daysAhead=180"
+
+# Same forecast inside a plan, flagged accounts only
+curl -s -H "X-Api-Key: $BUDGET_API_KEY" -H "X-Budget-Plan: 4" \
+  "http://localhost:8091/api/v1/forecast/overdrafts?atRiskOnly=true"
 ```
 
 Account `type` is `Checking`, `Savings`, `CreditCard`, or `Loan`. Category `type` is `Fixed`, `Flexible`, `Savings`, `Investing`, `Exempt`, or `Income`. Frequency strings match the UI: `Daily`, `Weekly`, `Biweekly`, `Monthly`, `Quarterly`, `Semiannually`, `Yearly` (empty means one-time). `frequencyInterval` is the optional multiplier (every 3 weeks is Weekly + 3).
+
+## Overdraft forecast
+
+`GET /api/v1/forecast/overdrafts` is the Accounts-page warning. It does not calculate a second projection. The handler calls `GetAllAccountProjectionSummariesAsync` once, then joins each active account's name, type, cash balance or card debt, and (for cards) limit and available credit.
+
+`asOf` is the UTC date the projection treats as today. `daysAhead` defaults to 180 and must be 1–3650. `atRiskCount` is how many accounts that call flags (`willOverdraft`). `atRiskOnly=true` returns only those rows; `atRiskCount` still counts the full flagged set. Flagged accounts are sorted by `firstOverdraftDate` (then name). The rest follow, sorted by name.
+
+Checking and savings start from the cash balance. `riskKind` is `Overdraft` when the running balance goes below 0. A credit card's running balance is available credit, `creditLimit - currentBalance` (the same figure `AccountBalanceRules` stores on `balance`, except this field stays null when the card has no limit). Below 0 means the card is past its limit, and `riskKind` is `OverLimit`. `currentBalance` on a card is the debt. A card with no limit is `tracked: false`: the projection cannot flag it, so `willOverdraft` stays false and `riskKind` is null. `atRiskOnly=true` omits it.
+
+The generator builds occurrences from 7 days before `asOf` through `asOf + daysAhead`, so a dynamic card payment can see a statement close that already happened. The summary walk then applies only transactions dated from `asOf` through the horizon, and it skips `StatementClose` rows (those are markers for the statement-balance simulation). It includes active expenses, incomes, both sides of transfers (a card payment is a transfer), and each loan's amortization payment on the loan account. A skipped occurrence is left out. A locked transfer side uses the locked amount. `X-Budget-Plan` is applied before that call; real-budget skips and locks are inherited into a plan.
+
+Loans are included when they are active. `currentBalance` is the stored balance, which is the principal negated. The projection's below-zero test still runs on that figure, so a loan it flags is `riskKind` `Overdraft`.
+
+```json
+{
+  "asOf": "2026-12-13T00:00:00Z",
+  "daysAhead": 180,
+  "atRiskCount": 1,
+  "accounts": [
+    {
+      "accountId": 1,
+      "name": "Bills Checking",
+      "type": "Checking",
+      "currentBalance": 100,
+      "creditLimit": null,
+      "availableCredit": null,
+      "willOverdraft": true,
+      "firstOverdraftDate": "2026-12-18T00:00:00",
+      "firstOverdraftAmount": -400,
+      "worstOverdraftDate": "2026-12-18T00:00:00",
+      "worstOverdraftAmount": -400,
+      "projectedBalance": -400,
+      "tracked": true,
+      "riskKind": "Overdraft"
+    }
+  ]
+}
+```
 
 ## Endpoints
 
@@ -112,6 +158,7 @@ Account `type` is `Checking`, `Savings`, `CreditCard`, or `Loan`. Category `type
 | GET | `/api/v1/projections/accounts/{id}/overdraft` | |
 | GET | `/api/v1/projections/cash-flow` | |
 | GET | `/api/v1/projections/upcoming-bills` | `daysAhead` default 30. |
+| GET | `/api/v1/forecast/overdrafts` | Accounts-page overdraft forecast. `daysAhead` default 180 (1–3650). `atRiskOnly=true` returns only flagged accounts. |
 | POST | `/api/v1/projections/skip` | `{ itemType, itemId, occurrenceDate, accountId?, reason? }`. 404 if that item is not in this workspace and active plan. |
 | POST | `/api/v1/projections/unskip` | Same 404 rule. |
 | POST | `/api/v1/projections/lock` | Requires `accountId` and `amount`. 404 if the item is missing, checked before those fields. |
@@ -136,5 +183,6 @@ A thin MCP server would be a client of this API, with the user's key in the MCP 
 | `list_incomes`, `list_transfers`, `list_categories` | matching CRUD |
 | `list_plans` / `set_plan` | plans routes; `set_plan` stores the id and sends `X-Budget-Plan` on later calls |
 | `project_accounts` / `budget_analysis` | projections and `GET /analysis` |
+| `forecast_overdrafts` | `GET /api/v1/forecast/overdrafts` |
 
 The server should pass through ProblemDetails status and detail, and refuse to log the API key.
