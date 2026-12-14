@@ -91,6 +91,9 @@ public class UnitOfWork : IUnitOfWork
         PlaidAccounts = new PlaidAccountRepository(_context);
         AccountPlaidMappings = new AccountPlaidMappingRepository(_context);
         ApiKeys = new ApiKeyRepository(_context);
+        BankTransactions = new Repository<BankTransaction>(_context);
+        TransactionMatches = new Repository<TransactionMatch>(_context);
+        ExpenseAmountHistory = new Repository<ExpenseAmountHistory>(_context);
     }
 
     public IAccountRepository Accounts { get; private set; } = null!;
@@ -113,6 +116,9 @@ public class UnitOfWork : IUnitOfWork
     public IPlaidAccountRepository PlaidAccounts { get; private set; } = null!;
     public IAccountPlaidMappingRepository AccountPlaidMappings { get; private set; } = null!;
     public IApiKeyRepository ApiKeys { get; private set; } = null!;
+    public IRepository<BankTransaction> BankTransactions { get; private set; } = null!;
+    public IRepository<TransactionMatch> TransactionMatches { get; private set; } = null!;
+    public IRepository<ExpenseAmountHistory> ExpenseAmountHistory { get; private set; } = null!;
 
     public async Task<int> SaveChangesAsync()
     {

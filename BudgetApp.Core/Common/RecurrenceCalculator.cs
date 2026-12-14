@@ -92,4 +92,45 @@ public static class RecurrenceCalculator
 
     /// <summary>Average days per month (365.25 / 12), used for daily rate math.</summary>
     public const decimal DaysPerMonth = DaysPerYear / 12m;
+
+    /// <summary>
+    /// Occurrence dates inside <paramref name="rangeStart"/>..<paramref name="rangeEnd"/> inclusive.
+    /// One-time items (empty frequency) occur only on <paramref name="startDate"/>.
+    /// This is the same walk <c>ProjectionService</c> uses.
+    /// </summary>
+    public static List<DateTime> OccurrenceDates(
+        DateTime startDate,
+        DateTime? endDate,
+        string? frequency,
+        int? interval,
+        DateTime rangeStart,
+        DateTime rangeEnd)
+    {
+        var dates = new List<DateTime>();
+
+        if (string.IsNullOrWhiteSpace(frequency))
+        {
+            if (startDate >= rangeStart && startDate <= rangeEnd)
+            {
+                if (!endDate.HasValue || startDate <= endDate.Value)
+                    dates.Add(startDate);
+            }
+            return dates;
+        }
+
+        var currentDate = startDate;
+        while (currentDate < rangeStart)
+            currentDate = NextOccurrence(currentDate, frequency, interval);
+
+        while (currentDate <= rangeEnd)
+        {
+            if (endDate.HasValue && currentDate > endDate.Value)
+                break;
+
+            dates.Add(currentDate);
+            currentDate = NextOccurrence(currentDate, frequency, interval);
+        }
+
+        return dates;
+    }
 }

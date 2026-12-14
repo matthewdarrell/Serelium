@@ -227,6 +227,76 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.ToTable("ApiKeys");
                 });
 
+            modelBuilder.Entity("BudgetApp.Core.Entities.BankTransaction", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("AccountId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("CategoryDetailed")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("CategoryPrimary")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("FirstSeenUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("LastSeenUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("MerchantName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<bool>("Pending")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateOnly>("PostedDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("ProviderAccountId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("ProviderTxnId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("WorkspaceId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.HasIndex("WorkspaceId", "PostedDate");
+
+                    b.HasIndex("WorkspaceId", "ProviderTxnId")
+                        .IsUnique();
+
+                    b.ToTable("BankTransactions");
+                });
+
             modelBuilder.Entity("BudgetApp.Core.Entities.BudgetPlan", b =>
                 {
                     b.Property<int>("Id")
@@ -324,6 +394,13 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.Property<decimal>("Amount")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<string>("AmountPolicy")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Unset");
+
                     b.Property<bool>("AutoPay")
                         .HasColumnType("boolean");
 
@@ -360,6 +437,10 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("MatchAlias")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -388,6 +469,50 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.HasIndex("WorkspaceId");
 
                     b.ToTable("Expenses");
+                });
+
+            modelBuilder.Entity("BudgetApp.Core.Entities.ExpenseAmountHistory", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("BankTransactionIds")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ExpenseId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("NewAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("OldAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<int>("WorkspaceId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpenseId");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.HasIndex("WorkspaceId", "ExpenseId");
+
+                    b.ToTable("ExpenseAmountHistories");
                 });
 
             modelBuilder.Entity("BudgetApp.Core.Entities.ExpenseOverride", b =>
@@ -1119,6 +1244,81 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.ToTable("Transactions");
                 });
 
+            modelBuilder.Entity("BudgetApp.Core.Entities.TransactionMatch", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("AmountDelta")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("BankTransactionId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ItemType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("MatchKind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<decimal>("NameScore")
+                        .HasColumnType("decimal(9,4)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateOnly>("OccurrenceDate")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("RecurringItemExceptionId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("WorkspaceId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BankTransactionId");
+
+                    b.HasIndex("RecurringItemExceptionId");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.HasIndex("WorkspaceId", "BankTransactionId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_TransactionMatches_OneActivePerTransaction")
+                        .HasFilter("\"Status\" IN ('Applied', 'Proposed')");
+
+                    b.HasIndex("WorkspaceId", "ItemType", "ItemId", "OccurrenceDate")
+                        .IsUnique()
+                        .HasDatabaseName("IX_TransactionMatches_OneActivePerOccurrence")
+                        .HasFilter("\"Status\" IN ('Applied', 'Proposed')");
+
+                    b.ToTable("TransactionMatches");
+                });
+
             modelBuilder.Entity("BudgetApp.Core.Entities.Transfer", b =>
                 {
                     b.Property<int>("Id")
@@ -1658,6 +1858,22 @@ namespace BudgetApp.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("BudgetApp.Core.Entities.BankTransaction", b =>
+                {
+                    b.HasOne("BudgetApp.Core.Entities.Account", "Account")
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("BudgetApp.Core.Entities.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Account");
+                });
+
             modelBuilder.Entity("BudgetApp.Core.Entities.BudgetPlan", b =>
                 {
                     b.HasOne("BudgetApp.Core.Entities.Workspace", null)
@@ -1712,6 +1928,21 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.Navigation("Category");
 
                     b.Navigation("PaymentAccount");
+                });
+
+            modelBuilder.Entity("BudgetApp.Core.Entities.ExpenseAmountHistory", b =>
+                {
+                    b.HasOne("BudgetApp.Core.Entities.Expense", null)
+                        .WithMany()
+                        .HasForeignKey("ExpenseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("BudgetApp.Core.Entities.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("BudgetApp.Core.Entities.ExpenseOverride", b =>
@@ -1955,6 +2186,28 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.Navigation("Income");
 
                     b.Navigation("Transfer");
+                });
+
+            modelBuilder.Entity("BudgetApp.Core.Entities.TransactionMatch", b =>
+                {
+                    b.HasOne("BudgetApp.Core.Entities.BankTransaction", "BankTransaction")
+                        .WithMany()
+                        .HasForeignKey("BankTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("BudgetApp.Core.Entities.RecurringItemException", null)
+                        .WithMany()
+                        .HasForeignKey("RecurringItemExceptionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("BudgetApp.Core.Entities.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("BankTransaction");
                 });
 
             modelBuilder.Entity("BudgetApp.Core.Entities.Transfer", b =>

@@ -11,6 +11,20 @@ public class Expense : IWorkspaceScoped
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public decimal Amount { get; set; }
+
+    /// <summary>
+    /// Fixed, Estimate, or Unset. Real-budget only: not copied onto ExpenseOverride.
+    /// Existing rows default to Unset.
+    /// </summary>
+    public string AmountPolicy { get; set; } = AmountPolicies.Unset;
+
+    /// <summary>
+    /// Bank-descriptor fragments separated by "|". A case-insensitive substring hit
+    /// on the transaction name or merchant counts as an alias match.
+    /// Real-budget only: not copied onto ExpenseOverride.
+    /// </summary>
+    public string? MatchAlias { get; set; }
+
     public DateTime StartDate { get; set; }
     public DateTime? EndDate { get; set; }
     public string Frequency { get; set; } = string.Empty; // Monthly, Weekly, Yearly, etc.

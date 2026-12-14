@@ -32,6 +32,10 @@ public interface IUnitOfWork : IDisposable
 
     IApiKeyRepository ApiKeys { get; }
 
+    IRepository<BankTransaction> BankTransactions { get; }
+    IRepository<TransactionMatch> TransactionMatches { get; }
+    IRepository<ExpenseAmountHistory> ExpenseAmountHistory { get; }
+
     Task<int> SaveChangesAsync();
     Task BeginTransactionAsync();
     Task CommitTransactionAsync();

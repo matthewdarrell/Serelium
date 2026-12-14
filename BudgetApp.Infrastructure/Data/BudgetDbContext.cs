@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Entities.Plaid;
 using BudgetApp.Core.Interfaces;
@@ -66,6 +67,10 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<AccountPlaidMapping> AccountPlaidMappings { get; set; }
 
     public DbSet<ApiKey> ApiKeys { get; set; }
+
+    public DbSet<BankTransaction> BankTransactions { get; set; }
+    public DbSet<TransactionMatch> TransactionMatches { get; set; }
+    public DbSet<ExpenseAmountHistory> ExpenseAmountHistories { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -151,6 +156,8 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
             entity.Property(e => e.Description).HasMaxLength(500);
             entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.AmountPolicy).IsRequired().HasMaxLength(20).HasDefaultValue(AmountPolicies.Unset);
+            entity.Property(e => e.MatchAlias).HasMaxLength(200);
             entity.Property(e => e.StartDate).IsRequired();
             entity.Property(e => e.EndDate);
             entity.Property(e => e.Frequency).HasMaxLength(20);
@@ -544,6 +551,67 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
+        modelBuilder.Entity<BankTransaction>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ProviderTxnId).IsRequired().HasMaxLength(128);
+            entity.Property(e => e.ProviderAccountId).IsRequired().HasMaxLength(128);
+            entity.Property(e => e.PostedDate).HasColumnType("date");
+            entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(500);
+            entity.Property(e => e.MerchantName).HasMaxLength(200);
+            entity.Property(e => e.CategoryPrimary).HasMaxLength(100);
+            entity.Property(e => e.CategoryDetailed).HasMaxLength(200);
+            entity.HasIndex(e => new { e.WorkspaceId, e.ProviderTxnId }).IsUnique();
+            entity.HasIndex(e => new { e.WorkspaceId, e.PostedDate });
+            entity.HasOne(e => e.Account)
+                .WithMany()
+                .HasForeignKey(e => e.AccountId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<TransactionMatch>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ItemType).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.OccurrenceDate).HasColumnType("date");
+            entity.Property(e => e.MatchKind).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.NameScore).HasColumnType("decimal(9,4)");
+            entity.Property(e => e.AmountDelta).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Note).HasMaxLength(500);
+            entity.HasIndex(e => new { e.WorkspaceId, e.BankTransactionId })
+                .IsUnique()
+                .HasFilter("\"Status\" IN ('Applied', 'Proposed')")
+                .HasDatabaseName("IX_TransactionMatches_OneActivePerTransaction");
+            entity.HasIndex(e => new { e.WorkspaceId, e.ItemType, e.ItemId, e.OccurrenceDate })
+                .IsUnique()
+                .HasFilter("\"Status\" IN ('Applied', 'Proposed')")
+                .HasDatabaseName("IX_TransactionMatches_OneActivePerOccurrence");
+            entity.HasOne(e => e.BankTransaction)
+                .WithMany()
+                .HasForeignKey(e => e.BankTransactionId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<RecurringItemException>()
+                .WithMany()
+                .HasForeignKey(e => e.RecurringItemExceptionId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<ExpenseAmountHistory>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.OldAmount).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.NewAmount).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.Source).IsRequired().HasMaxLength(30);
+            entity.Property(e => e.BankTransactionIds).IsRequired().HasMaxLength(1000);
+            entity.HasIndex(e => new { e.WorkspaceId, e.ExpenseId });
+            entity.HasOne<Expense>()
+                .WithMany()
+                .HasForeignKey(e => e.ExpenseId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
         // Workspace FK + index on every tenant table (skip TPT subclasses; they share Account).
         foreach (var entityType in modelBuilder.Model.GetEntityTypes().ToList())
         {
@@ -612,6 +680,12 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>
         modelBuilder.Entity<PlaidAccount>().HasQueryFilter(e =>
             CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
         modelBuilder.Entity<AccountPlaidMapping>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
+        modelBuilder.Entity<BankTransaction>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
+        modelBuilder.Entity<TransactionMatch>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
+        modelBuilder.Entity<ExpenseAmountHistory>().HasQueryFilter(e =>
             CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
     }
 
