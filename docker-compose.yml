@@ -39,6 +39,10 @@ services:
       - ${ENV_FILE}
     environment:
       - ASPNETCORE_URLS=http://+:8080
+      # Cookie and antiforgery key ring. Named volume below survives container recreates.
+      - DataProtection__KeysPath=/var/budget/dataprotection-keys
+    volumes:
+      - dataprotection:/var/budget/dataprotection-keys
     ports:
       # Direct host access (bypasses the Caddy proxy) — useful fallback/debug.
       - "${APP_PORT}:8080"
@@ -54,6 +58,8 @@ volumes:
   # Named per stack via the compose project name (-p), so prod and staging get
   # separate volumes: budget-prod_pgdata vs budget-staging_pgdata.
   pgdata:
+  # budget-prod_dataprotection vs budget-staging_dataprotection.
+  dataprotection:
 
 networks:
   internal:

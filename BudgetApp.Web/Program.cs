@@ -10,6 +10,7 @@ using BudgetApp.Web.Api.V1;
 using BudgetApp.Web.Components;
 using BudgetApp.Web.Hosting;
 using BudgetApp.Web.Services;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -69,6 +70,21 @@ else
 }
 
 builder.Services.AddScoped<PlanSelectionService>();
+
+// Cookie auth and antiforgery use the data-protection key ring. A stable application
+// name plus a directory on a per-stack volume (DataProtection__KeysPath) keeps users
+// signed in across container recreates. The test host leaves the path empty and uses
+// the ephemeral ring. The first deploy still logs everyone out once: keys that lived
+// only inside the old container are gone, and the application name is now explicit.
+var dataProtection = builder.Services.AddDataProtection()
+    .SetApplicationName("BudgetApp");
+var dataProtectionPath = builder.Configuration["DataProtection:KeysPath"];
+if (!useInMemory && !string.IsNullOrWhiteSpace(dataProtectionPath))
+{
+    var keyDirectory = new DirectoryInfo(dataProtectionPath);
+    keyDirectory.Create();
+    dataProtection.PersistKeysToFileSystem(keyDirectory);
+}
 
 builder.Services.AddAuthentication()
     .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(
