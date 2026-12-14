@@ -188,7 +188,7 @@ Curl examples and the endpoint table: `docs/API.md`. The machine-readable contra
 
 ### Auth
 
-Per-user keys. `ApiKeySecrets` generates `bgt_` + 32 random bytes (base64url) and stores SHA-256 hex (`Convert.ToHexString`) plus a 12-character display prefix. The plaintext is returned only from create, including the `/api-keys` page, which keeps it in component state until the next render cycle clears it. Revoke sets `RevokedAt`. Lookup is by the unique `KeyHash`.
+Per-user keys. `ApiKeySecrets` generates `bgt_` + 32 random bytes (base64url) and stores SHA-256 hex (`Convert.ToHexString`) plus a 12-character display prefix. The plaintext is returned only from create. The `/api-keys` page holds it in component state until the user leaves the page or creates another key. It is not written to the database or to browser storage. Revoke sets `RevokedAt`. Lookup is by the unique `KeyHash`.
 
 The key is not workspace-scoped in the database. `ApiKeyAuthenticationHandler` loads the user and copies `workspace_id`, `is_system_admin`, and `is_workspace_owner` claims. `ApiWorkspaceMiddleware` writes `IWorkspaceContext` (and optional `X-Budget-Plan` onto `IPlanContextService`) **before** the endpoint resolves services. `UnitOfWork` is transient and copies those values into its own `DbContext` in the constructor, so an endpoint filter is too late.
 
