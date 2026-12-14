@@ -1,3 +1,4 @@
+using BudgetApp.Application.Interfaces;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Enums;
 
@@ -278,6 +279,68 @@ internal static class ApiMapping
         CreatedDate = plan.CreatedDate,
         UpdatedDate = plan.UpdatedDate
     };
+
+    public static OverdraftForecastResponse OverdraftForecast(
+        IEnumerable<Account> accounts,
+        IReadOnlyDictionary<int, AccountProjectionSummary> summaries,
+        int daysAhead,
+        bool atRiskOnly,
+        DateTime asOf)
+    {
+        var activeById = accounts.Where(account => account.IsActive).ToDictionary(account => account.Id);
+        var rows = new List<OverdraftForecastAccountResponse>();
+        foreach (var (accountId, summary) in summaries)
+        {
+            if (!activeById.TryGetValue(accountId, out var account))
+                continue;
+            rows.Add(ForecastAccount(account, summary));
+        }
+
+        var atRiskCount = rows.Count(row => row.WillOverdraft);
+        var visible = atRiskOnly ? rows.Where(row => row.WillOverdraft) : rows;
+
+        return new OverdraftForecastResponse
+        {
+            AsOf = asOf,
+            DaysAhead = daysAhead,
+            AtRiskCount = atRiskCount,
+            Accounts = visible
+                .OrderByDescending(row => row.WillOverdraft)
+                .ThenBy(row => row.FirstOverdraftDate ?? DateTime.MaxValue)
+                .ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList()
+        };
+    }
+
+    private static OverdraftForecastAccountResponse ForecastAccount(Account account, AccountProjectionSummary summary)
+    {
+        var card = account as CreditCardAccount;
+        return new OverdraftForecastAccountResponse
+        {
+            AccountId = account.Id,
+            Name = account.Name,
+            Type = AccountTypeName(account),
+            CurrentBalance = card?.CurrentBalance ?? account.Balance,
+            CreditLimit = card?.CreditLimit,
+            // Same figure AccountBalanceRules copies onto Balance. Null when the card has no limit (Balance stores 0).
+            AvailableCredit = card?.AvailableCredit,
+            WillOverdraft = summary.WillOverdraft,
+            FirstOverdraftDate = summary.FirstOverdraftDate,
+            FirstOverdraftAmount = summary.FirstOverdraftAmount,
+            WorstOverdraftDate = summary.WorstOverdraftDate,
+            WorstOverdraftAmount = summary.WorstOverdraftAmount,
+            ProjectedBalance = summary.ProjectedBalance,
+            Tracked = card is null || card.CreditLimit.HasValue,
+            RiskKind = RiskKindFor(account, summary.WillOverdraft)
+        };
+    }
+
+    private static ForecastRiskKind? RiskKindFor(Account account, bool willOverdraft)
+    {
+        if (!willOverdraft)
+            return null;
+        return account is CreditCardAccount ? ForecastRiskKind.OverLimit : ForecastRiskKind.Overdraft;
+    }
 
     private static DateTime? NextDue(DateTime value) =>
         value == DateTime.MaxValue ? null : value;
