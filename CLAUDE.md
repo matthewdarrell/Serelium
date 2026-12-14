@@ -67,7 +67,7 @@ unused **Pay Expense** modal, Dashboard **Quick Actions**, and the **Cash Flow**
 - **Production** is only touched deliberately, via `make prod-restart`.
 - **The xUnit suite** runs in-process against the EF Core InMemory provider — no Docker, no database, no network. `make test` is instant and needs nothing running.
 
-**Docker (staging + production)**: Two isolated PostgreSQL-backed stacks run simultaneously on one host from a single parameterized `docker-compose.yml`, fronted by a Caddy reverse proxy. See **Staging + Production (Local Multi-Stack Docker)** below.
+**Docker (staging + production)**: Two isolated PostgreSQL-backed stacks run simultaneously on one host from a single parameterized `docker-compose.yml`, fronted by the homelab Caddy reverse proxy (`C:\Users\Matthew\Projects\homelab`). See **Staging + Production (Local Multi-Stack Docker)** below.
 - App container (ASP.NET Core 9) + PostgreSQL 14 Alpine container per stack
 - Persistent named volume per stack (`budget-prod_pgdata` / `budget-staging_pgdata`)
 - Automatic health checks and restarts
@@ -75,8 +75,9 @@ unused **Pay Expense** modal, Dashboard **Quick Actions**, and the **Cash Flow**
 ### Staging + Production (Local Multi-Stack Docker)
 
 Two independent stacks run at once on the local Docker Desktop host, each with its own
-app container, Postgres container, and named volume. They are LAN-only (no public
-domain / no TLS) and reachable at permanent hostnames via a Caddy reverse proxy.
+app container, Postgres container, and named volume. Staging is LAN-only. Production is
+also on the public hostname. Both are reached through the homelab Caddy reverse proxy
+(`C:\Users\Matthew\Projects\homelab`), not a compose file in this repo.
 
 | | Production | Staging |
 |---|---|---|
@@ -98,18 +99,19 @@ and `ASPNETCORE_ENVIRONMENT` reach the process. The connection string's `Host=` 
 stack's db container name (`budget-prod-db` / `budget-staging-db`) — both for container DNS and
 for the `Host=` → Npgsql auto-detection in `Program.cs`.
 
-**Reverse proxy**: `docker-compose.proxy.yml` runs one Caddy container (`budget-caddy`) on ports
-80 and 443, configured by `Caddyfile`. Caddy and both app containers share an **external** Docker
+**Reverse proxy**: Caddy runs from `C:\Users\Matthew\Projects\homelab` (`budget-caddy` on ports
+80 and 443, `Caddyfile` in that repo). Caddy and both app containers share an **external** Docker
 network `budget_proxy` (create once: `make net-create`), so Caddy resolves `budget-prod-web` /
-`budget-staging-web` by name.
+`budget-staging-web` by name. `make up-all` / `make down-all` do not start or stop that proxy.
+Stopping Budget leaves Jellyfin's public paths up.
 
 **Hostnames**:
-- `http://budget.local` / `http://staging.budget.local` — explicit HTTP in the Caddyfile (LAN).
+- `http://budget.local` / `http://staging.budget.local` — explicit HTTP in the homelab Caddyfile (LAN).
   App is served at `/` (no path prefix).
 - `https://athenity.ddns.net/budget` — production on the public hostname, Let's Encrypt
   (No-IP DDNS). Requires Deco port-forward of **80 and 443** to this PC. Staging is never
   published on the DDNS name. `/` on that host redirects to `/budget/`. Other homelab apps
-  (Jellyfin, etc.) get their own `handle_path` block on the same hostname.
+  (Jellyfin, Seerr) have their own blocks on the same hostname, edited in the homelab repo.
 
 **Public path prefix (`/budget`)**: Caddy `handle_path /budget/*` strips the prefix and sets
 `X-Forwarded-Prefix: /budget`. `Program.cs` copies that into `Request.PathBase` so cookies,
@@ -128,10 +130,11 @@ connection string, so an app with a missing env file fails fast instead of falli
 something wrong. (Base `appsettings.json` does carry sandbox Plaid creds; Docker overrides
 them via env.)
 
-**Makefile targets**: `make up-all` (net + both stacks + proxy + backup sidecar), `make down-all`,
+**Makefile targets**: `make up-all` (net + both stacks + backup sidecar), `make down-all`,
 `make net-create`, `make prod-up|prod-down|prod-restart|prod-logs` (and `staging-*`),
-`make proxy-up|proxy-down|proxy-logs`, `make backup-up|backup-down|backup-now|backup-restore`,
-`make copy-prod-to-staging`. Legacy `make run|stop|restart|build|logs|clean` now alias the
+`make backup-up|backup-down|backup-now|backup-restore`,
+`make copy-prod-to-staging`. The Caddy proxy is not a target here. It lives in
+`C:\Users\Matthew\Projects\homelab`. Legacy `make run|stop|restart|build|logs|clean` alias the
 production stack. `make prod-up` / `make prod-restart` also start the backup sidecar;
 `make prod-down` stops it first so the prod internal network can be removed.
 
@@ -151,7 +154,7 @@ with `make backup-restore FILE=...` (staging by default; `TARGET=prod` requires 
 IP (DHCP reservation), then either add `budget.local` + `staging.budget.local` DNS entries on
 the router (works for all devices) or add them to each device's hosts file
 (`C:\Windows\System32\drivers\etc\hosts`). If `.local`/mDNS conflicts on the network, use
-`budget.lan` instead and update the `Caddyfile`.
+`budget.lan` instead and update the homelab `Caddyfile`.
 
 ### Dependency Flow
 ```
@@ -559,15 +562,14 @@ A `Makefile` is provided at the repo root for all common tasks. Prefer these ove
 
 ```bash
 # ── Stacks ────────────────────────────────────────────────────
-make up-all                          # Shared network + prod + staging + proxy + backup sidecar
-make down-all                        # Stop everything
+make up-all                          # Shared network + prod + staging + backup sidecar
+make down-all                        # Stop budget stacks (homelab proxy stays up)
 
 make staging-restart                 # Rebuild + restart STAGING (the usual dev loop)
 make staging-up / staging-down / staging-logs
 make prod-restart                    # Rebuild + restart PRODUCTION (deliberate only)
 make prod-up / prod-down / prod-logs
 
-make proxy-up / proxy-down / proxy-logs
 make backup-up / backup-down / backup-logs
 make backup-now                      # Dump prod to BACKUP_DIR immediately
 make backup-restore FILE=foo.dump    # Restore dump into staging (type 'staging')

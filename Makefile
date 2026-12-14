@@ -1,7 +1,6 @@
 .PHONY: net-create up-all down-all \
         prod-up prod-down prod-restart prod-logs prod-build \
         staging-up staging-down staging-restart staging-logs staging-build \
-        proxy-up proxy-down proxy-logs \
         backup-up backup-down backup-now backup-logs backup-restore \
         copy-prod-to-staging \
         build run stop restart logs logs-app logs-db clean \
@@ -13,7 +12,6 @@
 # containers, volumes, and ports.
 PROD    = docker compose -p budget-prod --env-file .env.prod
 STAGING = docker compose -p budget-staging --env-file .env.staging
-PROXY   = docker compose -f docker-compose.proxy.yml -p budget-proxy
 BACKUP  = docker compose -f docker-compose.backup.yml -p budget-backup --env-file .env.prod
 
 # ── Shared network + all stacks ───────────────────────────────
@@ -21,12 +19,13 @@ BACKUP  = docker compose -f docker-compose.backup.yml -p budget-backup --env-fil
 net-create:
 	-docker network create budget_proxy
 
-up-all: net-create prod-up staging-up proxy-up backup-up
+up-all: net-create prod-up staging-up backup-up
 	@echo "prod:    http://budget.local  (or http://localhost:8090)"
 	@echo "staging: http://staging.budget.local  (or http://localhost:8091)"
 	@echo "backups: daily pg_dump of prod (make backup-now / backup-restore)"
+	@echo "proxy:   C:\\Users\\Matthew\\Projects\\homelab  (not started from here)"
 
-down-all: backup-down proxy-down staging-down prod-down
+down-all: backup-down staging-down prod-down
 
 # ── Production stack ──────────────────────────────────────────
 
@@ -65,17 +64,6 @@ staging-restart:
 
 staging-logs:
 	$(STAGING) logs -f
-
-# ── Caddy reverse proxy ───────────────────────────────────────
-
-proxy-up: net-create
-	$(PROXY) up -d
-
-proxy-down:
-	$(PROXY) down
-
-proxy-logs:
-	$(PROXY) logs -f
 
 # ── Production backups (pg_dump onto a host folder) ───────────
 # Sidecar joins budget-prod_internal, so prod must be up first.
@@ -168,8 +156,8 @@ help:
 	@echo "  3. Add LAN name resolution for budget.local / staging.budget.local (see CLAUDE.md)"
 	@echo ""
 	@echo "All stacks:"
-	@echo "  make up-all                          net + prod + staging + proxy + backup sidecar"
-	@echo "  make down-all                        Stop everything"
+	@echo "  make up-all                          net + prod + staging + backup sidecar"
+	@echo "  make down-all                        Stop budget stacks (leaves the homelab proxy up)"
 	@echo "  make net-create                      Create shared budget_proxy network"
 	@echo ""
 	@echo "Production  (http://budget.local | http://localhost:8090):"
@@ -178,8 +166,7 @@ help:
 	@echo "Staging     (http://staging.budget.local | http://localhost:8091):"
 	@echo "  make staging-up / staging-down / staging-restart / staging-logs"
 	@echo ""
-	@echo "Proxy (Caddy):"
-	@echo "  make proxy-up / proxy-down / proxy-logs"
+	@echo "Proxy (Caddy) lives in C:\\Users\\Matthew\\Projects\\homelab"
 	@echo ""
 	@echo "Backups (prod pg_dump -> BACKUP_DIR, 14-day retention, 03:00 daily):"
 	@echo "  make backup-up / backup-down / backup-logs"

@@ -58,7 +58,8 @@ volumes:
 networks:
   internal:
     driver: bridge
-  # Shared across stacks + the Caddy proxy stack. Create once: make net-create.
+  # Shared with the homelab Caddy stack (C:\Users\Matthew\Projects\homelab).
+  # Create once: make net-create.
   proxy:
     external: true
     name: budget_proxy
