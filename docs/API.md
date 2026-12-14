@@ -1,10 +1,14 @@
 # Budget API (v1)
 
+New agents start at `GET /api/v1/onboarding`. No API key. The response explains the app, how the user creates a key on the signed-in API Keys page, every `/api/v1` route, and how to keep bank balances and transactions current. `?format=markdown` or `Accept: text/markdown` returns `text/markdown; charset=utf-8` from the same document. A valid `X-Api-Key` adds `connection` with `keyValid`, `workspaceId`, and `workspaceName` only. An invalid key is ignored and the response stays anonymous (still 200, no `connection`). The URL does not return user data, workspace rows, secrets, or environment values. Example URLs in the body use the request's scheme, host, and `PathBase` (`X-Forwarded-Prefix`).
+
+Adding a `/api/v1` route requires adding it to `OnboardingCatalog` in the same change. `ApiOnboardingTests` fails if a registered `/api/v1` route is missing from that catalog, or if the catalog names a route that is not registered. `GET /api/v1/openapi.json` is excluded from that check. It stays the other anonymous `/api` route.
+
 JSON API for an agent that holds a user's API key. It calls the same Application services as the Blazor UI, so workspace filters, plan overlays, and balance rules match the pages.
 
 Base path: `/api/v1`. Behind the public site the prefix is `/budget`, so the URL is `https://athenity.ddns.net/budget/api/v1/...`. On the LAN there is no prefix: `http://budget.local/api/v1/...` or `http://localhost:8091/api/v1/...` for staging.
 
-Discovery: `GET /api/v1/openapi.json` (no API key). That document is the only unauthenticated `/api` route. Every other route requires a key.
+Discovery: `GET /api/v1/onboarding` (no API key; this is the entry point) and `GET /api/v1/openapi.json` (no API key). Every other `/api` route requires a key.
 
 ## Auth
 
@@ -188,6 +192,7 @@ Confirm turns Proposed into Applied and skips the occurrence (`auto-match <provi
 
 | Method | Path | Notes |
 |---|---|---|
+| GET | `/api/v1/onboarding` | Anonymous. Agent entry point. `?format=markdown` or `Accept: text/markdown`. A valid key adds `connection` (`workspaceId`, `workspaceName` only). An invalid key is still 200. |
 | GET | `/api/v1/openapi.json` | Anonymous. OpenAPI document. |
 | GET | `/api/v1/me` | User, workspace, active plan. |
 | GET | `/api/v1/api-keys` | This key's workspace only. No plaintext. |

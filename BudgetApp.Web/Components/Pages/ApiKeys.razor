@@ -2,16 +2,17 @@
 @using BudgetApp.Application.DTOs
 @using BudgetApp.Application.Interfaces
 @using BudgetApp.Core.Interfaces
+@using BudgetApp.Web.Api
 @inject IApiKeyService KeyService
 @inject IUserAdministrationService Users
 @inject IWorkspaceContext Workspace
 @rendermode InteractiveServer
 
-<PageTitle>API Keys</PageTitle>
+<PageTitle>@ApiKeyPageCopy.PageTitle</PageTitle>
 
 <div class="container-fluid">
     <div class="page-header">
-        <h1>API Keys</h1>
+        <h1>@ApiKeyPageCopy.PageTitle</h1>
     </div>
     <p class="text-secondary">
         A key is confined to one workspace. It acts as that workspace's current owner and cannot
@@ -23,7 +24,7 @@
     @if (!CanManage)
     {
         <div class="alert alert-info">
-            Only a system admin, or the owner of a workspace, can create and revoke API keys.
+            @ApiKeyPageCopy.MembersCannotManage
         </div>
     }
 
@@ -35,7 +36,7 @@
     @if (!string.IsNullOrEmpty(createdKey))
     {
         <div class="alert alert-warning">
-            <strong>Copy this key now.</strong> It will not be shown again.
+            <strong>@ApiKeyPageCopy.CopyNow</strong> @ApiKeyPageCopy.ShownOnce
             <input class="form-control mt-2 font-monospace" readonly value="@createdKey" />
         </div>
     }
@@ -44,16 +45,16 @@
     {
         <div class="card mb-4">
             <div class="card-body">
-                <h2 class="h5">New key</h2>
+                <h2 class="h5">@ApiKeyPageCopy.NewKeyHeading</h2>
                 <div class="row g-2 align-items-end">
                     <div class="col-md-4">
-                        <label class="form-label" for="api-key-name">Name</label>
-                        <input id="api-key-name" class="form-control" maxlength="100" @bind="newName" placeholder="Laptop agent" />
+                        <label class="form-label" for="api-key-name">@ApiKeyPageCopy.NameLabel</label>
+                        <input id="api-key-name" class="form-control" maxlength="100" @bind="newName" placeholder="@ApiKeyPageCopy.NamePlaceholder" />
                     </div>
                     @if (Workspace.IsSystemAdmin)
                     {
                         <div class="col-md-4">
-                            <label class="form-label" for="api-key-workspace">Workspace</label>
+                            <label class="form-label" for="api-key-workspace">@ApiKeyPageCopy.WorkspaceLabel</label>
                             <select id="api-key-workspace" class="form-select" @bind="selectedWorkspaceId">
                                 @foreach (var workspace in workspaces)
                                 {
@@ -63,7 +64,7 @@
                         </div>
                     }
                     <div class="col-12 col-md-auto">
-                        <button class="btn btn-primary w-100" @onclick="CreateAsync" disabled="@busy">Create key</button>
+                        <button class="btn btn-primary w-100" @onclick="CreateAsync" disabled="@busy">@ApiKeyPageCopy.CreateButton</button>
                     </div>
                 </div>
             </div>
@@ -124,7 +125,7 @@
                             <td class="text-end">
                                 @if (key.RevokedAt == null)
                                 {
-                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => RevokeAsync(key)" disabled="@busy">Revoke</button>
+                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => RevokeAsync(key)" disabled="@busy">@ApiKeyPageCopy.RevokeButton</button>
                                 }
                             </td>
                         }
@@ -193,7 +194,7 @@
 
         if (string.IsNullOrWhiteSpace(newName))
         {
-            error = "Name the key so you can tell it apart later.";
+            error = ApiKeyPageCopy.NameRequired;
             return;
         }
 

@@ -14,6 +14,7 @@ public static class BudgetApiEndpoints
 {
     public static RouteGroupBuilder Map(RouteGroupBuilder api)
     {
+        OnboardingEndpoints.Map(api);
         MapSession(api);
         MapAccounts(api);
         MapCategories(api);

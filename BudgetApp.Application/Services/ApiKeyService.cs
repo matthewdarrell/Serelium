@@ -131,6 +131,7 @@ public class ApiKeyService : IApiKeyService
             owner.UserId,
             owner.UserName,
             key.WorkspaceId,
+            workspace.Name,
             IsSystemAdmin: false,
             IsWorkspaceOwner: true);
     }

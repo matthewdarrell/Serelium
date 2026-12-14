@@ -22,8 +22,12 @@ public class ApiWorkspaceMiddleware
 
     public async Task InvokeAsync(HttpContext http)
     {
+        // OpenAPI and onboarding are anonymous. Onboarding must not resolve a workspace,
+        // apply X-Budget-Plan, or touch tenant rows. The endpoint itself looks up only
+        // the workspace name when the presented key authenticates.
         if (!http.Request.Path.StartsWithSegments("/api")
-            || http.Request.Path.StartsWithSegments("/api/v1/openapi.json"))
+            || http.Request.Path.StartsWithSegments("/api/v1/openapi.json")
+            || http.Request.Path.StartsWithSegments("/api/v1/onboarding"))
         {
             await _next(http);
             return;

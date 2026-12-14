@@ -1,0 +1,358 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using BudgetApp.Infrastructure.Data;
+using BudgetApp.Infrastructure.Identity;
+using BudgetApp.Web.Api;
+using BudgetApp.Web.Api.V1;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace BudgetApp.Tests.Api;
+
+public class ApiOnboardingTests
+{
+    private const string AccountName = "ZZ-ONBOARD-ACCT-9f3c";
+    private const string ExpenseName = "ZZ-ONBOARD-EXP-9f3c";
+    private const string Email = "zz-onboard-9f3c@example.test";
+    private const string UserName = "zz-onboard-user-9f3c";
+    private const string WorkspaceName = "Household Ledger 9f3c";
+
+    [Fact]
+    public async Task AnonymousGet_ReturnsTheDocument_AndHonorsPathBase()
+    {
+        using var factory = new BudgetApiFactory();
+        using var client = ApiTestUsers.Client(factory, null);
+
+        var response = await client.GetAsync("/api/v1/onboarding");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("application/json", MediaType(response));
+        var body = await response.Content.ReadAsStringAsync();
+        using var json = JsonDocument.Parse(body);
+        var root = json.RootElement;
+        foreach (var name in new[]
+        {
+            "baseUrl", "apiBaseUrl", "app", "auth", "apiReference",
+            "financialConnections", "dailyRoutine", "rulesOfEngagement", "quickStart", "links"
+        })
+        {
+            Assert.True(root.TryGetProperty(name, out _), "missing " + name);
+        }
+
+        Assert.False(root.TryGetProperty("connection", out _));
+        Assert.True(root.GetProperty("app").TryGetProperty("whatThisAppIs", out _));
+        Assert.Equal("http://localhost", root.GetProperty("baseUrl").GetString());
+        Assert.Equal("http://localhost/api/v1", root.GetProperty("apiBaseUrl").GetString());
+        Assert.Contains("http://localhost/api-keys", body);
+        Assert.Contains("$BUDGET_API_KEY", body);
+
+        using var prefixed = factory.CreateClient(new() { AllowAutoRedirect = false });
+        prefixed.DefaultRequestHeaders.TryAddWithoutValidation("X-Forwarded-Prefix", "/budget");
+        prefixed.DefaultRequestHeaders.TryAddWithoutValidation("X-Forwarded-Proto", "https");
+        var forwarded = await prefixed.GetFromJsonAsync<OnboardingDocument>("/api/v1/onboarding", ApiTestUsers.Json);
+        Assert.NotNull(forwarded);
+        Assert.Equal("https://localhost/budget", forwarded!.BaseUrl);
+        Assert.Equal("https://localhost/budget/api/v1", forwarded.ApiBaseUrl);
+        Assert.Contains("https://localhost/budget/api-keys", forwarded.QuickStart[0]);
+        Assert.Null(forwarded.Connection);
+    }
+
+    [Fact]
+    public async Task AnonymousAndGarbageKey_LeakNoWorkspaceData()
+    {
+        using var factory = new BudgetApiFactory();
+        var user = await SeedHouseholdAsync(factory);
+        var secrets = await KeyMaterialAsync(factory);
+
+        using var anonymous = ApiTestUsers.Client(factory, null);
+        var json = await anonymous.GetStringAsync("/api/v1/onboarding");
+        var markdown = await anonymous.GetStringAsync("/api/v1/onboarding?format=markdown");
+        AssertNoSecrets(json, user, secrets);
+        AssertNoSecrets(markdown, user, secrets);
+        Assert.DoesNotContain(WorkspaceName, json);
+        Assert.DoesNotContain(WorkspaceName, markdown);
+        using (var doc = JsonDocument.Parse(json))
+            Assert.False(doc.RootElement.TryGetProperty("connection", out _));
+        Assert.DoesNotContain("## Connection", markdown);
+
+        using var garbage = ApiTestUsers.Client(factory, "bgt_garbage-onboard-9f3c");
+        var garbageResponse = await garbage.GetAsync("/api/v1/onboarding");
+        Assert.Equal(HttpStatusCode.OK, garbageResponse.StatusCode);
+        var garbageBody = await garbageResponse.Content.ReadAsStringAsync();
+        using var garbageJson = JsonDocument.Parse(garbageBody);
+        Assert.False(garbageJson.RootElement.TryGetProperty("connection", out _));
+        Assert.DoesNotContain("bgt_garbage-onboard-9f3c", garbageBody);
+        Assert.DoesNotContain(WorkspaceName, garbageBody);
+        AssertNoSecrets(garbageBody, user, secrets);
+
+        using var ignoredPlan = ApiTestUsers.Client(factory, null);
+        ignoredPlan.DefaultRequestHeaders.TryAddWithoutValidation("X-Budget-Plan", "99999");
+        var planned = await ignoredPlan.GetAsync("/api/v1/onboarding");
+        Assert.Equal(HttpStatusCode.OK, planned.StatusCode);
+    }
+
+    [Fact]
+    public async Task ValidKey_AddsWorkspaceNameAndIdOnly()
+    {
+        using var factory = new BudgetApiFactory();
+        var user = await SeedHouseholdAsync(factory);
+        var secrets = await KeyMaterialAsync(factory);
+        using var client = ApiTestUsers.Client(factory, user.ApiKey);
+        client.DefaultRequestHeaders.TryAddWithoutValidation("X-Budget-Plan", "99999");
+
+        var response = await client.GetAsync("/api/v1/onboarding");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        using var json = JsonDocument.Parse(body);
+        var connection = json.RootElement.GetProperty("connection");
+        var names = connection.EnumerateObject().Select(p => p.Name).OrderBy(n => n).ToArray();
+        Assert.Equal(["keyValid", "workspaceId", "workspaceName"], names);
+        Assert.True(connection.GetProperty("keyValid").GetBoolean());
+        Assert.Equal(user.WorkspaceId, connection.GetProperty("workspaceId").GetInt32());
+        Assert.Equal(WorkspaceName, connection.GetProperty("workspaceName").GetString());
+        AssertNoSecrets(body, user, secrets);
+        Assert.Contains(WorkspaceName, body);
+        Assert.DoesNotContain(user.ApiKey, body);
+    }
+
+    [Fact]
+    public async Task Markdown_IsServedForQueryAndAccept()
+    {
+        using var factory = new BudgetApiFactory();
+        using var client = ApiTestUsers.Client(factory, null);
+
+        var byQuery = await client.GetAsync("/api/v1/onboarding?format=markdown");
+        Assert.Equal(HttpStatusCode.OK, byQuery.StatusCode);
+        Assert.Equal("text/markdown", MediaType(byQuery));
+        Assert.Contains("charset=utf-8", byQuery.Content.Headers.ContentType!.ToString(), StringComparison.OrdinalIgnoreCase);
+        var markdown = await byQuery.Content.ReadAsStringAsync();
+        foreach (var heading in new[]
+        {
+            "## App", "## Auth", "## API reference", "## Financial connections",
+            "## Daily routine", "## Rules of engagement", "## Quick start", "## Links"
+        })
+        {
+            Assert.Contains(heading, markdown);
+        }
+
+        Assert.Contains(ApiKeyPageCopy.Route, markdown);
+        Assert.Contains(ApiKeyPageCopy.PageTitle, markdown);
+        Assert.Contains(ApiKeyPageCopy.CreateButton, markdown);
+        Assert.Contains("### GET /api/v1/me", markdown);
+
+        using var accept = factory.CreateClient(new() { AllowAutoRedirect = false });
+        accept.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("text/markdown"));
+        var byAccept = await accept.GetAsync("/api/v1/onboarding");
+        Assert.Equal("text/markdown", MediaType(byAccept));
+        Assert.Contains("## Quick start", await byAccept.Content.ReadAsStringAsync());
+
+        using var forcedJson = factory.CreateClient(new() { AllowAutoRedirect = false });
+        forcedJson.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("text/markdown"));
+        var jsonOverride = await forcedJson.GetAsync("/api/v1/onboarding?format=json");
+        Assert.Equal("application/json", MediaType(jsonOverride));
+
+        var bad = await client.GetAsync("/api/v1/onboarding?format=xml");
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    }
+
+    [Fact]
+    public async Task RouteCatalog_MatchesTheRouteTableInBothDirections()
+    {
+        using var factory = new BudgetApiFactory();
+        using var client = ApiTestUsers.Client(factory, null);
+        var body = await client.GetStringAsync("/api/v1/onboarding");
+        using var json = JsonDocument.Parse(body);
+        var served = new HashSet<string>();
+        foreach (var route in json.RootElement.GetProperty("apiReference").GetProperty("routes").EnumerateArray())
+        {
+            var method = route.GetProperty("method").GetString()!;
+            var path = route.GetProperty("path").GetString()!;
+            Assert.True(served.Add(OnboardingCatalog.Key(method, path)), "duplicate catalog row " + method + " " + path);
+        }
+
+        var registered = RegisteredApiRoutes(factory);
+        var missing = registered.Except(served).OrderBy(x => x).ToArray();
+        var extra = served.Except(registered).OrderBy(x => x).ToArray();
+        Assert.True(missing.Length == 0 && extra.Length == 0,
+            "Missing from catalog: " + string.Join(", ", missing) + "\nNot a real route: " + string.Join(", ", extra));
+        Assert.Contains(OnboardingCatalog.Key("GET", "/api/v1/onboarding"), served);
+        Assert.DoesNotContain(served, key => key.Contains("openapi", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task OnlyOnboardingIsAnonymous()
+    {
+        using var factory = new BudgetApiFactory();
+        using var client = ApiTestUsers.Client(factory, null);
+        var seenGet = new HashSet<string>();
+
+        foreach (var endpoint in factory.Services.GetRequiredService<EndpointDataSource>().Endpoints)
+        {
+            if (endpoint is not RouteEndpoint route)
+                continue;
+
+            var path = OnboardingCatalog.NormalizePath(route.RoutePattern.RawText ?? "");
+            if (!path.StartsWith("/api/v1", StringComparison.Ordinal) || path.EndsWith("/openapi.json", StringComparison.Ordinal))
+                continue;
+
+            var methods = endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? [];
+            var anonymous = endpoint.Metadata.GetMetadata<IAllowAnonymous>() != null;
+            var onboarding = path == OnboardingCatalog.NormalizePath(OnboardingCatalog.OnboardingPath);
+            Assert.Equal(onboarding, anonymous);
+
+            if (!onboarding)
+                Assert.NotNull(endpoint.Metadata.GetMetadata<IAuthorizeData>());
+
+            if (!methods.Any(method => method.Equals("GET", StringComparison.OrdinalIgnoreCase)))
+                continue;
+            if (!seenGet.Add(path) || onboarding)
+                continue;
+
+            var url = Regex.Replace(path, @"\{[^}]+\}", "1");
+            var response = await client.GetAsync(url);
+            Assert.True(response.StatusCode == HttpStatusCode.Unauthorized,
+                url + " returned " + (int)response.StatusCode);
+        }
+
+        Assert.NotEmpty(seenGet);
+    }
+
+    [Fact]
+    public void KeyInstructions_MatchTheApiKeysPage()
+    {
+        var root = RepoRoot();
+        var razor = File.ReadAllText(Path.Combine(root, "BudgetApp.Web", "Components", "Pages", "ApiKeys.razor"));
+        var nav = File.ReadAllText(Path.Combine(root, "BudgetApp.Web", "Components", "Layout", "NavMenu.razor"));
+
+        Assert.Contains("@page \"/api-keys\"", razor);
+        Assert.Contains("ApiKeyPageCopy.PageTitle", razor);
+        Assert.Contains("ApiKeyPageCopy.NewKeyHeading", razor);
+        Assert.Contains("ApiKeyPageCopy.NameLabel", razor);
+        Assert.Contains("ApiKeyPageCopy.WorkspaceLabel", razor);
+        Assert.Contains("ApiKeyPageCopy.CreateButton", razor);
+        Assert.Contains("ApiKeyPageCopy.RevokeButton", razor);
+        Assert.Contains("ApiKeyPageCopy.CopyNow", razor);
+        Assert.Contains("ApiKeyPageCopy.PageTitle", nav);
+        Assert.Contains("ApiKeyPageCopy.NavIconClass", nav);
+        Assert.Contains("href=\"api-keys\"", nav);
+
+        Assert.Equal("/api-keys", ApiKeyPageCopy.Route);
+        Assert.Equal("API Keys", ApiKeyPageCopy.PageTitle);
+        Assert.Equal("bi-key", ApiKeyPageCopy.NavIconClass);
+        Assert.Equal("New key", ApiKeyPageCopy.NewKeyHeading);
+        Assert.Equal("Name", ApiKeyPageCopy.NameLabel);
+        Assert.Equal("Workspace", ApiKeyPageCopy.WorkspaceLabel);
+        Assert.Equal("Create key", ApiKeyPageCopy.CreateButton);
+        Assert.Equal("Revoke", ApiKeyPageCopy.RevokeButton);
+        Assert.Equal("Copy this key now.", ApiKeyPageCopy.CopyNow);
+    }
+
+    private static HashSet<string> RegisteredApiRoutes(BudgetApiFactory factory)
+    {
+        var routes = new HashSet<string>();
+        foreach (var endpoint in factory.Services.GetRequiredService<EndpointDataSource>().Endpoints)
+        {
+            if (endpoint is not RouteEndpoint route)
+                continue;
+
+            var path = OnboardingCatalog.NormalizePath(route.RoutePattern.RawText ?? "");
+            if (!path.StartsWith("/api/v1", StringComparison.Ordinal) || path.EndsWith("/openapi.json", StringComparison.Ordinal))
+                continue;
+
+            var methods = endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods;
+            if (methods == null)
+                continue;
+
+            foreach (var method in methods)
+                routes.Add(OnboardingCatalog.Key(method, path));
+        }
+
+        return routes;
+    }
+
+    private static async Task<ApiUser> SeedHouseholdAsync(BudgetApiFactory factory)
+    {
+        var user = await ApiTestUsers.SeedAsync(factory, UserName);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BudgetDbContext>();
+            var workspace = await db.Workspaces.SingleAsync(w => w.Id == user.WorkspaceId);
+            workspace.Name = WorkspaceName;
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var account = await users.FindByIdAsync(user.UserId);
+            Assert.NotNull(account);
+            account!.Email = Email;
+            var updated = await users.UpdateAsync(account);
+            Assert.True(updated.Succeeded, string.Join("; ", updated.Errors.Select(e => e.Description)));
+            await db.SaveChangesAsync();
+        }
+
+        using var client = ApiTestUsers.Client(factory, user.ApiKey);
+        var category = await ApiTestUsers.PostAsync<CategoryResponse>(client, "/api/v1/categories", new
+        {
+            name = "ZZ-ONBOARD-CAT-9f3c",
+            type = "Fixed"
+        });
+        await ApiTestUsers.PostAsync<AccountResponse>(client, "/api/v1/accounts", new
+        {
+            type = "Checking",
+            name = AccountName,
+            balance = 10
+        });
+        await ApiTestUsers.PostAsync<RecurringItemResponse>(client, "/api/v1/expenses", new
+        {
+            name = ExpenseName,
+            amount = 12,
+            startDate = "2026-01-01",
+            frequency = "Monthly",
+            categoryId = category.Id
+        });
+        return user;
+    }
+
+    private static async Task<(string Hash, string Prefix)> KeyMaterialAsync(BudgetApiFactory factory)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IDbContextFactory<BudgetDbContext>>().CreateDbContext();
+        await using (db)
+        {
+            var row = await db.ApiKeys.SingleAsync();
+            return (row.KeyHash, row.KeyPrefix);
+        }
+    }
+
+    private static void AssertNoSecrets(string body, ApiUser user, (string Hash, string Prefix) secrets)
+    {
+        Assert.DoesNotContain(AccountName, body);
+        Assert.DoesNotContain(ExpenseName, body);
+        Assert.DoesNotContain("ZZ-ONBOARD-CAT-9f3c", body);
+        Assert.DoesNotContain(Email, body);
+        Assert.DoesNotContain(UserName, body);
+        Assert.DoesNotContain(user.UserId, body);
+        Assert.DoesNotContain(secrets.Hash, body);
+        Assert.DoesNotContain(secrets.Prefix, body);
+    }
+
+    private static string MediaType(HttpResponseMessage response) =>
+        response.Content.Headers.ContentType?.MediaType ?? "";
+
+    private static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "BudgetApp.sln")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+
+        throw new InvalidOperationException("Could not find BudgetApp.sln from " + AppContext.BaseDirectory);
+    }
+}

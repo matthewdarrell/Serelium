@@ -24,7 +24,7 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<AuthenticationS
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        var presented = ReadPresentedKey();
+        var presented = PresentedApiKey.From(Request);
         if (presented == null)
             return AuthenticateResult.NoResult();
 
@@ -51,7 +51,7 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<AuthenticationS
 
     protected override async Task HandleChallengeAsync(AuthenticationProperties? properties)
     {
-        var hasKey = ReadPresentedKey() != null;
+        var hasKey = PresentedApiKey.From(Request) != null;
         var detail = hasKey
             ? "API key is invalid or revoked."
             : "API key is required. Send header X-Api-Key or Authorization: Bearer.";
@@ -60,26 +60,5 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<AuthenticationS
             title: "Unauthorized",
             detail: detail,
             statusCode: StatusCodes.Status401Unauthorized).ExecuteAsync(Context);
-    }
-
-    private string? ReadPresentedKey()
-    {
-        if (Request.Headers.TryGetValue(ApiKeyDefaults.HeaderName, out var header))
-        {
-            var value = header.ToString().Trim();
-            if (value.Length > 0)
-                return value;
-        }
-
-        var authorization = Request.Headers.Authorization.ToString();
-        const string bearer = "Bearer ";
-        if (authorization.StartsWith(bearer, StringComparison.OrdinalIgnoreCase))
-        {
-            var token = authorization[bearer.Length..].Trim();
-            if (token.Length > 0)
-                return token;
-        }
-
-        return null;
     }
 }

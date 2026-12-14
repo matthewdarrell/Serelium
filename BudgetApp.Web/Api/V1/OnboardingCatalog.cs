@@ -1,0 +1,355 @@
+using System.Text.RegularExpressions;
+
+namespace BudgetApp.Web.Api.V1;
+
+/// <summary>
+/// Every <c>/api/v1</c> route the app registers, except the generated OpenAPI document.
+/// <c>ApiOnboardingTests</c> fails when this list and the route table disagree.
+/// Add a route here in the same change that maps it.
+/// </summary>
+public static class OnboardingCatalog
+{
+    public const string OnboardingPath = "/api/v1/onboarding";
+
+    private const string AccountBody =
+        "type: string required (Checking|Savings|CreditCard|Loan). name: string required max 100. description: string? max 500. " +
+        "balance: decimal (cash on hand; on a card the server overwrites this with available credit). isActive: bool default true. " +
+        "creditLimit: decimal? (null = no limit). currentBalance: decimal (card debt). statementBalance: decimal (frozen at last statement; do not send this on a bank balance sync). " +
+        "lastStatementDate: date?. paymentDate: int 1-31 default 15 (card due day). statementDay: int 1-31 default 1. autoPay: bool. " +
+        "fixedRemaining: decimal. flexibleRemaining: decimal. paymentsPending: decimal. " +
+        "loanBalance: decimal (principal owed). monthlyPayment: decimal. interestRate: decimal 0-999.99. loanPaymentDay: int 1-31 default 1. " +
+        "paymentAccountId: int? (loan funding account).";
+
+    private const string ExpenseBody =
+        "name: string required max 100. description: string? max 500. amount: decimal (positive magnitude). startDate: date required. endDate: date?. " +
+        "frequency: string? (Daily|Weekly|Biweekly|Monthly|Quarterly|Semiannually|Yearly|Annually, or empty for one-time). " +
+        "frequencyInterval: int? >= 1 (null or 1 = the base frequency; Weekly + 3 = every 3 weeks). expenseType: string? max 20 (a label, not amountPolicy). " +
+        "autoPay: bool. categoryId: int required. paymentAccountId: int?. isActive: bool default true. " +
+        "amountPolicy: string? (Fixed|Estimate|Unset). matchAlias: string? max 200, fragments separated by |.";
+
+    private const string IncomeBody =
+        "name: string required max 100. description: string? max 500. amount: decimal (positive). startDate: date required. endDate: date?. " +
+        "frequency: string?. frequencyInterval: int? >= 1. autoPay: bool (stored as IsAutoPay). categoryId: int required. depositAccountId: int?. isActive: bool default true.";
+
+    private const string TransferBody =
+        "name: string required max 100. description: string? max 500. amount: decimal (positive magnitude). startDate: date required. endDate: date?. " +
+        "frequency: string?. frequencyInterval: int? >= 1. notes: string? max 500. autoPay: bool (stored as IsAutoPay). " +
+        "useDynamicAmount: bool. dynamicAmountType: string? (CurrentBalance|StatementBalance, required when useDynamicAmount is true). " +
+        "categoryId: int required. fromAccountId: int?. toAccountId: int?. isActive: bool default true.";
+
+    private const string CategoryBody =
+        "name: string required max 50. type: string required (Fixed|Flexible|Savings|Investing|Exempt|Income). description: string? max 500. color: string? max 20. isActive: bool default true.";
+
+    private const string PlanBody = "name: string required max 100. description: string? max 500. PUT renames only; description is set by create and clone.";
+
+    private const string OccurrenceBody =
+        "itemType: string required (Expense|Income|Transfer). itemId: int required. occurrenceDate: date required (YYYY-MM-DD). " +
+        "accountId: int? (transfer side; omit to skip both sides; required for lock and unlock). reason: string? max 500. amount: decimal? (required for lock).";
+
+    private const string IngestBody =
+        "transactions: array required, max 1000. Each item: providerTxnId: string required max 128. providerAccountId: string? max 128. " +
+        "accountId: int? (real-budget account in this workspace). date: date required. amount: decimal (negative = money out). " +
+        "name: string required max 500. merchantName: string? max 200. categoryPrimary: string? max 100. categoryDetailed: string? max 200. pending: bool.";
+
+    public static IReadOnlyList<OnboardingRoute> Routes { get; } = Build();
+
+    public static string Key(string method, string path) =>
+        method.Trim().ToUpperInvariant() + " " + NormalizePath(path);
+
+    public static string NormalizePath(string path)
+    {
+        var text = path.Trim();
+        if (text.Length == 0)
+            return text;
+        if (!text.StartsWith('/'))
+            text = "/" + text;
+        if (text.Length > 1)
+            text = text.TrimEnd('/');
+        return Constraint.Replace(text, "{$1}").ToLowerInvariant();
+    }
+
+    private static readonly Regex Constraint = new(@"\{([^}:]+):[^}]+\}", RegexOptions.Compiled);
+
+    private static OnboardingRoute[] Build()
+    {
+        OnboardingRoute R(string method, string path, string summary, string query, string body, string responses, string auth = "apiKey") =>
+            new(method, "/api/v1" + path, summary, auth, query, body, responses);
+
+        return
+        [
+            R("GET", "/onboarding",
+                "How a new agent learns the app, asks the user for an API key, and keeps bank data current. No user data.",
+                "format: json (default) or markdown. Accept: text/markdown also selects markdown. The query wins.",
+                "none",
+                "200 JSON, or 200 text/markdown; charset=utf-8. Unknown format is 400. Never 401. A valid key adds connection { keyValid, workspaceId, workspaceName } only.",
+                "none"),
+
+            R("GET", "/me",
+                "Who this key acts as: the current owner of the key's workspace. isSystemAdmin is always false.",
+                "none. Header X-Budget-Plan selects the plan reported as activePlanId.",
+                "none",
+                "200 { userId, userName, workspaceId, isSystemAdmin, isWorkspaceOwner, activePlanId, activePlanName }."),
+            R("GET", "/api-keys",
+                "Keys for this key's workspace only. Never returns plaintext.",
+                "none",
+                "none",
+                "200 array of { id, workspaceId, workspaceName, createdByUserId, createdByUserName, name, keyPrefix, createdDate, lastUsedAt, revokedAt }."),
+            R("POST", "/api-keys",
+                "Always forbidden. Create keys on the signed-in API Keys page.",
+                "none",
+                "ignored",
+                "403 ProblemDetails, even for a valid key."),
+            R("DELETE", "/api-keys/{id}",
+                "Always forbidden, including an unknown id. Revoke on the signed-in API Keys page.",
+                "none",
+                "none",
+                "403 ProblemDetails."),
+
+            R("GET", "/accounts",
+                "Every account in the workspace: checking, savings, credit card, and loan.",
+                "none",
+                "none",
+                "200 account array."),
+            R("GET", "/accounts/{id}",
+                "One account. 404 outside this workspace.",
+                "none",
+                "none",
+                "200 account, or 404."),
+            R("POST", "/accounts",
+                "Create an account. Type cannot be changed later.",
+                "none",
+                AccountBody,
+                "201 account and Location. 400 if type is unknown or paymentAccountId is missing."),
+            R("PUT", "/accounts/{id}",
+                "Replace editable account fields. Type cannot change. Card balance is rewritten to available credit. Loan balance is rewritten to -loanBalance.",
+                "none",
+                AccountBody,
+                "200 account, 404, or 400."),
+            R("PATCH", "/accounts/{id}",
+                "Change only JSON properties that are present. Explicit null clears a nullable field. Type cannot change.",
+                "none",
+                "Any subset of the POST body. See gotchas for nulls.",
+                "200 account, 404, or 400."),
+            R("PUT", "/accounts/{id}/balance",
+                "Update the reported balance through AccountBalanceRules. Cash: balance. Card: currentBalance (and statementBalance only when you mean the frozen statement). Loan: loanBalance.",
+                "none",
+                "At least one of balance: decimal?, currentBalance: decimal?, statementBalance: decimal?, loanBalance: decimal?. Daily sync: cash balance, card currentBalance, loan loanBalance. Do not send statementBalance from a bank sync.",
+                "200 account, 404, or 400."),
+            R("GET", "/accounts/{id}/amortization",
+                "Loan amortization from the stored loan. Not plan-overlay aware. 400 if the account is not a loan.",
+                "maxPayments: int 1-3600, default 360.",
+                "none",
+                "200 schedule, 400, or 404."),
+            R("DELETE", "/accounts/{id}",
+                "Soft-delete (isActive false) on the real budget. Tombstone inside a plan.",
+                "none",
+                "none",
+                "204, or 404."),
+
+            R("GET", "/categories",
+                "Categories. Not plan-scoped. X-Budget-Plan is ignored.",
+                "none",
+                "none",
+                "200 category array."),
+            R("GET", "/categories/{id}",
+                "One category.",
+                "none",
+                "none",
+                "200 category, or 404."),
+            R("POST", "/categories",
+                "Create a category on the real budget.",
+                "none",
+                CategoryBody,
+                "201 category and Location."),
+            R("PUT", "/categories/{id}",
+                "Replace a category.",
+                "none",
+                CategoryBody,
+                "200 category, or 404."),
+            R("DELETE", "/categories/{id}",
+                "Delete a category that nothing still uses.",
+                "none",
+                "none",
+                "204, 404, or 400 when it is in use."),
+
+            R("GET", "/expenses",
+                "Expenses in the active plan overlay, including amountPolicy and matchAlias.",
+                "none",
+                "none",
+                "200 expense array."),
+            R("GET", "/expenses/{id}",
+                "One expense. amountPolicy and matchAlias are on the real row.",
+                "none",
+                "none",
+                "200 expense, or 404."),
+            R("POST", "/expenses",
+                "Create an expense. amountPolicy defaults to Unset when omitted.",
+                "none",
+                ExpenseBody,
+                "201 expense and Location. 400 when categoryId or paymentAccountId is missing."),
+            R("PUT", "/expenses/{id}",
+                "Replace editable fields. Omitting amountPolicy or matchAlias, or sending them null, keeps the stored values.",
+                "none",
+                ExpenseBody,
+                "200 expense, 404, or 400."),
+            R("PATCH", "/expenses/{id}",
+                "Change only JSON properties that are present. Explicit null clears nullable fields such as matchAlias, endDate, and paymentAccountId. amountPolicy cannot be null. A real-budget amount change is logged as Manual.",
+                "none",
+                "Any subset of the POST body. See gotchas.",
+                "200 expense, 404, or 400."),
+            R("GET", "/expenses/{id}/amount-history",
+                "Amount changes: AutoUpdate, ProposalAccepted, or Manual.",
+                "none",
+                "none",
+                "200 history, or 404."),
+            R("DELETE", "/expenses/{id}",
+                "Hard-delete on the real budget. Tombstone inside a plan.",
+                "none",
+                "none",
+                "204, or 404."),
+
+            R("GET", "/incomes", "Incomes in the active plan overlay.", "none", "none", "200 income array."),
+            R("GET", "/incomes/{id}", "One income.", "none", "none", "200 income, or 404."),
+            R("POST", "/incomes", "Create an income.", "none", IncomeBody, "201 income and Location."),
+            R("PUT", "/incomes/{id}", "Replace an income.", "none", IncomeBody, "200 income, 404, or 400."),
+            R("DELETE", "/incomes/{id}", "Hard-delete on the real budget. Tombstone inside a plan.", "none", "none", "204, or 404."),
+
+            R("GET", "/transfers", "Transfers in the active plan overlay. A credit-card payment is a transfer.", "none", "none", "200 transfer array."),
+            R("GET", "/transfers/{id}", "One transfer.", "none", "none", "200 transfer, or 404."),
+            R("POST", "/transfers", "Create a transfer. Dynamic amount types are CurrentBalance or StatementBalance.", "none", TransferBody, "201 transfer and Location."),
+            R("PUT", "/transfers/{id}", "Replace a transfer.", "none", TransferBody, "200 transfer, 404, or 400."),
+            R("DELETE", "/transfers/{id}", "Hard-delete on the real budget. Tombstone inside a plan.", "none", "none", "204, or 404."),
+
+            R("GET", "/plans", "What-if plans for this workspace. The real budget is not a plan row.", "none", "none", "200 plan array."),
+            R("GET", "/plans/{id}", "One plan.", "none", "none", "200 plan, or 404."),
+            R("POST", "/plans", "Create an empty overlay. Nothing is copied.", "none", PlanBody, "201 plan and Location."),
+            R("PUT", "/plans/{id}", "Rename a plan.", "none", PlanBody, "200 plan, or 404."),
+            R("POST", "/plans/{id}/clone", "Copy one plan's overrides, plan-only rows, and plan-scoped skips onto a new plan.", "none", PlanBody, "201 plan and Location, or 404."),
+            R("POST", "/plans/{id}/apply", "Write the overlay onto the real budget, promote plan-only rows, and delete the plan. Destructive.", "none", "none", "204, or 404."),
+            R("DELETE", "/plans/{id}", "Delete a plan and its overrides. The real budget stays.", "none", "none", "204, or 404."),
+
+            R("GET", "/projections/summaries",
+                "Per-account projection summary: projected balance, willOverdraft, first and worst dip.",
+                "daysAhead: int 1-3650, default 365.",
+                "none",
+                "200 summary map."),
+            R("GET", "/projections/accounts",
+                "Day-by-day projection rows for every account.",
+                "daysAhead: int 1-3650, default 365.",
+                "none",
+                "200 rows."),
+            R("GET", "/projections/accounts/{id}",
+                "Day-by-day projection for one account.",
+                "daysAhead: int 1-3650, default 365.",
+                "none",
+                "200 rows, or 404."),
+            R("GET", "/projections/accounts/{id}/balance",
+                "Projected balance on one date.",
+                "date: date required (YYYY-MM-DD).",
+                "none",
+                "200 { accountId, date, balance }, 400, or 404."),
+            R("GET", "/projections/accounts/{id}/overdraft",
+                "Whether one account goes below zero, and the first date.",
+                "daysAhead: int 1-3650, default 365.",
+                "none",
+                "200 { accountId, willOverdraft, nextOverdraftDate }, or 404."),
+            R("GET", "/projections/cash-flow",
+                "Combined cash-flow projection.",
+                "daysAhead: int 1-3650, default 365.",
+                "none",
+                "200 rows."),
+            R("GET", "/projections/upcoming-bills",
+                "Expense occurrences from today through the horizon.",
+                "daysAhead: int 1-3650, default 30.",
+                "none",
+                "200 rows."),
+            R("POST", "/projections/skip",
+                "Skip one occurrence (RecurringItemException with no amount). 404 when the item is not in this workspace and active plan.",
+                "none",
+                OccurrenceBody,
+                "204, 404, or 400."),
+            R("POST", "/projections/unskip",
+                "Remove a skip for that occurrence. Same 404 rule. Does not remove a real-budget skip while a plan is selected.",
+                "none",
+                OccurrenceBody,
+                "204, 404, or 400."),
+            R("POST", "/projections/lock",
+                "Lock one side at an amount. accountId and amount are required. 404 is checked before those fields.",
+                "none",
+                OccurrenceBody,
+                "204, 404, or 400."),
+            R("POST", "/projections/unlock",
+                "Remove a lock. accountId is required. 404 is checked first.",
+                "none",
+                OccurrenceBody,
+                "204, 404, or 400."),
+
+            R("GET", "/forecast/overdrafts",
+                "Accounts-page overdraft and over-limit forecast. asOf is UTC today. Alert the user when atRiskCount is not zero.",
+                "daysAhead: int 1-3650, default 180. atRiskOnly: bool default false.",
+                "none",
+                "200 { asOf, daysAhead, atRiskCount, accounts[] }. Each account has accountId, name, type, currentBalance, creditLimit, availableCredit, willOverdraft, firstOverdraftDate, firstOverdraftAmount, worstOverdraftDate, worstOverdraftAmount, projectedBalance, tracked, riskKind (Overdraft|OverLimit|null)."),
+            R("GET", "/analysis",
+                "Monthly-normalized budget breakdown for the active plan or the real budget.",
+                "none",
+                "none",
+                "200 analysis."),
+
+            R("POST", "/bank-transactions/ingest",
+                "Idempotent upsert by (workspace, providerTxnId). Pending rows are stored and never matched. Max 1000.",
+                "removePendingOlderThanDays: int 0-3650, default 10. Deletes stale unmatched pending rows in this workspace.",
+                IngestBody,
+                "200 ingest result. 400 when accountId is not a real-budget account in this workspace, or the batch is too large."),
+            R("GET", "/bank-transactions",
+                "Newest posted date first. Each row includes its Applied or Proposed match when it has one.",
+                "from: date?. to: date?. accountId: int?. pending: bool?. matched: bool?. limit: int default 200, max 1000.",
+                "none",
+                "200 transaction array."),
+            R("POST", "/bank-transactions/match",
+                "Match posted debits to real-budget expense occurrences. dryRun writes nothing. X-Budget-Plan other than real is 400.",
+                "dryRun: bool default false. from: date default UTC today-10. to: date default UTC today. Range max 120 days.",
+                "none",
+                "200 match run: matches, amountUpdates, amountProposals, unmatchedOccurrences. 400 on a plan header or a range over 120 days."),
+
+            R("GET", "/matches",
+                "Matches in this workspace.",
+                "status: Applied|Proposed|Rejected|Undone. from: date?. to: date? (occurrence dates).",
+                "none",
+                "200 match array."),
+            R("GET", "/matches/{id}",
+                "One match. 404 outside this workspace.",
+                "none",
+                "none",
+                "200 match, or 404."),
+            R("POST", "/matches",
+                "Manually link a posted transaction to an expense occurrence. Kind Manual. Applied. Pending cannot be linked. A rejected triple may be linked.",
+                "none",
+                "bankTransactionId: int required. expenseId: int required. occurrenceDate: date required.",
+                "201 match and Location. 400 on a plan header or a pending transaction."),
+            R("POST", "/matches/{id}/confirm",
+                "Proposed becomes Applied and the occurrence is skipped. A match with no name signal stores a descriptor on matchAlias. updateAmount true is allowed only when note is \"amount differs\".",
+                "none. X-Budget-Plan other than real is 400.",
+                "Optional { updateAmount: bool }. Empty body means updateAmount false.",
+                "200 match, 404, or 400."),
+            R("POST", "/matches/{id}/reject",
+                "Proposed becomes Rejected and that triple is not proposed again.",
+                "none. X-Budget-Plan other than real is 400.",
+                "none",
+                "200 match, 404, or 400."),
+            R("POST", "/matches/{id}/undo",
+                "Applied becomes Undone. Unskip runs only when this match created the skip.",
+                "none. X-Budget-Plan other than real is 400.",
+                "none",
+                "200 match, 404, or 400.")
+        ];
+    }
+}
+
+public sealed record OnboardingRoute(
+    string Method,
+    string Path,
+    string Summary,
+    string Auth,
+    string Query,
+    string Body,
+    string Responses);

@@ -188,7 +188,11 @@ Core (entities + ports)
 
 A versioned JSON API so an agent with a user's API key can do the budget work the UI does: accounts (all four types, including credit-card and loan fields and balance updates), expenses, incomes, transfers, categories, plans and their overlays, projections, analysis, the Accounts-page overdraft forecast, and bank-transaction ingest plus matching. Endpoints call Application services. They do not reimplement plan rules, balance math, the projection, or the match rules.
 
-Curl examples and the endpoint table: `docs/API.md`. The machine-readable contract is `GET /api/v1/openapi.json` (anonymous). Every other `/api` route requires a key.
+**New agents start at `GET /api/v1/onboarding` (no API key).** It describes the app, the signed-in `/api-keys` steps for creating a key, every `/api/v1` route, and how to push balances and bank transactions in. `?format=markdown` or `Accept: text/markdown` returns `text/markdown; charset=utf-8` rendered from the same object as the JSON. A valid key adds `connection` with `keyValid`, `workspaceId`, and `workspaceName` only. An invalid key does not 401; the body stays anonymous and has no `connection`. The handler does not set `IWorkspaceContext`. `ApiWorkspaceMiddleware` skips `/api/v1/onboarding` the same way it skips OpenAPI, so `X-Budget-Plan` is ignored and no tenant query runs on the anonymous path. A presented key is checked with `IApiKeyService.AuthenticateAsync` (hash lookup, then the workspace name). Only a usable key adds `connection`.
+
+The route list is `OnboardingCatalog` in the Web project. Adding a `/api/v1` route requires a catalog row in the same change. `ApiOnboardingTests` fails if any registered `/api/v1` route other than `openapi.json` is missing from the catalog, or if the catalog lists a route that is not registered.
+
+Curl examples and the endpoint table: `docs/API.md`. The machine-readable contract is `GET /api/v1/openapi.json` (anonymous). `GET /api/v1/onboarding` is the other anonymous `/api` route. Every other `/api` route requires a key.
 
 ### Auth
 
@@ -204,7 +208,7 @@ Each key belongs to one workspace (`ApiKey.WorkspaceId`). `ApiKeySecrets` genera
 
 Send `X-Api-Key` or `Authorization: Bearer`. The `ApiKey` authorization policy names that scheme only, so a missing key is 401 JSON and not a redirect to `/login`. Cookie auth (`budget.auth`, `IdentityConstants.ApplicationScheme`) is unchanged and is not accepted on `/api`. A revoked key, an unknown key, or a key that fails the owner checks above is rejected. Cross-workspace ids are invisible to the query filters and return 404. Skip, unskip, lock, and unlock also return 404 when the expense, income, or transfer is not in the key's workspace and active plan. The endpoint checks existence; `ProjectionService` is unchanged.
 
-`GET /api/v1/openapi.json` is the exception: it exposes no workspace data.
+`GET /api/v1/openapi.json` and `GET /api/v1/onboarding` are the exceptions: they expose no workspace data. Onboarding may add the key's workspace id and name when the key is valid. It never returns accounts, expenses, the key, or a secret.
 
 ### Conventions
 
@@ -247,7 +251,7 @@ Estimate expenses match only by alias, at any amount, and are never amount-updat
 | Ports | `IApiKeyRepository`, `IApiKeyUserLookup` in Core |
 | Use case | `IApiKeyService` / `ApiKeyService`, `ApiKeySecrets`, `AccountBalanceRules`; `IBankTransactionService`, `ITransactionMatchService`, `TransactionMatchRules` |
 | Persistence | `ApiKeyRepository`, `ApiKeyUserLookup`, migrations `AddApiKeys` then `AddApiKeyWorkspaceScope`; `BankTransactions`, `TransactionMatches`, `ExpenseAmountHistories`, migration `AddBankTransactionMatching` |
-| HTTP | `BudgetApp.Web/Api/` (handler, middleware, filters) and `BudgetApp.Web/Api/V1/` (routes, models) |
+| HTTP | `BudgetApp.Web/Api/` (handler, middleware, filters) and `BudgetApp.Web/Api/V1/` (routes, models). Onboarding: `OnboardingCatalog`, `OnboardingDocumentBuilder`, `OnboardingEndpoints`. `ApiKeyPageCopy` is the source of the API Keys page labels quoted by onboarding. |
 | UI | `/api-keys` (`Components/Pages/ApiKeys.razor`). Nav link for every signed-in user. Admins pick any workspace; owners manage their own; members cannot create or revoke. |
 | Tests | `BudgetApp.Tests/Api/` via `WebApplicationFactory`. Environment `Testing` + `Testing:UseInMemory` + a unique `Testing:DatabaseName` per factory. |
 
@@ -866,7 +870,7 @@ public async Task UserCreatesExpenseAndLinksToAccount_ShouldGenerateProjectedTra
 - ✅ Projection Service: Recurring item-based projections, skip/unskip, account projections, cash flow
 - ✅ Pantry depletion: decay-from-last-count, run-out dates, standing consumption rates, recount/restock, staleness
 - ✅ Recipes: cost per serving, optional-ingredient exclusion, duplicate ingredient lines, scaling by headcount
-- ✅ Agent API: `BudgetApp.Tests/Api` — missing, invalid, and revoked keys; cookie scheme stays the default; workspace isolation; expense CRUD and plan overlay; checking, credit-card, and loan balance updates; admin, owner, and member key management; a key confined to its workspace; API-key callers cannot create or revoke keys; projection skip/unskip/lock/unlock 404 when the item is missing; `LastUsedAt` written at most once a minute; `GET /api/v1/forecast/overdrafts` (401 without a key, workspace isolation, checking `Overdraft`, card `OverLimit`, no-limit card `tracked: false`, inactive accounts excluded, `atRiskOnly`, `X-Budget-Plan`, `daysAhead` default 180 and 1–3650, amounts equal to `GetAllAccountProjectionSummariesAsync`); bank ingest idempotency and workspace account checks; match/confirm/reject/undo; estimate alias vs fixed/unset amount rules; one-to-one dates; the 25% cap and Fixed auto-update; dry run; `X-Budget-Plan` 400; PATCH partial updates
+- ✅ Agent API: `BudgetApp.Tests/Api` — missing, invalid, and revoked keys; cookie scheme stays the default; workspace isolation; expense CRUD and plan overlay; checking, credit-card, and loan balance updates; admin, owner, and member key management; a key confined to its workspace; API-key callers cannot create or revoke keys; projection skip/unskip/lock/unlock 404 when the item is missing; `LastUsedAt` written at most once a minute; `GET /api/v1/forecast/overdrafts` (401 without a key, workspace isolation, checking `Overdraft`, card `OverLimit`, no-limit card `tracked: false`, inactive accounts excluded, `atRiskOnly`, `X-Budget-Plan`, `daysAhead` default 180 and 1–3650, amounts equal to `GetAllAccountProjectionSummariesAsync`); bank ingest idempotency and workspace account checks; match/confirm/reject/undo; estimate alias vs fixed/unset amount rules; one-to-one dates; the 25% cap and Fixed auto-update; dry run; `X-Budget-Plan` 400; PATCH partial updates; `GET /api/v1/onboarding` (anonymous JSON and markdown, PathBase, no tenant leak, valid-key `connection` is workspace id and name only, route-catalog completeness both ways, only `/onboarding` is `AllowAnonymous` among `/api/v1` routes other than OpenAPI, API Keys page labels)
 - ✅ Match rules: `TransactionMatchRulesTests` (name score, classify, cadence, alias append)
 - 🔄 **Need to add**: Plaid integration tests, balance sync workflows, UI component tests
 
