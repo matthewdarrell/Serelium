@@ -72,6 +72,8 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<TransactionMatch> TransactionMatches { get; set; }
     public DbSet<ExpenseAmountHistory> ExpenseAmountHistories { get; set; }
 
+    public DbSet<FeedbackItem> FeedbackItems { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -612,6 +614,22 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
+        modelBuilder.Entity<FeedbackItem>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Type).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Source).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Title).IsRequired().HasMaxLength(150);
+            entity.Property(e => e.Description).IsRequired().HasMaxLength(4000);
+            entity.Property(e => e.Severity).HasMaxLength(20);
+            entity.Property(e => e.Context).HasMaxLength(1000);
+            entity.Property(e => e.AgentName).HasMaxLength(100);
+            entity.Property(e => e.SubmittedByUserId).HasMaxLength(450);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20).HasDefaultValue(FeedbackKinds.New);
+            entity.Property(e => e.AdminNote).HasMaxLength(2000);
+            entity.HasIndex(e => new { e.WorkspaceId, e.CreatedUtc });
+        });
+
         // Workspace FK + index on every tenant table (skip TPT subclasses; they share Account).
         foreach (var entityType in modelBuilder.Model.GetEntityTypes().ToList())
         {
@@ -686,6 +704,8 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>
         modelBuilder.Entity<TransactionMatch>().HasQueryFilter(e =>
             CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
         modelBuilder.Entity<ExpenseAmountHistory>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
+        modelBuilder.Entity<FeedbackItem>().HasQueryFilter(e =>
             CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
     }
 

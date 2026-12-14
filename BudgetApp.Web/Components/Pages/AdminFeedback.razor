@@ -1,0 +1,164 @@
+@page "/admin/feedback"
+@attribute [Authorize(Policy = AppPolicies.SystemAdmin)]
+@using BudgetApp.Application.DTOs
+@using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Common
+@using BudgetApp.Core.Interfaces
+@inject IFeedbackService Feedback
+@inject IWorkspaceContext Workspace
+@rendermode InteractiveServer
+
+<PageTitle>Admin — Feedback</PageTitle>
+
+@if (!Workspace.IsSystemAdmin)
+{
+    <p>System admin only.</p>
+}
+else
+{
+    <div class="container-fluid">
+        <h1>Feedback</h1>
+        <p class="text-secondary">Submissions from every workspace. Status and the admin note are changed here. The API cannot change them.</p>
+
+        @if (!string.IsNullOrEmpty(error))
+        {
+            <div class="alert alert-danger">@error</div>
+        }
+        @if (!string.IsNullOrEmpty(success))
+        {
+            <div class="alert alert-success">@success</div>
+        }
+
+        @if (selected != null)
+        {
+            <div class="card mb-4">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <h2 class="h5">@selected.Title</h2>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Close">Close</button>
+                    </div>
+                    <p class="mb-1"><strong>@selected.WorkspaceName</strong> · @selected.Type · @selected.Source · @(selected.Severity ?? "no severity")</p>
+                    <p class="mb-1">@selected.Description</p>
+                    <p class="mb-1"><strong>Context:</strong> @(string.IsNullOrWhiteSpace(selected.Context) ? "—" : selected.Context)</p>
+                    <p class="mb-3"><strong>Agent:</strong> @(string.IsNullOrWhiteSpace(selected.AgentName) ? "—" : selected.AgentName)</p>
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-3">
+                            <label class="form-label">Status</label>
+                            <select class="form-select" @bind="editStatus">
+                                @foreach (var status in FeedbackKinds.Statuses)
+                                {
+                                    <option value="@status">@status</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Admin note</label>
+                            <textarea class="form-control" rows="2" @bind="editNote"></textarea>
+                        </div>
+                        <div class="col-12 col-md-auto">
+                            <button class="btn btn-primary w-100" @onclick="SaveAsync">Save</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <table class="table table-hover">
+            <thead>
+                <tr>
+                    <th>Workspace</th>
+                    <th>Type</th>
+                    <th>Source</th>
+                    <th>Severity</th>
+                    <th>Title</th>
+                    <th>Status</th>
+                    <th>Created (UTC)</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (items.Count == 0)
+                {
+                    <tr>
+                        <td colspan="8" class="text-secondary">No feedback yet.</td>
+                    </tr>
+                }
+                @foreach (var item in items)
+                {
+                    <tr>
+                        <td>@item.WorkspaceName</td>
+                        <td>@item.Type</td>
+                        <td>@item.Source</td>
+                        <td>@(item.Severity ?? "")</td>
+                        <td>@item.Title</td>
+                        <td>@item.Status</td>
+                        <td>@item.CreatedUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => Open(item)">View</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private List<FeedbackAdminItem> items = new();
+    private FeedbackAdminItem? selected;
+    private string editStatus = FeedbackKinds.New;
+    private string editNote = "";
+    private string? error;
+    private string? success;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Workspace.IsSystemAdmin)
+            return;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        items = (await Feedback.ListForAdminAsync()).ToList();
+    }
+
+    private void Open(FeedbackAdminItem item)
+    {
+        error = success = null;
+        selected = item;
+        editStatus = item.Status;
+        editNote = item.AdminNote ?? "";
+    }
+
+    private void Close()
+    {
+        selected = null;
+        editNote = "";
+    }
+
+    private async Task SaveAsync()
+    {
+        if (selected == null)
+            return;
+
+        error = success = null;
+        var id = selected.Id;
+        try
+        {
+            await Feedback.UpdateForAdminAsync(id, editStatus, editNote);
+            success = "Saved.";
+            await ReloadAsync();
+            selected = items.FirstOrDefault(item => item.Id == id);
+            if (selected != null)
+            {
+                editStatus = selected.Status;
+                editNote = selected.AdminNote ?? "";
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+}

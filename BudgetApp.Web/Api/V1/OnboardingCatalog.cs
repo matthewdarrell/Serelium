@@ -340,7 +340,23 @@ public static class OnboardingCatalog
                 "Applied becomes Undone. Unskip runs only when this match created the skip.",
                 "none. X-Budget-Plan other than real is 400.",
                 "none",
-                "200 match, 404, or 400.")
+                "200 match, 404, or 400."),
+
+            R("POST", "/feedback",
+                "File a feature request, bug, or complaint for this workspace. Anonymous calls are rejected. Status starts at New and cannot be changed here.",
+                "none",
+                "type: string required (FeatureRequest|Bug|Complaint|Other). source: string required (Agent|User; Agent when the agent raised it, User when the user did). title: string required max 150. description: string required max 4000. severity: string? (Low|Medium|High|Critical). context: string? max 1000 (endpoint or request id). agentName: string? max 100. Strings are trimmed. A title or description that contains an API key (bgt_ plus 20 or more url-safe characters) is rejected and not stored.",
+                "201 feedback item and Location. 400 validation (bad enum, missing or too-long field, or a secret in title or description). 409 when this workspace already submitted the same type, title, and description within 24 hours (the existing id is in the problem detail; the row is not duplicated). 429 when this workspace has 20 submissions in the rolling hour or 200 in the rolling 24 hours. The response never includes submittedByUserId, apiKeyId, or adminNote."),
+            R("GET", "/feedback",
+                "This workspace's feedback, newest first, including status. There is no way to change status on the API.",
+                "status: New|Triaged|Planned|Done|WontFix, optional. Unknown is 400. limit: int 1-200, default 200. offset: int >= 0, default 0.",
+                "none",
+                "200 array of { id, workspaceId, type, source, title, description, severity, context, agentName, status, createdUtc, updatedUtc }. No submittedByUserId, apiKeyId, or adminNote. 400 on a bad status, limit, or offset."),
+            R("GET", "/feedback/{id}",
+                "One feedback item in this workspace. Another workspace's id is 404.",
+                "none",
+                "none",
+                "200 the same shape as one list item, or 404. No submittedByUserId, apiKeyId, or adminNote. PUT, PATCH, and DELETE are not registered.")
         ];
     }
 }
