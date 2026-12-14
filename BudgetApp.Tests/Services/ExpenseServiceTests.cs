@@ -1,4 +1,5 @@
 using BudgetApp.Application.Services;
+using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Enums;
 using BudgetApp.Core.Interfaces;
@@ -198,6 +199,48 @@ public class ExpenseServiceTests : IDisposable
         Assert.Equal("Rent (Updated)", updated.Name);
         Assert.NotNull(updated.UpdatedDate);
         Assert.Equal(DateTimeKind.Utc, updated.UpdatedDate.Value.Kind);
+    }
+
+    [Fact]
+    public async Task UserUpdatesExpense_CopyThatCarriesMatchFields_ShouldKeepThem()
+    {
+        // Arrange - a stored expense already has a policy and an alias
+        var category = await CreateCategoryAsync();
+        var created = await CreateExpenseAsync(category, name: "Rent", amount: 1500m);
+        created.AmountPolicy = AmountPolicies.Fixed;
+        created.MatchAlias = "BILT CARD HOUSING";
+        await _expenseService.UpdateExpenseAsync(created);
+
+        // Act - the same shape as the expenses page: a fresh copy that carries both fields
+        var copy = new Expense
+        {
+            Id = created.Id,
+            Name = created.Name,
+            Description = created.Description,
+            CategoryId = created.CategoryId,
+            Amount = 1600m,
+            StartDate = created.StartDate,
+            EndDate = created.EndDate,
+            Frequency = created.Frequency,
+            FrequencyInterval = created.FrequencyInterval,
+            ExpenseType = created.ExpenseType,
+            PaymentAccountId = created.PaymentAccountId,
+            AutoPay = created.AutoPay,
+            IsActive = created.IsActive,
+            AmountPolicy = created.AmountPolicy,
+            MatchAlias = created.MatchAlias
+        };
+        var updated = await _expenseService.UpdateExpenseAsync(copy);
+
+        // Assert - amount changes; policy and alias stay on the real row
+        Assert.Equal(1600m, updated.Amount);
+        Assert.Equal(AmountPolicies.Fixed, updated.AmountPolicy);
+        Assert.Equal("BILT CARD HOUSING", updated.MatchAlias);
+
+        var reloaded = await _expenseService.GetExpenseByIdAsync(created.Id);
+        Assert.NotNull(reloaded);
+        Assert.Equal(AmountPolicies.Fixed, reloaded.AmountPolicy);
+        Assert.Equal("BILT CARD HOUSING", reloaded.MatchAlias);
     }
 
     [Fact]

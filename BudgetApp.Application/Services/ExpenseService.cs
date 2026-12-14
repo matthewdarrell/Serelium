@@ -66,6 +66,10 @@ public class ExpenseService : IExpenseService
         return created;
     }
 
+    /// <summary>
+    /// Callers must pass the current <see cref="Expense.AmountPolicy"/> and
+    /// <see cref="Expense.MatchAlias"/>. Both are copied onto the real row even during a plan edit.
+    /// </summary>
     public async Task<Expense> UpdateExpenseAsync(Expense expense)
     {
         var existing = await _unitOfWork.Expenses.GetByIdAsync(expense.Id);
@@ -369,6 +373,7 @@ public class ExpenseService : IExpenseService
     /// <summary>
     /// Amount policy and match alias are real-budget columns. A plan edit still writes
     /// them onto the real row; they are intentionally absent from ExpenseOverride.
+    /// Incoming values replace the stored ones, including a default of Unset and a null alias.
     /// </summary>
     private static void ApplyMatchFields(Expense target, Expense incoming)
     {
