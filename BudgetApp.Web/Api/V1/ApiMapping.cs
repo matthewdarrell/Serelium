@@ -1,4 +1,5 @@
 using BudgetApp.Application.Interfaces;
+using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Enums;
 
@@ -152,7 +153,16 @@ internal static class ApiMapping
         };
     }
 
-    public static Expense BuildExpense(ExpenseWriteRequest request, int id = 0) => new()
+    /// <param name="keepMatchFieldsWhenNull">
+    /// PUT and POST: a null amount policy or match alias keeps the stored value
+    /// (POST with neither defaults policy to Unset). PATCH passes false so an
+    /// explicit null match alias clears it.
+    /// </param>
+    public static Expense BuildExpense(
+        ExpenseWriteRequest request,
+        int id = 0,
+        Expense? existing = null,
+        bool keepMatchFieldsWhenNull = true) => new()
     {
         Id = id,
         Name = request.Name.Trim(),
@@ -166,8 +176,82 @@ internal static class ApiMapping
         AutoPay = request.AutoPay,
         CategoryId = request.CategoryId,
         PaymentAccountId = request.PaymentAccountId,
-        IsActive = request.IsActive
+        IsActive = request.IsActive,
+        AmountPolicy = ResolvePolicy(request.AmountPolicy, existing, keepMatchFieldsWhenNull),
+        MatchAlias = ResolveAlias(request.MatchAlias, existing, keepMatchFieldsWhenNull)
     };
+
+    public static ExpenseWriteRequest ToExpenseWrite(Expense expense) => new()
+    {
+        Name = expense.Name,
+        Description = expense.Description,
+        Amount = expense.Amount,
+        StartDate = expense.StartDate,
+        EndDate = expense.EndDate,
+        Frequency = expense.Frequency,
+        FrequencyInterval = expense.FrequencyInterval,
+        ExpenseType = expense.ExpenseType,
+        AutoPay = expense.AutoPay,
+        CategoryId = expense.CategoryId,
+        PaymentAccountId = expense.PaymentAccountId,
+        IsActive = expense.IsActive,
+        AmountPolicy = expense.AmountPolicy,
+        MatchAlias = expense.MatchAlias
+    };
+
+    public static AccountWriteRequest ToAccountWrite(Account account)
+    {
+        var request = new AccountWriteRequest
+        {
+            Type = AccountTypeName(account),
+            Name = account.Name,
+            Description = account.Description,
+            Balance = account.Balance,
+            IsActive = account.IsActive
+        };
+
+        if (account is CreditCardAccount card)
+        {
+            request.CreditLimit = card.CreditLimit;
+            request.CurrentBalance = card.CurrentBalance;
+            request.StatementBalance = card.StatementBalance;
+            request.LastStatementDate = card.LastStatementDate;
+            request.PaymentDate = card.PaymentDate;
+            request.StatementDay = card.StatementDay;
+            request.AutoPay = card.AutoPay;
+            request.FixedRemaining = card.FixedRemaining;
+            request.FlexibleRemaining = card.FlexibleRemaining;
+            request.PaymentsPending = card.PaymentsPending;
+        }
+        else if (account is LoanAccount loan)
+        {
+            request.LoanBalance = loan.LoanBalance;
+            request.MonthlyPayment = loan.MonthlyPayment;
+            request.InterestRate = loan.InterestRate;
+            request.LoanPaymentDay = loan.PaymentDay;
+            request.PaymentAccountId = loan.PaymentAccountId;
+        }
+
+        return request;
+    }
+
+    private static string ResolvePolicy(string? requested, Expense? existing, bool keepWhenNull)
+    {
+        var canonical = AmountPolicies.Canonical(requested);
+        if (canonical != null)
+            return canonical;
+        if (keepWhenNull)
+            return string.IsNullOrWhiteSpace(existing?.AmountPolicy) ? AmountPolicies.Unset : existing!.AmountPolicy;
+        return AmountPolicies.Unset;
+    }
+
+    private static string? ResolveAlias(string? requested, Expense? existing, bool keepWhenNull)
+    {
+        if (requested == null)
+            return keepWhenNull ? existing?.MatchAlias : null;
+        var trimmed = requested.Trim();
+        return trimmed.Length == 0 ? null : trimmed;
+    }
 
     public static Income BuildIncome(IncomeWriteRequest request, int id = 0) => new()
     {
@@ -223,6 +307,8 @@ internal static class ApiMapping
         CategoryId = expense.CategoryId,
         BudgetPlanId = expense.BudgetPlanId,
         ExpenseType = expense.ExpenseType,
+        AmountPolicy = string.IsNullOrWhiteSpace(expense.AmountPolicy) ? AmountPolicies.Unset : expense.AmountPolicy,
+        MatchAlias = expense.MatchAlias,
         PaymentAccountId = expense.PaymentAccountId
     };
 

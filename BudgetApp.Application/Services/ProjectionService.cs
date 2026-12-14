@@ -804,47 +804,11 @@ public class ProjectionService : IProjectionService
     }
 
     /// <summary>
-    /// Calculates all occurrence dates for a recurring item within a date range
+    /// Occurrence dates for a recurring item. Delegates to <see cref="RecurrenceCalculator.OccurrenceDates"/>
+    /// so bank-transaction matching cannot drift from the projection.
     /// </summary>
-    private List<DateTime> CalculateOccurrenceDates(DateTime startDate, DateTime? endDate, string frequency, int? interval, DateTime rangeStart, DateTime rangeEnd)
-    {
-        var dates = new List<DateTime>();
-
-        // For one-time items (empty/null frequency), only return the start date if it's in range
-        if (string.IsNullOrWhiteSpace(frequency))
-        {
-            if (startDate >= rangeStart && startDate <= rangeEnd)
-            {
-                // Only add if not past the end date (if specified)
-                if (!endDate.HasValue || startDate <= endDate.Value)
-                {
-                    dates.Add(startDate);
-                }
-            }
-            return dates;
-        }
-
-        var currentDate = startDate;
-
-        // If the recurring item starts before our range, fast-forward to the first occurrence in range
-        while (currentDate < rangeStart)
-        {
-            currentDate = RecurrenceCalculator.NextOccurrence(currentDate, frequency, interval);
-        }
-
-        // Generate dates within the range
-        while (currentDate <= rangeEnd)
-        {
-            // Stop if we've passed the end date of the recurring item
-            if (endDate.HasValue && currentDate > endDate.Value)
-                break;
-
-            dates.Add(currentDate);
-            currentDate = RecurrenceCalculator.NextOccurrence(currentDate, frequency, interval);
-        }
-
-        return dates;
-    }
+    private static List<DateTime> CalculateOccurrenceDates(DateTime startDate, DateTime? endDate, string frequency, int? interval, DateTime rangeStart, DateTime rangeEnd)
+        => RecurrenceCalculator.OccurrenceDates(startDate, endDate, frequency, interval, rangeStart, rangeEnd);
 
     /// <summary>
     /// Calculates the projected debt (CurrentBalance) for a credit card at a specific date

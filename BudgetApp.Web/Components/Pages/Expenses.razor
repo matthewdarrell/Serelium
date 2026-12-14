@@ -732,7 +732,9 @@
             FrequencyInterval = expense.FrequencyInterval,
             PaymentAccountId = expense.PaymentAccountId,
             AutoPay = expense.AutoPay,
-            IsActive = expense.IsActive
+            IsActive = expense.IsActive,
+            AmountPolicy = expense.AmountPolicy,
+            MatchAlias = expense.MatchAlias
         };
         customFrequency = expense.FrequencyInterval is > 1;
         showExpenseModal = true;
@@ -741,7 +743,8 @@
 
     private void ShowDuplicateExpenseModal(Expense expense)
     {
-        // Copy all fields but leave Id = 0 so Save routes to Create (a new expense)
+        // Copy all fields but leave Id = 0 so Save routes to Create (a new expense).
+        // AmountPolicy and MatchAlias must be copied: Create normalizes a missing policy to Unset.
         editingExpense = new Expense
         {
             Name = $"Copy of {expense.Name}",
@@ -754,7 +757,9 @@
             FrequencyInterval = expense.FrequencyInterval,
             PaymentAccountId = expense.PaymentAccountId,
             AutoPay = expense.AutoPay,
-            IsActive = expense.IsActive
+            IsActive = expense.IsActive,
+            AmountPolicy = expense.AmountPolicy,
+            MatchAlias = expense.MatchAlias
         };
         customFrequency = expense.FrequencyInterval is > 1;
         showExpenseModal = true;

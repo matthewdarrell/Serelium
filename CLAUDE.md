@@ -6,10 +6,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 BudgetApp is a **projection-only** personal finance management application built with .NET 9 and Blazor Server. It calculates future balance projections from recurring items (Expenses, Incomes, Transfers, Loans) and syncs current balances from Plaid.
 
-**Key Philosophy**: This app does NOT track individual transactions. It only projects future balances based on:
+**Key Philosophy**: The app projects future balances. It does not keep a full spending ledger. Balances come from:
 1. Current account balances (synced from Plaid)
 2. Recurring financial items (expenses, income, transfers, loans)
 3. On-demand calculations (nothing is pre-generated or cached)
+
+A separate feed stores bank and card transactions posted by an outside script. Those rows are matched to expense occurrences so a real charge can check that occurrence off and keep a fixed bill amount current. See **Bank transaction matching** in the Agent API section.
 
 ## Architecture
 
@@ -180,11 +182,11 @@ Core (entities + ports)
 - Data Services: `IImportExportService`, `IApiKeyService`
 - Plaid Services: `IPlaidService`, `IBalanceSyncService`
 
-**IMPORTANT**: There is NO TransactionService - this is a projection-only app that does not track individual transactions.
+**IMPORTANT**: There is no legacy `TransactionService`. Projected occurrences are still calculated on demand and are not stored as `Transaction` rows. Bank charges from an outside feed live in `BankTransaction` and are matched by `ITransactionMatchService` / `IBankTransactionService`.
 
 ## Agent API (`/api/v1`)
 
-A versioned JSON API so an agent with a user's API key can do the budget work the UI does: accounts (all four types, including credit-card and loan fields and balance updates), expenses, incomes, transfers, categories, plans and their overlays, projections, analysis, and the Accounts-page overdraft forecast. Endpoints call Application services. They do not reimplement plan rules, balance math, or the projection.
+A versioned JSON API so an agent with a user's API key can do the budget work the UI does: accounts (all four types, including credit-card and loan fields and balance updates), expenses, incomes, transfers, categories, plans and their overlays, projections, analysis, the Accounts-page overdraft forecast, and bank-transaction ingest plus matching. Endpoints call Application services. They do not reimplement plan rules, balance math, the projection, or the match rules.
 
 Curl examples and the endpoint table: `docs/API.md`. The machine-readable contract is `GET /api/v1/openapi.json` (anonymous). Every other `/api` route requires a key.
 
@@ -223,14 +225,28 @@ Checking and savings: the summary starts at the cash balance and `riskKind` is `
 
 What that one call counts: `GenerateProjectedTransactionsInMemory` builds occurrences from 7 days before today through today + `daysAhead` (the look-back lets a dynamic card payment see a statement close that already happened). The summary walk then keeps transactions dated from today through the horizon and drops `StatementClose` rows. Those rows are markers for the statement-balance simulation, not amounts. Included: active expenses, incomes, both sides of transfers (card payments are transfers), and each loan's amortization payment posted on the loan account. Skipped occurrences are omitted. A locked transfer side uses the locked amount. `X-Budget-Plan` is set before the call, so the overlay applies. Real-budget skips and locks are inherited into a plan. The loan payment is not also deducted from `PaymentAccountId` by this generator.
 
+### Bank transaction matching
+
+`POST /api/v1/bank-transactions/ingest` upserts rows by `(workspace, providerTxnId)` (max 1000). Pending rows are stored and never matched. `removePendingOlderThanDays` (default 10) deletes stale unmatched pending rows. `accountId` must be a real-budget account in the caller's workspace.
+
+`POST /api/v1/bank-transactions/match` runs only on the real budget. A non-real `X-Budget-Plan` is 400 on match, confirm, reject, undo, and manual link. The same 400 is thrown inside `TransactionMatchService` if a plan is already active. Occurrence dates come from `RecurrenceCalculator.OccurrenceDates`, which `ProjectionService` also calls. An Applied match checks the occurrence off with `SkipProjectedItemAsync` (`Reason` `auto-match <providerTxnId>`). `recurringItemExceptionId` is set only when that call created the skip. Undo unskips only in that case.
+
+`Expense.AmountPolicy` (`Fixed`, `Estimate`, `Unset`, default `Unset`) and `Expense.MatchAlias` (pipe-separated bank fragments, max 200) are real-budget columns. They are not on `ExpenseOverride`. `PUT /expenses/{id}` keeps them when the body omits them. `PATCH /expenses/{id}` and `PATCH /accounts/{id}` change only properties present in the JSON. Explicit null clears a nullable field. A real-budget PATCH that changes `amount` writes `ExpenseAmountHistory` with source `Manual`.
+
+`ExpenseService.UpdateExpenseAsync` is not a partial update. It copies `AmountPolicy` and `MatchAlias` from the incoming expense onto the real row, including when a plan is active. Callers that build a new `Expense` must pass the current values, or the save resets policy to `Unset` and clears the alias. The expenses page edit and duplicate modals copy both. Inline category and payment-account edits pass the loaded row, which already has them. Applying a plan copies only override fields and leaves the two columns. JSON export serializes the full expense, so both fields round-trip; an older file that omits them imports as `Unset` and null. The expenses TSV bulk import only inserts new rows and has no columns for them, so those new rows stay `Unset` with no alias.
+
+Estimate expenses match only by alias, at any amount, and are never amount-updated. Fixed bills auto-apply an exact name match and a name match within 2%. A name match within 25% past that, and any Unset near match, is Proposed (`amount differs`) until confirm. Two consecutive equal Fixed charges within 25% (monthly, weekly, and shorter — not yearly, quarterly, semiannual, or a 3-month-or-longer interval) update `Expense.Amount` and log source `AutoUpdate`. `dryRun=true` reports the same result and writes nothing.
+
+`GET /expenses/{id}/amount-history` lists those changes. Match items also include `note` and `recurringItemExceptionId`. `expense.amount` on a match is the budgeted figure at classification time. Rules, curl examples, and the unmatched-occurrence window are in `docs/API.md`.
+
 ### Where it lives
 
 | Piece | Location |
 |---|---|
 | Entity | `BudgetApp.Core/Entities/ApiKey.cs` (`WorkspaceId`, `CreatedByUserId`; not `IWorkspaceScoped`, no query filter) |
 | Ports | `IApiKeyRepository`, `IApiKeyUserLookup` in Core |
-| Use case | `IApiKeyService` / `ApiKeyService`, `ApiKeySecrets`, `AccountBalanceRules` |
-| Persistence | `ApiKeyRepository`, `ApiKeyUserLookup`, migrations `AddApiKeys` then `AddApiKeyWorkspaceScope` |
+| Use case | `IApiKeyService` / `ApiKeyService`, `ApiKeySecrets`, `AccountBalanceRules`; `IBankTransactionService`, `ITransactionMatchService`, `TransactionMatchRules` |
+| Persistence | `ApiKeyRepository`, `ApiKeyUserLookup`, migrations `AddApiKeys` then `AddApiKeyWorkspaceScope`; `BankTransactions`, `TransactionMatches`, `ExpenseAmountHistories`, migration `AddBankTransactionMatching` |
 | HTTP | `BudgetApp.Web/Api/` (handler, middleware, filters) and `BudgetApp.Web/Api/V1/` (routes, models) |
 | UI | `/api-keys` (`Components/Pages/ApiKeys.razor`). Nav link for every signed-in user. Admins pick any workspace; owners manage their own; members cannot create or revoke. |
 | Tests | `BudgetApp.Tests/Api/` via `WebApplicationFactory`. Environment `Testing` + `Testing:UseInMemory` + a unique `Testing:DatabaseName` per factory. |
@@ -281,6 +297,7 @@ feature, so recording it as applied is accurate — the database really does alr
 | `AddWorkspacesAndIdentity` | Workspaces, ASP.NET Identity, `WorkspaceId` on tenant tables. |
 | `AddApiKeys` | `ApiKeys` only (`KeyHash` unique, FK to `AspNetUsers` cascade). Additive: no changes to existing tables. `Down` drops `ApiKeys`. |
 | `AddApiKeyWorkspaceScope` | Adds nullable `ApiKeys.WorkspaceId` and `CreatedByUserId`, backfills `CreatedByUserId` from `UserId` and `WorkspaceId` from that user's `AspNetUsers.WorkspaceId`, deletes `ApiKeys` rows that still have no workspace, then makes `WorkspaceId` required (index + restrict FK to `Workspaces`). Keeps `UserId` and its cascade. Additive on top of `AddApiKeys`. `CreatedByUserId` stays nullable and has no FK. |
+| `AddBankTransactionMatching` | Adds `Expenses.AmountPolicy` (`character varying(20)`, not null, default `Unset`) and nullable `Expenses.MatchAlias` (max 200). Creates `BankTransactions`, `TransactionMatches`, and `ExpenseAmountHistories` plus indexes. Unique `(WorkspaceId, ProviderTxnId)`. Filtered unique indexes allow one Applied/Proposed match per transaction and per occurrence. Account FK is SetNull. Match → bank transaction is Restrict. Match → exception is SetNull. History → expense is Cascade. `Up` does not drop or alter existing columns. |
 
 > **History note.** The chain was rebuilt from scratch on 2026-08-02. Every prior migration had been
 > scaffolded against SQLite and emitted SQLite type names (`TEXT`, `INTEGER`) plus
@@ -399,7 +416,7 @@ This helper reconciled three previously-divergent frequency switches (the entity
 
 ## Duplicate Recurring Items
 
-`Expenses.razor`/`Incomes.razor`/`Transfers.razor` have a **Duplicate** action (copy icon) next to Edit/Delete. `DataTableTemplates.ActionButtons<T>` takes an optional `Action<T>? onDuplicate` and renders the third button only when supplied. Each page's `ShowDuplicateXxxModal` mirrors `ShowEditXxxModal` but leaves `Id = 0` (so the existing Save path routes to `CreateXxxAsync`) and prefixes the name with "Copy of ". The modal opens as an "Add" form pre-filled with the source's fields (including `FrequencyInterval`). No service/interface changes — `CreateXxxAsync` already sets `BudgetPlanId` from plan context, so a duplicate lands in the active plan.
+`Expenses.razor`/`Incomes.razor`/`Transfers.razor` have a **Duplicate** action (copy icon) next to Edit/Delete. `DataTableTemplates.ActionButtons<T>` takes an optional `Action<T>? onDuplicate` and renders the third button only when supplied. Each page's `ShowDuplicateXxxModal` mirrors `ShowEditXxxModal` but leaves `Id = 0` (so the existing Save path routes to `CreateXxxAsync`) and prefixes the name with "Copy of ". The modal opens as an "Add" form pre-filled with the source's fields (including `FrequencyInterval`, `AmountPolicy`, and `MatchAlias`). No service/interface changes — `CreateXxxAsync` already sets `BudgetPlanId` from plan context, so a duplicate lands in the active plan.
 
 ## Plaid Integration Entities
 
@@ -849,7 +866,8 @@ public async Task UserCreatesExpenseAndLinksToAccount_ShouldGenerateProjectedTra
 - ✅ Projection Service: Recurring item-based projections, skip/unskip, account projections, cash flow
 - ✅ Pantry depletion: decay-from-last-count, run-out dates, standing consumption rates, recount/restock, staleness
 - ✅ Recipes: cost per serving, optional-ingredient exclusion, duplicate ingredient lines, scaling by headcount
-- ✅ Agent API: `BudgetApp.Tests/Api` — missing, invalid, and revoked keys; cookie scheme stays the default; workspace isolation; expense CRUD and plan overlay; checking, credit-card, and loan balance updates; admin, owner, and member key management; a key confined to its workspace; API-key callers cannot create or revoke keys; projection skip/unskip/lock/unlock 404 when the item is missing; `LastUsedAt` written at most once a minute; `GET /api/v1/forecast/overdrafts` (401 without a key, workspace isolation, checking `Overdraft`, card `OverLimit`, no-limit card `tracked: false`, inactive accounts excluded, `atRiskOnly`, `X-Budget-Plan`, `daysAhead` default 180 and 1–3650, amounts equal to `GetAllAccountProjectionSummariesAsync`)
+- ✅ Agent API: `BudgetApp.Tests/Api` — missing, invalid, and revoked keys; cookie scheme stays the default; workspace isolation; expense CRUD and plan overlay; checking, credit-card, and loan balance updates; admin, owner, and member key management; a key confined to its workspace; API-key callers cannot create or revoke keys; projection skip/unskip/lock/unlock 404 when the item is missing; `LastUsedAt` written at most once a minute; `GET /api/v1/forecast/overdrafts` (401 without a key, workspace isolation, checking `Overdraft`, card `OverLimit`, no-limit card `tracked: false`, inactive accounts excluded, `atRiskOnly`, `X-Budget-Plan`, `daysAhead` default 180 and 1–3650, amounts equal to `GetAllAccountProjectionSummariesAsync`); bank ingest idempotency and workspace account checks; match/confirm/reject/undo; estimate alias vs fixed/unset amount rules; one-to-one dates; the 25% cap and Fixed auto-update; dry run; `X-Budget-Plan` 400; PATCH partial updates
+- ✅ Match rules: `TransactionMatchRulesTests` (name score, classify, cadence, alias append)
 - 🔄 **Need to add**: Plaid integration tests, balance sync workflows, UI component tests
 
 #### Before Committing
@@ -1112,6 +1130,7 @@ warns about it and the results are surprising.
 - **Removed**: Transaction deletion UI from AccountDetail page
 - **Result**: Pure projection-only app - balances updated directly, no transaction tracking
 - **Philosophy**: Use Monarch for spending tracking, use BudgetApp for projection planning
+- **Later addition**: `BankTransaction` matching does not bring `TransactionService` back. It stores an outside feed and skips projected occurrences. It does not write `Transaction` rows.
 
 ### UI Pages and Routes
 - **/** - Dashboard page with summary statistics, Import/Export functionality

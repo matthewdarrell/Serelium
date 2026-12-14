@@ -1,5 +1,9 @@
+using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
+using System.Text.Json;
+using BudgetApp.Application.DTOs;
 using BudgetApp.Application.Interfaces;
+using BudgetApp.Application.Services;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Interfaces;
 using BudgetApp.Web.Api;
@@ -20,6 +24,7 @@ public static class BudgetApiEndpoints
         MapProjections(api);
         MapForecast(api);
         MapAnalysis(api);
+        MapBankTransactions(api);
         return api;
     }
 
@@ -158,6 +163,45 @@ public static class BudgetApiEndpoints
         })
             .WithName("DeleteAccount")
             .WithSummary("Soft-deletes an account (IsActive = false) on the real budget. In a plan, tombstones a real account.");
+
+        accounts.MapPatch("/{id:int}", async (int id, HttpRequest http, IAccountService service) =>
+        {
+            var existing = await service.GetAccountByIdAsync(id);
+            if (existing == null)
+                return ApiProblems.NotFound("Account was not found in this workspace.");
+
+            var body = await ReadObjectAsync(http);
+            var nullProblem = RejectExplicitNulls(body, AccountNonNullable);
+            if (nullProblem != null)
+                return nullProblem;
+
+            AccountWriteRequest merged;
+            try
+            {
+                merged = JsonPatch.Merge(ApiMapping.ToAccountWrite(existing), body);
+            }
+            catch (JsonException ex)
+            {
+                return ApiProblems.BadRequest(ex.Message);
+            }
+
+            var invalid = ValidateObject(merged);
+            if (invalid != null)
+                return invalid;
+            if (!string.Equals(ApiMapping.AccountTypeName(existing), ApiMapping.CanonicalAccountType(merged.Type), StringComparison.Ordinal))
+                return ApiProblems.Validation(nameof(merged.Type), "Account type cannot be changed.");
+            if (merged.PaymentAccountId == id)
+                return ApiProblems.Validation(nameof(merged.PaymentAccountId), "A loan cannot pay itself.");
+
+            var problem = await ValidatePaymentAccount(merged.PaymentAccountId, service);
+            if (problem != null)
+                return problem;
+
+            var updated = await service.UpdateAccountAsync(ApiMapping.BuildAccount(merged, id));
+            return Results.Ok(ApiMapping.Account(updated));
+        })
+            .WithName("PatchAccount")
+            .WithSummary("Partial update. Only properties present in the JSON body change. Explicit null clears a nullable field. Type cannot change.");
     }
 
     private static void MapCategories(RouteGroupBuilder api)
@@ -239,9 +283,68 @@ public static class BudgetApiEndpoints
             if (problem != null)
                 return problem;
 
-            var updated = await service.UpdateExpenseAsync(ApiMapping.BuildExpense(request, id));
+            var updated = await service.UpdateExpenseAsync(ApiMapping.BuildExpense(request, id, existing));
             return Results.Ok(ApiMapping.Expense(updated));
-        }).WithName("UpdateExpense");
+        }).WithName("UpdateExpense")
+          .WithSummary("Replaces editable fields. Omitting amountPolicy or matchAlias keeps the stored values.");
+
+        expenses.MapPatch("/{id:int}", async (
+            int id,
+            HttpRequest http,
+            IExpenseService service,
+            ICategoryService categories,
+            IAccountService accounts,
+            ITransactionMatchService history,
+            IPlanContextService plans) =>
+        {
+            var existing = await service.GetExpenseByIdAsync(id);
+            if (existing == null)
+                return ApiProblems.NotFound("Expense was not found in this workspace.");
+
+            var body = await ReadObjectAsync(http);
+            if (JsonPatch.IsNull(body, "amountPolicy"))
+                return ApiProblems.Validation("amountPolicy", "Amount policy cannot be null. Use Fixed, Estimate, or Unset.");
+
+            var nullProblem = RejectExplicitNulls(body, ExpenseNonNullable);
+            if (nullProblem != null)
+                return nullProblem;
+
+            ExpenseWriteRequest merged;
+            try
+            {
+                merged = JsonPatch.Merge(ApiMapping.ToExpenseWrite(existing), body);
+            }
+            catch (JsonException ex)
+            {
+                return ApiProblems.BadRequest(ex.Message);
+            }
+
+            var invalid = ValidateObject(merged);
+            if (invalid != null)
+                return invalid;
+
+            var problem = await ValidateCategoryAndAccount(merged.CategoryId, merged.PaymentAccountId, "paymentAccountId", categories, accounts);
+            if (problem != null)
+                return problem;
+
+            var oldAmount = existing.Amount;
+            var updated = await service.UpdateExpenseAsync(ApiMapping.BuildExpense(merged, id, existing, keepMatchFieldsWhenNull: false));
+            if (plans.ActivePlanId == null && updated.Amount != oldAmount)
+                await history.RecordManualAmountChangeAsync(id, oldAmount, updated.Amount);
+            return Results.Ok(ApiMapping.Expense(updated));
+        })
+            .WithName("PatchExpense")
+            .WithSummary("Partial update. Only properties present in the JSON body change. Explicit null clears nullable fields such as matchAlias, endDate, and paymentAccountId. Amount policy and match alias are stored on the real expense, not the plan overlay. A real-budget amount change is written to amount history.");
+
+        expenses.MapGet("/{id:int}/amount-history", async (int id, ITransactionMatchService history) =>
+        {
+            var rows = await history.GetAmountHistoryAsync(id);
+            return rows == null
+                ? ApiProblems.NotFound("Expense was not found in this workspace.")
+                : Results.Ok(rows);
+        })
+            .WithName("GetExpenseAmountHistory")
+            .WithSummary("Amount changes recorded for this expense: auto-update, an accepted proposal, or a real-budget PATCH.");
 
         expenses.MapDelete("/{id:int}", async (int id, IExpenseService service) =>
         {
@@ -677,6 +780,225 @@ public static class BudgetApiEndpoints
         if (accountId is int id && await accounts.GetAccountByIdAsync(id) == null)
             return ApiProblems.Validation(accountField, "Account was not found in this workspace.");
         return null;
+    }
+
+    private static void MapBankTransactions(RouteGroupBuilder api)
+    {
+        var bank = api.MapGroup("/bank-transactions").WithTags("BankTransactions");
+
+        bank.MapPost("/ingest", async (
+            IngestBankTransactionsRequest request,
+            IBankTransactionService service,
+            int removePendingOlderThanDays = 10) =>
+        {
+            if (request.Transactions.Count > BankTransactionService.MaxBatch)
+                return ApiProblems.Validation("transactions", $"At most {BankTransactionService.MaxBatch} transactions per call.");
+
+            var drafts = request.Transactions.Select(row => new BankTransactionDraft(
+                row.ProviderTxnId,
+                row.ProviderAccountId ?? "",
+                row.AccountId,
+                row.Date,
+                row.Amount,
+                row.Name,
+                row.MerchantName,
+                row.CategoryPrimary,
+                row.CategoryDetailed,
+                row.Pending)).ToList();
+
+            return Results.Ok(await service.IngestAsync(drafts, removePendingOlderThanDays));
+        })
+            .WithName("IngestBankTransactions")
+            .WithSummary("Idempotent upsert by provider transaction id. Pending rows are stored and never matched. removePendingOlderThanDays (default 10) deletes stale unmatched pending rows for this workspace.");
+
+        bank.MapGet("/", async (
+            IBankTransactionService service,
+            DateOnly? from,
+            DateOnly? to,
+            int? accountId,
+            bool? pending,
+            bool? matched,
+            int limit = BankTransactionService.DefaultList) =>
+            Results.Ok(await service.ListAsync(from, to, accountId, pending, matched, limit)))
+            .WithName("ListBankTransactions")
+            .WithSummary("Newest posted date first. limit defaults to 200 and cannot exceed 1000. Each row includes its Applied or Proposed match when it has one.");
+
+        bank.MapPost("/match", async (
+            ITransactionMatchService service,
+            IPlanContextService plans,
+            bool dryRun = false,
+            DateOnly? from = null,
+            DateOnly? to = null) =>
+        {
+            var rejected = RejectPlanScopedMatch(plans);
+            if (rejected != null)
+                return rejected;
+
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            return Results.Ok(await service.MatchAsync(from ?? today.AddDays(-10), to ?? today, dryRun));
+        })
+            .WithName("MatchBankTransactions")
+            .WithSummary("Match posted charges to real-budget expense occurrences. dryRun writes nothing. Defaults to the last 10 days through today (UTC), at most 120 days. X-Budget-Plan is rejected.");
+
+        var matches = api.MapGroup("/matches").WithTags("Matches");
+
+        matches.MapGet("/", async (
+            ITransactionMatchService service,
+            string? status,
+            DateOnly? from,
+            DateOnly? to) =>
+            Results.Ok(await service.ListAsync(status, from, to)))
+            .WithName("ListTransactionMatches")
+            .WithSummary("Matches in this workspace. Filter by status (Applied, Proposed, Rejected, Undone) and occurrence date.");
+
+        matches.MapGet("/{id:int}", async (int id, ITransactionMatchService service) =>
+        {
+            var match = await service.GetAsync(id);
+            return match == null
+                ? ApiProblems.NotFound("Match was not found in this workspace.")
+                : Results.Ok(match);
+        }).WithName("GetTransactionMatch");
+
+        matches.MapPost("/{id:int}/confirm", async (
+            int id,
+            HttpRequest http,
+            ITransactionMatchService service,
+            IPlanContextService plans) =>
+        {
+            var rejected = RejectPlanScopedMatch(plans);
+            if (rejected != null)
+                return rejected;
+
+            var updateAmount = false;
+            // Content-Length is often unset (chunked JsonContent). An empty body stays false.
+            if (http.ContentLength is not 0)
+            {
+                using var reader = new StreamReader(http.Body);
+                var text = await reader.ReadToEndAsync();
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    using var document = JsonDocument.Parse(text);
+                    if (document.RootElement.ValueKind != JsonValueKind.Object)
+                        return ApiProblems.BadRequest("JSON body must be an object.");
+                    if (document.RootElement.TryGetProperty("updateAmount", out var value))
+                    {
+                        if (value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                            updateAmount = value.GetBoolean();
+                        else if (value.ValueKind != JsonValueKind.Null)
+                            return ApiProblems.Validation("updateAmount", "updateAmount must be true or false.");
+                    }
+                }
+            }
+
+            var match = await service.ConfirmAsync(id, updateAmount);
+            return match == null
+                ? ApiProblems.NotFound("Match was not found in this workspace.")
+                : Results.Ok(match);
+        })
+            .WithName("ConfirmTransactionMatch")
+            .WithSummary("Proposed becomes Applied and the occurrence is skipped. An amount-only match stores a descriptor alias. Body { updateAmount: true } accepts an amount-differs proposal onto the expense.");
+
+        matches.MapPost("/{id:int}/reject", async (int id, ITransactionMatchService service, IPlanContextService plans) =>
+        {
+            var rejected = RejectPlanScopedMatch(plans);
+            if (rejected != null)
+                return rejected;
+
+            var match = await service.RejectAsync(id);
+            return match == null
+                ? ApiProblems.NotFound("Match was not found in this workspace.")
+                : Results.Ok(match);
+        })
+            .WithName("RejectTransactionMatch")
+            .WithSummary("Proposed becomes Rejected and will not be proposed again.");
+
+        matches.MapPost("/{id:int}/undo", async (int id, ITransactionMatchService service, IPlanContextService plans) =>
+        {
+            var rejected = RejectPlanScopedMatch(plans);
+            if (rejected != null)
+                return rejected;
+
+            var match = await service.UndoAsync(id);
+            return match == null
+                ? ApiProblems.NotFound("Match was not found in this workspace.")
+                : Results.Ok(match);
+        })
+            .WithName("UndoTransactionMatch")
+            .WithSummary("Applied becomes Undone. The skip is removed only when this match created it.");
+
+        matches.MapPost("/", async (ManualMatchRequest request, ITransactionMatchService service, IPlanContextService plans, HttpContext http) =>
+        {
+            var rejected = RejectPlanScopedMatch(plans);
+            if (rejected != null)
+                return rejected;
+
+            var created = await service.LinkManuallyAsync(request.BankTransactionId, request.ExpenseId, request.OccurrenceDate);
+            return Results.Created($"{http.Request.PathBase}/api/v1/matches/{created.MatchId}", created);
+        })
+            .WithName("CreateManualMatch")
+            .WithSummary("Link a posted transaction to an expense occurrence and skip it. Kind is Manual.");
+    }
+
+    private static readonly string[] ExpenseNonNullable =
+    [
+        "name", "amount", "startDate", "categoryId", "autoPay", "isActive"
+    ];
+
+    private static readonly string[] AccountNonNullable =
+    [
+        "name", "type", "balance", "isActive", "currentBalance", "statementBalance",
+        "paymentDate", "statementDay", "autoPay", "fixedRemaining", "flexibleRemaining",
+        "paymentsPending", "loanBalance", "monthlyPayment", "interestRate", "loanPaymentDay"
+    ];
+
+    private static IResult? RejectPlanScopedMatch(IPlanContextService plans)
+    {
+        if (!plans.IsViewingPlan)
+            return null;
+        return ApiProblems.BadRequest(
+            "Bank transaction matching runs against the real budget. Omit X-Budget-Plan or send real.");
+    }
+
+    private static async Task<JsonElement> ReadObjectAsync(HttpRequest http)
+    {
+        using var document = await JsonDocument.ParseAsync(http.Body);
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+            throw new ArgumentException("JSON body must be an object.");
+        return document.RootElement.Clone();
+    }
+
+    private static IResult? RejectExplicitNulls(JsonElement body, IEnumerable<string> names)
+    {
+        foreach (var name in names)
+        {
+            if (JsonPatch.IsNull(body, name))
+                return ApiProblems.Validation(name, $"{name} cannot be null.");
+        }
+        return null;
+    }
+
+    private static IResult? ValidateObject(object model)
+    {
+        var results = new List<ValidationResult>();
+        if (Validator.TryValidateObject(model, new ValidationContext(model), results, validateAllProperties: true))
+            return null;
+
+        var errors = results
+            .SelectMany(result =>
+            {
+                var members = result.MemberNames.Any() ? result.MemberNames : [""];
+                return members.Select(member => (member, result.ErrorMessage ?? "Invalid value."));
+            })
+            .GroupBy(pair => ToCamel(pair.member))
+            .ToDictionary(group => group.Key, group => group.Select(pair => pair.Item2).Distinct().ToArray());
+        return Results.ValidationProblem(errors);
+    }
+
+    private static string ToCamel(string name)
+    {
+        if (string.IsNullOrEmpty(name) || char.IsLower(name[0]))
+            return name;
+        return char.ToLowerInvariant(name[0]) + name[1..];
     }
 
     private static async Task<IResult?> ValidateTransferRefs(

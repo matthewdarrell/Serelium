@@ -312,6 +312,7 @@ public class BudgetPlanService : IBudgetPlanService
                 Name = src.Name, Description = src.Description, Amount = src.Amount,
                 StartDate = src.StartDate, EndDate = src.EndDate,
                 Frequency = src.Frequency, FrequencyInterval = src.FrequencyInterval, ExpenseType = src.ExpenseType,
+                AmountPolicy = src.AmountPolicy, MatchAlias = src.MatchAlias,
                 AutoPay = src.AutoPay, IsActive = src.IsActive,
                 CreatedDate = DateTime.UtcNow,
                 CategoryId = src.CategoryId,
@@ -456,6 +457,7 @@ public class BudgetPlanService : IBudgetPlanService
 
     private static void ApplyExpenseOverrideToReal(Expense real, ExpenseOverride ov)
     {
+        // AmountPolicy and MatchAlias are not on ExpenseOverride. Leave the real row's values.
         var fields = PlanOverlayService.ParseOverriddenFields(ov.OverriddenFields);
         if (fields.Contains(nameof(Expense.Name)) && ov.Name != null) real.Name = ov.Name;
         if (fields.Contains(nameof(Expense.Description)) && ov.Description != null) real.Description = ov.Description;

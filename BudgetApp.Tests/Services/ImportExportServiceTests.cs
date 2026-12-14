@@ -1,6 +1,7 @@
 using System.Text.Json;
 using BudgetApp.Application.DTOs;
 using BudgetApp.Application.Services;
+using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Interfaces;
 using BudgetApp.Infrastructure.Data;
@@ -366,7 +367,9 @@ public class ImportExportServiceTests : IDisposable
             StartDate = new DateTime(2025, 1, 1),
             CategoryId = category.Id,
             PaymentAccountId = checking.Id,
-            IsActive = true
+            IsActive = true,
+            AmountPolicy = AmountPolicies.Fixed,
+            MatchAlias = "BILT CARD HOUSING"
         });
 
         await _unitOfWork.Incomes.AddAsync(new Income
@@ -393,6 +396,8 @@ public class ImportExportServiceTests : IDisposable
         // Verify export contains data
         Assert.Contains("Rent", exportJson);
         Assert.Contains("Salary", exportJson);
+        Assert.Contains("\"amountPolicy\": \"Fixed\"", exportJson);
+        Assert.Contains("BILT CARD HOUSING", exportJson);
 
         // Clear database
         var allAccounts = await _unitOfWork.Accounts.GetAllAsync();
@@ -413,6 +418,8 @@ public class ImportExportServiceTests : IDisposable
         Assert.Single(importedExpenses);
         Assert.Equal("Rent", importedExpenses[0].Name);
         Assert.Equal(1500m, importedExpenses[0].Amount);
+        Assert.Equal(AmountPolicies.Fixed, importedExpenses[0].AmountPolicy);
+        Assert.Equal("BILT CARD HOUSING", importedExpenses[0].MatchAlias);
 
         var importedIncomes = (await _unitOfWork.Incomes.GetAllAsync()).ToList();
         Assert.Single(importedIncomes);
