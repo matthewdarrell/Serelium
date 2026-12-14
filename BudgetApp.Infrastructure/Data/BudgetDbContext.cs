@@ -65,6 +65,8 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<PlaidAccount> PlaidAccounts { get; set; }
     public DbSet<AccountPlaidMapping> AccountPlaidMappings { get; set; }
 
+    public DbSet<ApiKey> ApiKeys { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -516,6 +518,29 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>
             entity.HasOne<Workspace>()
                 .WithMany()
                 .HasForeignKey(u => u.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // API keys are looked up by hash before a workspace filter exists, so this
+        // table has no query filter. WorkspaceId on the row is what confines the key.
+        modelBuilder.Entity<ApiKey>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.UserId).IsRequired().HasMaxLength(450);
+            entity.Property(e => e.CreatedByUserId).HasMaxLength(450);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.KeyPrefix).IsRequired().HasMaxLength(24);
+            entity.Property(e => e.KeyHash).IsRequired().HasMaxLength(64);
+            entity.HasIndex(e => e.KeyHash).IsUnique();
+            entity.HasIndex(e => e.UserId);
+            entity.HasIndex(e => e.WorkspaceId);
+            entity.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Workspace>()
+                .WithMany()
+                .HasForeignKey(e => e.WorkspaceId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 

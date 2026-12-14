@@ -1,5 +1,6 @@
 @page "/loans"
 @using BudgetApp.Application.Interfaces
+@using BudgetApp.Application.Services
 @using BudgetApp.Core.Entities
 @inject ILoanService LoanService
 @inject IAccountService AccountService
@@ -465,8 +466,8 @@
 
         try
         {
-            // Set Balance to negative of LoanBalance (debt is negative)
-            editingLoan.Balance = -editingLoan.LoanBalance;
+            // Balance is the principal negated (debt is negative).
+            AccountBalanceRules.ApplyLoanBalanceSemantics(editingLoan);
             editingLoan.UpdatedDate = DateTime.UtcNow;
 
             if (editingLoan.Id > 0)

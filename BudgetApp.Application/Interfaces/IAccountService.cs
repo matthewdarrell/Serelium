@@ -10,6 +10,21 @@ public interface IAccountService
     Task<Account?> GetAccountWithTransactionsAsync(int id);
     Task<Account> CreateAccountAsync(Account account);
     Task<Account> UpdateAccountAsync(Account account);
+
+    /// <summary>Sets <see cref="Account.Balance"/> on a checking or savings account.</summary>
+    Task<Account?> UpdateCashBalanceAsync(int accountId, decimal balance);
+
+    /// <summary>
+    /// Sets credit-card debt (<see cref="CreditCardAccount.CurrentBalance"/>) and/or statement balance.
+    /// <see cref="Account.Balance"/> is rewritten to available credit.
+    /// </summary>
+    Task<Account?> UpdateCreditCardBalancesAsync(int accountId, decimal? currentBalance, decimal? statementBalance);
+
+    /// <summary>
+    /// Sets <see cref="LoanAccount.LoanBalance"/> and rewrites <see cref="Account.Balance"/> to the negated principal.
+    /// </summary>
+    Task<Account?> UpdateLoanPrincipalAsync(int accountId, decimal loanBalance);
+
     Task DeleteAccountAsync(int id);
     Task<decimal> GetTotalBalanceAsync();
     Task<bool> TransferFundsAsync(int fromAccountId, int toAccountId, decimal amount, string description);

@@ -90,6 +90,7 @@ public class UnitOfWork : IUnitOfWork
         PlaidItems = new PlaidItemRepository(_context);
         PlaidAccounts = new PlaidAccountRepository(_context);
         AccountPlaidMappings = new AccountPlaidMappingRepository(_context);
+        ApiKeys = new ApiKeyRepository(_context);
     }
 
     public IAccountRepository Accounts { get; private set; } = null!;
@@ -111,6 +112,7 @@ public class UnitOfWork : IUnitOfWork
     public IPlaidItemRepository PlaidItems { get; private set; } = null!;
     public IPlaidAccountRepository PlaidAccounts { get; private set; } = null!;
     public IAccountPlaidMappingRepository AccountPlaidMappings { get; private set; } = null!;
+    public IApiKeyRepository ApiKeys { get; private set; } = null!;
 
     public async Task<int> SaveChangesAsync()
     {

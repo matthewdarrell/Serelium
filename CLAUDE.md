@@ -32,10 +32,11 @@ reaches outward.
 
 ### Deployment Options
 
-**PostgreSQL is the only supported database.** There is no SQLite, no local file database, and no
-`dotnet run` workflow — the app only ever runs inside Docker. `Program.cs` calls `UseNpgsql`
-unconditionally and **throws at startup** if `ConnectionStrings:DefaultConnection` is missing, so an
-app can never silently come up against the wrong database.
+**PostgreSQL is the only supported database** for staging and production. There is no SQLite and no
+local file database. The app runs in Docker. `Program.cs` calls `UseNpgsql` and **throws at startup**
+if `ConnectionStrings:DefaultConnection` is missing, unless the host environment is `Testing` and
+`Testing:UseInMemory` is true. That pair is the xUnit `WebApplicationFactory` only. Docker sets
+`Staging` or `Production` and never takes the InMemory path.
 
 **Active plan persistence:** the what-if plan is remembered in cookie `budget.plan`
 (`workspaceId:planId`). Restored in `WorkspaceGate` before pages load so a refresh stays on
@@ -69,7 +70,7 @@ unused **Pay Expense** modal, Dashboard **Quick Actions**, and the **Cash Flow**
 
 **Docker (staging + production)**: Two isolated PostgreSQL-backed stacks run simultaneously on one host from a single parameterized `docker-compose.yml`, fronted by the homelab Caddy reverse proxy (`C:\Users\Matthew\Projects\homelab`). See **Staging + Production (Local Multi-Stack Docker)** below.
 - App container (ASP.NET Core 9) + PostgreSQL 14 Alpine container per stack
-- Persistent named volume per stack (`budget-prod_pgdata` / `budget-staging_pgdata`)
+- Persistent named volumes per stack: Postgres (`budget-prod_pgdata` / `budget-staging_pgdata`) and Data Protection keys (`budget-prod_dataprotection` / `budget-staging_dataprotection`)
 - Automatic health checks and restarts
 
 ### Staging + Production (Local Multi-Stack Docker)
@@ -84,10 +85,12 @@ also on the public hostname. Both are reached through the homelab Caddy reverse 
 | Compose project (`-p`) | `budget-prod` | `budget-staging` |
 | Env file | `.env.prod` | `.env.staging` |
 | Containers | `budget-prod-web`, `budget-prod-db` | `budget-staging-web`, `budget-staging-db` |
-| Volume | `budget-prod_pgdata` | `budget-staging_pgdata` |
+| Volume | `budget-prod_pgdata`, `budget-prod_dataprotection` | `budget-staging_pgdata`, `budget-staging_dataprotection` |
 | `ASPNETCORE_ENVIRONMENT` | `Production` | `Staging` |
 | Proxied URL | `http://budget.local` | `http://staging.budget.local` |
 | Direct host port (fallback) | `http://localhost:8090` | `http://localhost:8091` |
+
+**Data Protection keys.** Identity cookies and antiforgery use ASP.NET Core Data Protection with a stable `SetApplicationName("BudgetApp")`. `docker-compose.yml` sets `DataProtection__KeysPath=/var/budget/dataprotection-keys` and mounts the named volume `dataprotection` there. The compose project name prefixes the volume, same as `pgdata`, so the two stacks do not share a key ring. The Dockerfile creates that directory, `chown`s it to `$APP_UID:app`, and `chmod 700`s it before the publish output is copied. The aspnet image has no `USER`, so the process runs as root and can write the mount; a new volume inherits the directory's owner. The xUnit host (`Testing` + `Testing:UseInMemory`) does not persist keys. If the path is unset outside that host, the ring stays ephemeral so `dotnet ef` and a local process still start. **The first deploy of this change logs every signed-in user out once**: the previous key ring lived only inside the container, and the application name is now explicit. Later container recreates keep the session. Do not delete the `dataprotection` volume; that logs everyone out again.
 
 **How isolation works**: one `docker-compose.yml` template with `${VAR}` interpolation is
 run twice with different `-p <project>` + `--env-file`. The compose project name namespaces
@@ -174,10 +177,54 @@ Core (entities + ports)
 **Service Layer**: Application services contain business logic and use repositories through the Unit of Work pattern:
 - Core Services: `IAccountService`, `ICreditCardService`, `IExpenseService`, `IIncomeService`, `ITransferService`, `IProjectionService`
 - Plan Services: `IBudgetPlanService`, `IBudgetAnalysisService`, `IPlanContextService`
-- Data Services: `IImportExportService`
+- Data Services: `IImportExportService`, `IApiKeyService`
 - Plaid Services: `IPlaidService`, `IBalanceSyncService`
 
 **IMPORTANT**: There is NO TransactionService - this is a projection-only app that does not track individual transactions.
+
+## Agent API (`/api/v1`)
+
+A versioned JSON API so an agent with a user's API key can do the budget work the UI does: accounts (all four types, including credit-card and loan fields and balance updates), expenses, incomes, transfers, categories, plans and their overlays, projections, and analysis. Endpoints call Application services. They do not reimplement plan rules or balance math.
+
+Curl examples and the endpoint table: `docs/API.md`. The machine-readable contract is `GET /api/v1/openapi.json` (anonymous). Every other `/api` route requires a key.
+
+### Auth
+
+Each key belongs to one workspace (`ApiKey.WorkspaceId`). `ApiKeySecrets` generates `bgt_` + 32 random bytes (base64url) and stores SHA-256 hex (`Convert.ToHexString`) plus a 12-character display prefix. The plaintext is returned only from the signed-in `/api-keys` page, which holds it in component state until the user leaves the page or creates another key. It is not written to the database or to browser storage. Revoke sets `RevokedAt`. Lookup is by the unique `KeyHash`, before any workspace filter, so `ApiKey` is not `IWorkspaceScoped`.
+
+**Who may manage keys.** Create and revoke happen only on `/api-keys` with the cookie session. A system admin (`IsSystemAdmin`) picks any workspace. The owner of a workspace (`IsWorkspaceOwner`, and that workspace is theirs) manages keys for their own workspace only. A regular member sees an explanation and cannot create or revoke. `POST /api/v1/api-keys` and `DELETE /api/v1/api-keys/{id}` always return 403 ProblemDetails, including for an unknown id, so a key cannot mint or revoke keys. `GET /api/v1/api-keys` is read-only and lists **only the key's workspace**. It never returns plaintext. A signed-in system admin still sees every workspace's keys on the Blazor page (`ListForActorAsync`). An API key never does, even when the workspace owner is also the system admin.
+
+**Attribution.** A key acts as the **current owner** of its stored workspace. `AuthenticateAsync` loads that owner, and `ApiKeyAuthenticationHandler` copies `workspace_id` and `is_workspace_owner` only. It does not copy `is_system_admin`, so a key for workspace X cannot administer other workspaces. `IWorkspaceContext` therefore has the owner's user id, `IsWorkspaceOwner = true`, and `IsSystemAdmin = false`. Moving the creating user to another workspace does not move the key.
+
+**When the owner or creator changes.** Authentication returns null (401) and leaves the key in place when the workspace is missing, the workspace has no owner, the owner is locked out, or the owner's `WorkspaceId` is no longer the key's workspace. An owner change is picked up on the next request. `CreatedByUserId` records the creator for audit and has no foreign key. `UserId` is still the creator and still cascades from `AspNetUsers` (`AddApiKeys`). The app has no user-delete feature; deleting that Identity user would delete the keys they created. `LastUsedAt` is written at most once a minute (`ApiKeyService.LastUsedWriteInterval`) from the row already loaded during authentication, with no extra read.
+
+`ApiWorkspaceMiddleware` writes `IWorkspaceContext` (and optional `X-Budget-Plan` onto `IPlanContextService`) **before** the endpoint resolves services. `UnitOfWork` is transient and copies those values into its own `DbContext` in the constructor, so an endpoint filter is too late.
+
+Send `X-Api-Key` or `Authorization: Bearer`. The `ApiKey` authorization policy names that scheme only, so a missing key is 401 JSON and not a redirect to `/login`. Cookie auth (`budget.auth`, `IdentityConstants.ApplicationScheme`) is unchanged and is not accepted on `/api`. A revoked key, an unknown key, or a key that fails the owner checks above is rejected. Cross-workspace ids are invisible to the query filters and return 404. Skip, unskip, lock, and unlock also return 404 when the expense, income, or transfer is not in the key's workspace and active plan. The endpoint checks existence; `ProjectionService` is unchanged.
+
+`GET /api/v1/openapi.json` is the exception: it exposes no workspace data.
+
+### Conventions
+
+- camelCase JSON, ProblemDetails, DataAnnotations on `BudgetApp.Web.Api.V1` request models.
+- `X-Budget-Plan: <id>` selects a plan overlay. Omit it or send `real` for the real budget. Unknown plan → 400. Categories ignore the header.
+- Credit card: `CurrentBalance` is debt; `Balance` is available credit (`CreditLimit - CurrentBalance`, or 0 if there is no limit). Loan: `LoanBalance` is principal; `Balance` is `-LoanBalance`. Both formulas live in `AccountBalanceRules` and are what Accounts.razor and Loans.razor save. `PUT /accounts/{id}/balance` goes through `IAccountService` so a plan overlay applies. Do not use `LoanService.UpdateLoanBalanceAsync` from the API — it sets principal and does not negate `Balance`.
+- Account delete is soft on the real budget. Recurring-item delete is hard on the real budget and a tombstone in a plan.
+- Loan amortization is not plan-overlay aware (`LoanService` reads the stored loan).
+
+### Where it lives
+
+| Piece | Location |
+|---|---|
+| Entity | `BudgetApp.Core/Entities/ApiKey.cs` (`WorkspaceId`, `CreatedByUserId`; not `IWorkspaceScoped`, no query filter) |
+| Ports | `IApiKeyRepository`, `IApiKeyUserLookup` in Core |
+| Use case | `IApiKeyService` / `ApiKeyService`, `ApiKeySecrets`, `AccountBalanceRules` |
+| Persistence | `ApiKeyRepository`, `ApiKeyUserLookup`, migrations `AddApiKeys` then `AddApiKeyWorkspaceScope` |
+| HTTP | `BudgetApp.Web/Api/` (handler, middleware, filters) and `BudgetApp.Web/Api/V1/` (routes, models) |
+| UI | `/api-keys` (`Components/Pages/ApiKeys.razor`). Nav link for every signed-in user. Admins pick any workspace; owners manage their own; members cannot create or revoke. |
+| Tests | `BudgetApp.Tests/Api/` via `WebApplicationFactory`. Environment `Testing` + `Testing:UseInMemory` + a unique `Testing:DatabaseName` per factory. |
+
+Not in the API: import/export, Plaid, pantry, and user administration. An MCP server is not shipped; `docs/API.md` sketches the tool-to-route map.
 
 ## Database
 
@@ -220,6 +267,9 @@ feature, so recording it as applied is accurate — the database really does alr
 |---|---|
 | `InitialCreate` | The full pre-pantry schema — 19 tables (accounts/TPT, categories, recurring items, plan overlay, Plaid). |
 | `AddPantryAndRecipes` | `HouseholdMembers`, `PantryItems`, `Recipes`, `RecipeIngredients`. |
+| `AddWorkspacesAndIdentity` | Workspaces, ASP.NET Identity, `WorkspaceId` on tenant tables. |
+| `AddApiKeys` | `ApiKeys` only (`KeyHash` unique, FK to `AspNetUsers` cascade). Additive: no changes to existing tables. `Down` drops `ApiKeys`. |
+| `AddApiKeyWorkspaceScope` | Adds nullable `ApiKeys.WorkspaceId` and `CreatedByUserId`, backfills `CreatedByUserId` from `UserId` and `WorkspaceId` from that user's `AspNetUsers.WorkspaceId`, deletes `ApiKeys` rows that still have no workspace, then makes `WorkspaceId` required (index + restrict FK to `Workspaces`). Keeps `UserId` and its cascade. Additive on top of `AddApiKeys`. `CreatedByUserId` stays nullable and has no FK. |
 
 > **History note.** The chain was rebuilt from scratch on 2026-08-02. Every prior migration had been
 > scaffolded against SQLite and emitted SQLite type names (`TEXT`, `INTEGER`) plus
@@ -788,6 +838,7 @@ public async Task UserCreatesExpenseAndLinksToAccount_ShouldGenerateProjectedTra
 - ✅ Projection Service: Recurring item-based projections, skip/unskip, account projections, cash flow
 - ✅ Pantry depletion: decay-from-last-count, run-out dates, standing consumption rates, recount/restock, staleness
 - ✅ Recipes: cost per serving, optional-ingredient exclusion, duplicate ingredient lines, scaling by headcount
+- ✅ Agent API: `BudgetApp.Tests/Api` — missing, invalid, and revoked keys; cookie scheme stays the default; workspace isolation; expense CRUD and plan overlay; checking, credit-card, and loan balance updates; admin, owner, and member key management; a key confined to its workspace; API-key callers cannot create or revoke keys; projection skip/unskip/lock/unlock 404 when the item is missing; `LastUsedAt` written at most once a minute
 - 🔄 **Need to add**: Plaid integration tests, balance sync workflows, UI component tests
 
 #### Before Committing
@@ -1064,6 +1115,7 @@ warns about it and the results are surprising.
 - **/creditcards** - Credit cards page with payment tracking and projections
 - ~~**/projection**~~ - removed; use `/all-projections`
 - **/plans** - Budget Plans page for what-if scenario planning (create, rename, apply, delete plans)
+- **/api-keys** - Create and revoke workspace-scoped API keys. A system admin picks any workspace. A workspace owner manages that workspace only. Members see an explanation and cannot create or revoke. The plaintext is shown once. API-key callers cannot create or revoke keys.
 - **/analysis** - Budget Analysis page showing monthly breakdown by category type
 - **/pantry**, **/recipes**, **/household** — **unregistered** (404). Page files and services remain.
 - **Note**: Income page uses route `/incomes` (plural) to avoid naming conflict with Income entity class

@@ -73,6 +73,55 @@ public class AccountService : IAccountService
         return await UpsertOverrideAsync(planId.Value, existing, account);
     }
 
+    public async Task<Account?> UpdateCashBalanceAsync(int accountId, decimal balance)
+    {
+        var account = await GetAccountByIdAsync(accountId);
+        if (account == null)
+            return null;
+        if (account is CreditCardAccount)
+            throw new InvalidOperationException(
+                "Credit card debt is updated with currentBalance (and optional statementBalance). Balance is available credit and is derived.");
+        if (account is LoanAccount)
+            throw new InvalidOperationException(
+                "Loan principal is updated with loanBalance. Balance is the principal negated and is derived.");
+
+        account.Balance = balance;
+        return await UpdateAccountAsync(account);
+    }
+
+    public async Task<Account?> UpdateCreditCardBalancesAsync(int accountId, decimal? currentBalance, decimal? statementBalance)
+    {
+        if (currentBalance is null && statementBalance is null)
+            throw new ArgumentException("Provide currentBalance, statementBalance, or both.");
+
+        var account = await GetAccountByIdAsync(accountId);
+        if (account == null)
+            return null;
+        if (account is not CreditCardAccount card)
+            throw new InvalidOperationException("Account is not a credit card.");
+
+        if (currentBalance.HasValue)
+            card.CurrentBalance = currentBalance.Value;
+        if (statementBalance.HasValue)
+            card.StatementBalance = statementBalance.Value;
+
+        AccountBalanceRules.ApplyCreditCardBalanceSemantics(card);
+        return await UpdateAccountAsync(card);
+    }
+
+    public async Task<Account?> UpdateLoanPrincipalAsync(int accountId, decimal loanBalance)
+    {
+        var account = await GetAccountByIdAsync(accountId);
+        if (account == null)
+            return null;
+        if (account is not LoanAccount loan)
+            throw new InvalidOperationException("Account is not a loan.");
+
+        loan.LoanBalance = loanBalance;
+        AccountBalanceRules.ApplyLoanBalanceSemantics(loan);
+        return await UpdateAccountAsync(loan);
+    }
+
     public async Task DeleteAccountAsync(int id)
     {
         var existing = await _unitOfWork.Accounts.GetByIdAsync(id);

@@ -30,6 +30,7 @@ public static class DependencyInjection
         services.AddTransient<IPantryService, PantryService>();
         services.AddTransient<IRecipeService, RecipeService>();
         services.AddTransient<IPantryProjectionService, PantryProjectionService>();
+        services.AddTransient<IApiKeyService, ApiKeyService>();
 
         return services;
     }

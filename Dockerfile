@@ -31,6 +31,14 @@ WORKDIR /app
 EXPOSE 8080
 EXPOSE 8081
 
+# The aspnet image has no USER, so the process runs as root and can write here.
+# Ownership is the built-in app user so a future non-root USER still can.
+# docker-compose mounts a per-stack named volume on this path; a new volume
+# inherits this directory's owner and mode.
+RUN mkdir -p /var/budget/dataprotection-keys \
+    && chown "$APP_UID:app" /var/budget/dataprotection-keys \
+    && chmod 700 /var/budget/dataprotection-keys
+
 COPY --from=publish /app/publish .
 
 # Entry point

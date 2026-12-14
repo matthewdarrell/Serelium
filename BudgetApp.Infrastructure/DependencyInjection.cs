@@ -13,8 +13,25 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, string connectionString)
     {
-        services.AddDbContext<BudgetDbContext>(options => options.UseNpgsql(connectionString));
-        services.AddDbContextFactory<BudgetDbContext>(options => options.UseNpgsql(connectionString));
+        return AddInfrastructureCore(services, options => options.UseNpgsql(connectionString));
+    }
+
+    /// <summary>
+    /// EF Core InMemory provider for the xUnit host only. Production and staging always use
+    /// <see cref="AddInfrastructure(IServiceCollection, string)"/>. Honored only when the host
+    /// environment is Testing.
+    /// </summary>
+    public static IServiceCollection AddInfrastructureInMemory(this IServiceCollection services, string databaseName)
+    {
+        return AddInfrastructureCore(services, options => options.UseInMemoryDatabase(databaseName));
+    }
+
+    private static IServiceCollection AddInfrastructureCore(
+        IServiceCollection services,
+        Action<DbContextOptionsBuilder> configureProvider)
+    {
+        services.AddDbContext<BudgetDbContext>(configureProvider);
+        services.AddDbContextFactory<BudgetDbContext>(configureProvider);
 
         services.AddIdentity<ApplicationUser, IdentityRole>(options =>
             {
@@ -36,6 +53,7 @@ public static class DependencyInjection
         services.AddTransient<IUnitOfWork, UnitOfWork>();
 
         services.AddScoped<IUserAdministrationService, UserAdministrationService>();
+        services.AddScoped<IApiKeyUserLookup, ApiKeyUserLookup>();
         services.AddTransient<IPlaidService, PlaidService>();
 
         return services;

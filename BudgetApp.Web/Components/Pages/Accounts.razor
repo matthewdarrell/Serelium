@@ -4,6 +4,7 @@
 @using BudgetApp.Core.Entities.Plaid
 @using BudgetApp.Core.Interfaces
 @using BudgetApp.Application.DTOs
+@using BudgetApp.Application.Services
 @using Microsoft.JSInterop
 @inject IAccountService AccountService
 @inject IProjectionService ProjectionService
@@ -949,8 +950,8 @@
             creditCard.CurrentBalance = editingCurrentBalances.GetValueOrDefault(accountId, creditCard.CurrentBalance);
             creditCard.StatementBalance = editingStatementBalances.GetValueOrDefault(accountId, creditCard.StatementBalance);
 
-            // Update Balance property to reflect AvailableCredit
-            creditCard.Balance = creditCard.AvailableCredit ?? 0;
+            // Balance is available credit (limit − debt), or 0 when the card has no limit.
+            AccountBalanceRules.ApplyCreditCardBalanceSemantics(creditCard);
 
             // Save via service
             await AccountService.UpdateAccountAsync(creditCard);
