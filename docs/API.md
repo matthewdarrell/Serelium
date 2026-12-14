@@ -30,7 +30,8 @@ A key cannot read or change another workspace: those ids look missing and return
 - JSON, camelCase property names, enums as strings.
 - Errors are ProblemDetails. Validation failures are `application/problem+json` with an `errors` object (400).
 - `PUT` replaces the editable fields. `PUT /accounts/{id}/balance` is the partial balance update. GET, change, PUT.
-- Omit `X-Budget-Plan`, or send `real`, for the real budget. Send a plan id to read and write that plan's overlay. Categories are never plan-scoped. An unknown plan id is 400.
+- `PATCH /expenses/{id}` and `PATCH /accounts/{id}` change only JSON properties that are present. An explicit `null` clears a nullable field. `PUT /expenses/{id}` that omits `amountPolicy` or `matchAlias` (or sends them null) keeps the stored values.
+- Omit `X-Budget-Plan`, or send `real`, for the real budget. Send a plan id to read and write that plan's overlay. Categories are never plan-scoped. An unknown plan id is 400. Bank-transaction match, confirm, reject, undo, and manual link reject any plan id with 400. They always use the real budget.
 - Creates return 201 and a `Location` header. Deletes, apply, and skip/lock return 204.
 - `daysAhead` on projection routes is 1–3650. `GET /api/v1/forecast/overdrafts` uses that same check and defaults to 180, matching the Accounts page.
 
@@ -84,6 +85,25 @@ curl -s -H "X-Api-Key: $BUDGET_API_KEY" \
 # Same forecast inside a plan, flagged accounts only
 curl -s -H "X-Api-Key: $BUDGET_API_KEY" -H "X-Budget-Plan: 4" \
   "http://localhost:8091/api/v1/forecast/overdrafts?atRiskOnly=true"
+
+# Ingest posted charges (app sign: negative is money out). Idempotent on providerTxnId.
+curl -s -H "X-Api-Key: $BUDGET_API_KEY" -H "Content-Type: application/json" \
+  -d '{"transactions":[{"providerTxnId":"plaid-1","providerAccountId":"acc","accountId":1,"date":"2026-12-14","amount":-1500,"name":"BILT CARD HOUSING","pending":false}]}' \
+  "http://localhost:8091/api/v1/bank-transactions/ingest?removePendingOlderThanDays=10"
+
+# Match the last 10 days and check off occurrences. dryRun=true writes nothing.
+curl -s -X POST -H "X-Api-Key: $BUDGET_API_KEY" \
+  "http://localhost:8091/api/v1/bank-transactions/match?dryRun=false&from=2026-12-04&to=2026-12-14"
+
+# Confirm a proposal. updateAmount accepts an "amount differs" proposal onto a Fixed or Unset expense.
+curl -s -X POST -H "X-Api-Key: $BUDGET_API_KEY" -H "Content-Type: application/json" \
+  -d '{"updateAmount":false}' \
+  http://localhost:8091/api/v1/matches/12/confirm
+
+# Change one expense field. amountPolicy and matchAlias stay as they are.
+curl -s -X PATCH -H "X-Api-Key: $BUDGET_API_KEY" -H "Content-Type: application/json" \
+  -d '{"amount":1550}' \
+  http://localhost:8091/api/v1/expenses/1
 ```
 
 Account `type` is `Checking`, `Savings`, `CreditCard`, or `Loan`. Category `type` is `Fixed`, `Flexible`, `Savings`, `Investing`, `Exempt`, or `Income`. Frequency strings match the UI: `Daily`, `Weekly`, `Biweekly`, `Monthly`, `Quarterly`, `Semiannually`, `Yearly` (empty means one-time). `frequencyInterval` is the optional multiplier (every 3 weeks is Weekly + 3).
@@ -126,6 +146,44 @@ Loans are included when they are active. `currentBalance` is the stored balance,
 }
 ```
 
+## Bank transaction matching
+
+An outside script posts Plaid transactions into this workspace. The matcher lines posted charges up with real-budget expense occurrences and checks a confident match off with the existing skip (`RecurringItemException`, reason `auto-match <providerTxnId>`). Pending rows are stored and never matched. A later posted row with a different provider id does not replace the pending row.
+
+`amountPolicy` and `matchAlias` live on the real `Expense` row only. They are not overlay fields. A plan PUT or PATCH of other expense fields does not clear them, and sending them while a plan is selected still writes the real row. Expense GET includes both. Income and transfer responses use the same shape, so those two properties are null there. `POST /expenses` defaults `amountPolicy` to `Unset`.
+
+Ingest (`POST /bank-transactions/ingest`, max 1000) upserts by `(workspace, providerTxnId)`. A repeated payload counts as unchanged, but `lastSeenUtc` still moves forward so a row that is still in the feed is not treated as stale. `accountId`, when set, must be a real-budget account in the caller's workspace (400 names the provider id). `removePendingOlderThanDays` (default 10, range 0–3650) deletes pending rows in this workspace whose `lastSeenUtc` is older than that and that have no match of any status.
+
+Match (`POST /bank-transactions/match`) defaults to UTC today−10 through today, and rejects a range longer than 120 days. `dryRun=true` returns the same shape and writes nothing. `X-Budget-Plan` other than omitted or `real` is 400 on match, confirm, reject, undo, and manual link.
+
+Candidates are posted (`pending: false`) debits (`amount < 0`) with `accountId` set, in `[from, to]`, and with no Applied or Proposed match. Expenses are active and have `paymentAccountId`. Occurrence dates come from `RecurrenceCalculator.OccurrenceDates` (the same walk the projection uses). An empty frequency occurs once, on `startDate`. A charge pairs with an occurrence only when the accounts match, the date is in `[posted−7, posted+5]` (the charge can post 5 days before the occurrence through 7 days after it), the triple was never Rejected or Undone, and the occurrence has no Applied or Proposed match.
+
+Name score: lowercase alphanumeric tokens of the expense name, length at least 3, dropping `inc`, `com`, `the`, `llc`, `payment`, `pmt`, `web`, `ppd`, `id`, `ach`. Score is the fraction of those tokens found in `name + merchant`, also tried with spaces removed. An alias hit is any `matchAlias` fragment (`|`-separated) contained in the name or merchant, case-insensitive. A name signal is score ≥ 0.5 or an alias hit. `charge = -amount`. `delta = charge - expense.amount`. `rel = |delta| / amount`.
+
+- **Estimate:** only an alias hit matches, at any amount. Applied, kind `Alias`. Never amount-matched and never amount-updated.
+- **Fixed or Unset,** `|delta| ≤ 0.01` and a name signal: Applied, kind `Exact`, or `Alias` when the alias hit and the score is below 0.5.
+- **Fixed or Unset,** `|delta| ≤ 0.01` and no name signal: Proposed, kind `AmountOnly`.
+- **Fixed only,** name signal and `rel ≤ 2%`: Applied, kind `Near`.
+- **Name signal and `rel ≤ 25%`** otherwise (Fixed past 2%, or Unset past 0.01): Proposed, kind `Near`, note `amount differs`.
+- Anything else is not a match. A non-positive expense amount cannot be a near match.
+
+Pairs are sorted Applied-before-Proposed, then smallest date distance, then smallest `|delta|`, then highest name score. Greedy assignment uses each transaction and each occurrence at most once.
+
+Applying calls `SkipProjectedItemAsync`. If that occurrence was already skipped, the Applied match is still recorded and `recurringItemExceptionId` stays null (this match did not create the skip). Undo calls unskip only when that id is set, so a manual skip stays. A pre-existing amount lock is converted to a skip by the existing skip method, and the match still leaves the exception id null, so undo does not restore the lock.
+
+Amount auto-update runs after assignment, per expense, and is reported on a dry run without writing:
+
+- Only `amountPolicy` `Fixed`. Never Estimate or Unset.
+- Yearly, quarterly, semiannual, or any interval of about 3 months or more (monthly interval ≥ 3, weekly interval ≥ 13, and one-time) is never auto-updated. It is listed in `amountProposals` instead.
+- Otherwise the two most recent name-signal matches (Applied or Proposed, kind Exact, Near, or Alias, including earlier runs) on consecutive occurrences update the amount when both charges are equal within 0.01, differ from the current amount by more than 0.01, and stay within 25%. The expense amount becomes that charge, `ExpenseAmountHistory` records source `AutoUpdate` and both transaction ids, and a Proposed `amount differs` row among those two is flipped to Applied (and skipped).
+- Every other Fixed expense whose latest matched charge differs from the amount is an `amountProposals` row and is not changed.
+
+`expense.amount` on each match item is the budgeted amount at classification time, before an auto-update in the same response. `amountUpdates` carries old and new. `unmatchedOccurrences` lists Fixed and Unset occurrences in `[from−5, to−7]` that still have no Applied or Proposed match and are not already skipped. If that window is backwards, the list is empty.
+
+Confirm turns Proposed into Applied and skips the occurrence (`auto-match <providerTxnId>`). An AmountOnly confirm appends the merchant name, or a cleaned transaction name (PPD/ACH `ID:` tails and runs of 6+ digits removed), to `matchAlias` unless that fragment is already there. `{ "updateAmount": true }` is accepted only when the note is `amount differs`; it sets the amount and logs source `ProposalAccepted`. Reject stores Proposed as Rejected so the matcher will not recreate that triple. Manual `POST /matches` links a posted transaction (kind `Manual`, reason `manual-match <providerTxnId>`). A manual link is allowed after a reject. A pending transaction cannot be linked.
+
+`PATCH /expenses/{id}` of `amount` on the real budget logs source `Manual`. `PATCH /accounts/{id}` updates scalar fields through the same service as PUT. Account type cannot change. An explicit null for a required field is 400. Patching a card or loan balance is rewritten by `AccountBalanceRules`, the same as PUT.
+
 ## Endpoints
 
 | Method | Path | Notes |
@@ -136,13 +194,14 @@ Loans are included when they are active. `currentBalance` is the stored balance,
 | POST | `/api/v1/api-keys` | Always 403. Create keys on the signed-in `/api-keys` page. |
 | DELETE | `/api/v1/api-keys/{id}` | Always 403, even for an unknown id. Revoke on the signed-in page. |
 | GET, POST | `/api/v1/accounts` | All four account types. |
-| GET, PUT, DELETE | `/api/v1/accounts/{id}` | Type cannot change. |
+| GET, PUT, PATCH, DELETE | `/api/v1/accounts/{id}` | PATCH is partial. Type cannot change. |
 | PUT | `/api/v1/accounts/{id}/balance` | Cash `balance`, card `currentBalance` + `statementBalance`, loan `loanBalance`. |
 | GET | `/api/v1/accounts/{id}/amortization` | Loans only. `maxPayments` 1–3600, default 360. |
 | GET, POST | `/api/v1/categories` | |
 | GET, PUT, DELETE | `/api/v1/categories/{id}` | |
 | GET, POST | `/api/v1/expenses` | |
-| GET, PUT, DELETE | `/api/v1/expenses/{id}` | |
+| GET, PUT, PATCH, DELETE | `/api/v1/expenses/{id}` | GET includes `amountPolicy` and `matchAlias`. PUT keeps those when omitted. PATCH is partial. |
+| GET | `/api/v1/expenses/{id}/amount-history` | `AutoUpdate`, `ProposalAccepted`, or `Manual`. |
 | GET, POST | `/api/v1/incomes` | `autoPay` maps to `IsAutoPay`. |
 | GET, PUT, DELETE | `/api/v1/incomes/{id}` | |
 | GET, POST | `/api/v1/transfers` | Dynamic amount type `CurrentBalance` or `StatementBalance`. |
@@ -164,6 +223,15 @@ Loans are included when they are active. `currentBalance` is the stored balance,
 | POST | `/api/v1/projections/lock` | Requires `accountId` and `amount`. 404 if the item is missing, checked before those fields. |
 | POST | `/api/v1/projections/unlock` | Requires `accountId`. Same 404 rule. |
 | GET | `/api/v1/analysis` | Monthly-normalized breakdown. |
+| POST | `/api/v1/bank-transactions/ingest` | Idempotent upsert, max 1000. Pending rows are stored and never matched. |
+| GET | `/api/v1/bank-transactions` | Newest first. `from`, `to`, `accountId`, `pending`, `matched`. `limit` default 200, max 1000. Includes the active match. |
+| POST | `/api/v1/bank-transactions/match` | Real budget only. `dryRun` default false. `from` default today−10, `to` default today, max 120 days. |
+| GET | `/api/v1/matches` | `status`, `from`, `to` filter occurrence dates. |
+| GET | `/api/v1/matches/{id}` | 404 outside this workspace. |
+| POST | `/api/v1/matches` | Manual link. Applied, kind `Manual`. |
+| POST | `/api/v1/matches/{id}/confirm` | Proposed → Applied. Optional `{ "updateAmount": true }`. |
+| POST | `/api/v1/matches/{id}/reject` | Proposed → Rejected. Not proposed again. |
+| POST | `/api/v1/matches/{id}/undo` | Applied → Undone. Unskips only the skip this match created. |
 
 Skip, unskip, lock, and unlock return 404 ProblemDetails when the expense, income, or transfer does not exist in the key's workspace and active plan. A plan-only item is visible only when `X-Budget-Plan` selects that plan. The check is on the endpoint; `ProjectionService` itself is unchanged.
 
@@ -184,5 +252,7 @@ A thin MCP server would be a client of this API, with the user's key in the MCP 
 | `list_plans` / `set_plan` | plans routes; `set_plan` stores the id and sends `X-Budget-Plan` on later calls |
 | `project_accounts` / `budget_analysis` | projections and `GET /analysis` |
 | `forecast_overdrafts` | `GET /api/v1/forecast/overdrafts` |
+| `ingest_bank_transactions` / `match_bank_transactions` | `POST /api/v1/bank-transactions/ingest` and `/match` |
+| `confirm_match` / `reject_match` | `POST /api/v1/matches/{id}/confirm` and `/reject` |
 
 The server should pass through ProblemDetails status and detail, and refuse to log the API key.
