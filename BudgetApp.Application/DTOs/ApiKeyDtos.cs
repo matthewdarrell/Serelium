@@ -10,14 +10,21 @@ public sealed record CreatedApiKeyDto(
 
 public sealed record ApiKeySummaryDto(
     int Id,
-    string UserId,
-    string? UserName,
+    int WorkspaceId,
+    string WorkspaceName,
+    string? CreatedByUserId,
+    string? CreatedByUserName,
     string Name,
     string KeyPrefix,
     DateTime CreatedDate,
     DateTime? LastUsedAt,
     DateTime? RevokedAt);
 
+/// <summary>
+/// Principal for one request. <see cref="UserId"/> is the workspace's current owner,
+/// not necessarily the key's creator. <see cref="IsSystemAdmin"/> is always false:
+/// a key never receives cross-workspace admin rights.
+/// </summary>
 public sealed record AuthenticatedApiKey(
     int ApiKeyId,
     string UserId,

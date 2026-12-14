@@ -37,4 +37,16 @@ public class ApiKeyUserLookup : IApiKeyUserLookup
             isOwner,
             locked);
     }
+
+    public async Task<ApiKeyWorkspace?> FindWorkspaceAsync(int workspaceId)
+    {
+        if (workspaceId <= 0)
+            return null;
+
+        var workspace = await _db.Workspaces.AsNoTracking().FirstOrDefaultAsync(w => w.Id == workspaceId);
+        if (workspace == null)
+            return null;
+
+        return new ApiKeyWorkspace(workspace.Id, workspace.Name, workspace.OwnerUserId);
+    }
 }

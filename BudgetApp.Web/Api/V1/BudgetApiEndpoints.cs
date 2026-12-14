@@ -37,31 +37,30 @@ public static class BudgetApiEndpoints
             }))
             .WithName("GetCurrentAgent")
             .WithTags("Session")
-            .WithSummary("Who this API key is, and which plan the X-Budget-Plan header selected.");
+            .WithSummary("Who this key acts as: the current owner of the key's workspace, never a system admin. Includes the plan selected by X-Budget-Plan.");
 
         api.MapGet("/api-keys", async (IWorkspaceContext workspace, IApiKeyService keys) =>
-            Results.Ok(await keys.ListVisibleAsync(workspace.UserId ?? "", workspace.IsSystemAdmin)))
+            Results.Ok(await keys.ListForWorkspaceAsync(workspace.WorkspaceId ?? 0)))
             .WithName("ListApiKeys")
             .WithTags("ApiKeys")
-            .WithSummary("Keys for the signed-in user. System admins see every user.");
+            .WithSummary("Keys for this key's workspace. Plaintext is never returned. A key cannot list another workspace.");
 
-        api.MapPost("/api-keys", async (CreateApiKeyRequest request, IWorkspaceContext workspace, IApiKeyService keys, HttpContext http) =>
-        {
-            var created = await keys.CreateAsync(workspace.UserId ?? "", request.Name);
-            return Results.Created($"{http.Request.PathBase}/api/v1/api-keys/{created.Id}", created);
-        })
+        api.MapPost("/api-keys", () =>
+            ApiProblems.Forbidden(
+                "API keys cannot create keys. A system admin or the workspace owner creates them while signed in at /api-keys."))
             .WithName("CreateApiKey")
             .WithTags("ApiKeys")
-            .WithSummary("Create a key. The plaintext is returned once and is not stored.");
+            .WithSummary("Always forbidden. Create keys from the signed-in API keys page.");
 
-        api.MapDelete("/api-keys/{id:int}", async (int id, IWorkspaceContext workspace, IApiKeyService keys) =>
+        api.MapDelete("/api-keys/{id:int}", (int id) =>
         {
-            var revoked = await keys.RevokeAsync(id, workspace.UserId ?? "", workspace.IsSystemAdmin);
-            return revoked ? Results.NoContent() : ApiProblems.NotFound("API key was not found.");
+            _ = id;
+            return ApiProblems.Forbidden(
+                "API keys cannot revoke keys. A system admin or the workspace owner revokes them while signed in at /api-keys.");
         })
             .WithName("RevokeApiKey")
             .WithTags("ApiKeys")
-            .WithSummary("Revoke a key. Revoked keys cannot authenticate.");
+            .WithSummary("Always forbidden. Revoke keys from the signed-in API keys page.");
     }
 
     private static void MapAccounts(RouteGroupBuilder api)
@@ -495,8 +494,17 @@ public static class BudgetApiEndpoints
             return Results.Ok(await service.GetUpcomingBillsAsync(daysAhead));
         }).WithName("GetUpcomingBills");
 
-        projections.MapPost("/skip", async (OccurrenceRequest request, IProjectionService service) =>
+        projections.MapPost("/skip", async (
+            OccurrenceRequest request,
+            IProjectionService service,
+            IExpenseService expenses,
+            IIncomeService incomes,
+            ITransferService transfers) =>
         {
+            var missing = await RequireRecurringItemAsync(request.ItemType, request.ItemId, expenses, incomes, transfers);
+            if (missing != null)
+                return missing;
+
             await service.SkipProjectedItemAsync(
                 ApiMapping.CanonicalItemType(request.ItemType)!,
                 request.ItemId,
@@ -504,20 +512,40 @@ public static class BudgetApiEndpoints
                 request.AccountId,
                 request.Reason);
             return Results.NoContent();
-        }).WithName("SkipOccurrence");
+        }).WithName("SkipOccurrence")
+          .WithSummary("Skip one occurrence. 404 when that expense, income, or transfer is not in this workspace and active plan.");
 
-        projections.MapPost("/unskip", async (OccurrenceRequest request, IProjectionService service) =>
+        projections.MapPost("/unskip", async (
+            OccurrenceRequest request,
+            IProjectionService service,
+            IExpenseService expenses,
+            IIncomeService incomes,
+            ITransferService transfers) =>
         {
+            var missing = await RequireRecurringItemAsync(request.ItemType, request.ItemId, expenses, incomes, transfers);
+            if (missing != null)
+                return missing;
+
             await service.UnskipProjectedItemAsync(
                 ApiMapping.CanonicalItemType(request.ItemType)!,
                 request.ItemId,
                 request.OccurrenceDate,
                 request.AccountId);
             return Results.NoContent();
-        }).WithName("UnskipOccurrence");
+        }).WithName("UnskipOccurrence")
+          .WithSummary("Remove a skip. 404 when that expense, income, or transfer is not in this workspace and active plan.");
 
-        projections.MapPost("/lock", async (OccurrenceRequest request, IProjectionService service) =>
+        projections.MapPost("/lock", async (
+            OccurrenceRequest request,
+            IProjectionService service,
+            IExpenseService expenses,
+            IIncomeService incomes,
+            ITransferService transfers) =>
         {
+            var missing = await RequireRecurringItemAsync(request.ItemType, request.ItemId, expenses, incomes, transfers);
+            if (missing != null)
+                return missing;
+
             if (request.AccountId is not int accountId)
                 return ApiProblems.Validation(nameof(request.AccountId), "accountId is required to lock one side of an occurrence.");
             if (request.Amount is not decimal amount)
@@ -531,10 +559,20 @@ public static class BudgetApiEndpoints
                 amount,
                 request.Reason);
             return Results.NoContent();
-        }).WithName("LockOccurrence");
+        }).WithName("LockOccurrence")
+          .WithSummary("Lock one side of an occurrence. 404 when the item is missing, before accountId and amount are checked.");
 
-        projections.MapPost("/unlock", async (OccurrenceRequest request, IProjectionService service) =>
+        projections.MapPost("/unlock", async (
+            OccurrenceRequest request,
+            IProjectionService service,
+            IExpenseService expenses,
+            IIncomeService incomes,
+            ITransferService transfers) =>
         {
+            var missing = await RequireRecurringItemAsync(request.ItemType, request.ItemId, expenses, incomes, transfers);
+            if (missing != null)
+                return missing;
+
             if (request.AccountId is not int accountId)
                 return ApiProblems.Validation(nameof(request.AccountId), "accountId is required to unlock one side of an occurrence.");
 
@@ -544,7 +582,8 @@ public static class BudgetApiEndpoints
                 request.OccurrenceDate,
                 accountId);
             return Results.NoContent();
-        }).WithName("UnlockOccurrence");
+        }).WithName("UnlockOccurrence")
+          .WithSummary("Remove a lock. 404 when the item is missing, before accountId is checked.");
     }
 
     private static void MapAnalysis(RouteGroupBuilder api)
@@ -554,6 +593,30 @@ public static class BudgetApiEndpoints
             .WithName("GetBudgetAnalysis")
             .WithTags("Analysis")
             .WithSummary("Monthly-normalized budget breakdown for the active plan (or the real budget).");
+    }
+
+    private static async Task<IResult?> RequireRecurringItemAsync(
+        string itemType,
+        int itemId,
+        IExpenseService expenses,
+        IIncomeService incomes,
+        ITransferService transfers)
+    {
+        var canonical = ApiMapping.CanonicalItemType(itemType);
+        if (canonical == null)
+            return ApiProblems.Validation("itemType", "Item type must be Expense, Income, or Transfer.");
+
+        var found = canonical switch
+        {
+            "Expense" => await expenses.GetExpenseByIdAsync(itemId) != null,
+            "Income" => await incomes.GetIncomeByIdAsync(itemId) != null,
+            "Transfer" => await transfers.GetTransferByIdAsync(itemId) != null,
+            _ => false
+        };
+
+        return found
+            ? null
+            : ApiProblems.NotFound($"{canonical} was not found in this workspace.");
     }
 
     private static IResult? ValidateDays(int daysAhead)

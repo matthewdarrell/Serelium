@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using BudgetApp.Application.DTOs;
+using BudgetApp.Application.Interfaces;
 using BudgetApp.Application.Services;
 using BudgetApp.Infrastructure.Data;
 using BudgetApp.Infrastructure.Identity;
@@ -45,16 +46,21 @@ public class ApiAuthTests
     {
         using var factory = new BudgetApiFactory();
         var user = await ApiTestUsers.SeedAsync(factory, "revokee");
-        using var client = ApiTestUsers.Client(factory, user.ApiKey);
 
-        var created = await client.PostAsJsonAsync("/api/v1/api-keys", new { name = "spare" });
-        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        var spare = await created.Content.ReadFromJsonAsync<CreatedApiKeyDto>(ApiTestUsers.Json);
-        Assert.NotNull(spare);
-        Assert.StartsWith("bgt_", spare!.PlaintextKey);
+        CreatedApiKeyDto spare;
+        using (var scope = factory.Services.CreateScope())
+        {
+            spare = await scope.ServiceProvider.GetRequiredService<IApiKeyService>()
+                .CreateAsync(user.UserId, user.WorkspaceId, "spare");
+        }
+        Assert.StartsWith("bgt_", spare.PlaintextKey);
 
-        var revoke = await client.DeleteAsync($"/api/v1/api-keys/{spare.Id}");
-        Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var revoked = await scope.ServiceProvider.GetRequiredService<IApiKeyService>()
+                .RevokeAsync(spare.Id, user.UserId);
+            Assert.True(revoked);
+        }
 
         using var revokedClient = ApiTestUsers.Client(factory, spare.PlaintextKey);
         var me = await revokedClient.GetAsync("/api/v1/me");

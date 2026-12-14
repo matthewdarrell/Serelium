@@ -66,7 +66,8 @@ public static class ApiTestUsers
         workspace.OwnerUserId = user.Id;
         await db.SaveChangesAsync();
 
-        var created = await scope.ServiceProvider.GetRequiredService<IApiKeyService>().CreateAsync(user.Id, "test");
+        var created = await scope.ServiceProvider.GetRequiredService<IApiKeyService>()
+            .CreateAsync(user.Id, workspace.Id, "test");
         return new ApiUser(user.Id, workspace.Id, created.PlaintextKey, userName);
     }
 

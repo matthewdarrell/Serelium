@@ -1,17 +1,27 @@
 namespace BudgetApp.Core.Entities;
 
 /// <summary>
-/// Per-user credential for the JSON API. The plaintext is never stored — only a
-/// SHA-256 hash — and it is shown once, when the key is created.
-/// Not workspace-scoped: authentication looks the key up before a workspace is
-/// selected, then acts as the owning user (who belongs to one workspace).
+/// Credential for the JSON API, scoped to one workspace. The plaintext is never
+/// stored — only a SHA-256 hash — and it is shown once, when the key is created.
+/// The table has no workspace query filter: authentication looks the key up before
+/// a workspace is selected, then pins the request to <see cref="WorkspaceId"/>.
 /// </summary>
 public class ApiKey
 {
     public int Id { get; set; }
 
-    /// <summary>ASP.NET Identity user id.</summary>
+    /// <summary>
+    /// Creator's Identity user id. Kept because the first migration required it
+    /// and cascaded deletes from <c>AspNetUsers</c>. Authorization does not read it.
+    /// New rows copy <see cref="CreatedByUserId"/> here.
+    /// </summary>
     public string UserId { get; set; } = string.Empty;
+
+    /// <summary>The only workspace this key can read or change.</summary>
+    public int WorkspaceId { get; set; }
+
+    /// <summary>Identity user id of the person who created the key. Audit only.</summary>
+    public string? CreatedByUserId { get; set; }
 
     public string Name { get; set; } = string.Empty;
 

@@ -92,8 +92,11 @@ builder.Services.AddOpenApi(options =>
             Title = "Budget API",
             Version = "v1",
             Description =
-                "Workspace-scoped JSON API. Authenticate with X-Api-Key or Authorization: Bearer. " +
-                "Send X-Budget-Plan with a plan id to read and write that plan's overlay; omit it for the real budget."
+                "JSON API scoped to the workspace stored on the API key. The key acts as that workspace's current owner and is never a system admin. " +
+                "Authenticate with X-Api-Key or Authorization: Bearer. " +
+                "POST and DELETE /api/v1/api-keys always return 403; create and revoke keys while signed in at /api-keys. " +
+                "Send X-Budget-Plan with a plan id to read and write that plan's overlay; omit it for the real budget. " +
+                "Skip, unskip, lock, and unlock return 404 when the recurring item is not in this workspace and active plan."
         };
         document.Components ??= new OpenApiComponents();
         document.Components.SecuritySchemes ??= new Dictionary<string, OpenApiSecurityScheme>();
@@ -102,7 +105,7 @@ builder.Services.AddOpenApi(options =>
             Type = SecuritySchemeType.ApiKey,
             In = ParameterLocation.Header,
             Name = ApiKeyDefaults.HeaderName,
-            Description = "Per-user API key. Authorization: Bearer <key> is also accepted."
+            Description = "Workspace-scoped API key. Authorization: Bearer <key> is also accepted."
         };
         document.SecurityRequirements ??= new List<OpenApiSecurityRequirement>();
         document.SecurityRequirements.Add(new OpenApiSecurityRequirement

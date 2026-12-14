@@ -12,7 +12,11 @@ public sealed record ApiKeyUser(
     bool IsWorkspaceOwner,
     bool IsLockedOut);
 
+public sealed record ApiKeyWorkspace(int Id, string Name, string? OwnerUserId);
+
 public interface IApiKeyUserLookup
 {
     Task<ApiKeyUser?> FindByIdAsync(string userId);
+
+    Task<ApiKeyWorkspace?> FindWorkspaceAsync(int workspaceId);
 }
