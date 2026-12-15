@@ -74,6 +74,7 @@ public static class LoanWarningCodes
     public const string BalanceDrift = "BalanceDrift";
     public const string MissingPaymentAccount = "MissingPaymentAccount";
     public const string SafetyCapReached = "SafetyCapReached";
+    public const string InterestRateMissing = "InterestRateMissing";
 }
 
 public sealed class LoanWarning

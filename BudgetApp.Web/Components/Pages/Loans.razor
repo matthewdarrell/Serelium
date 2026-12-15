@@ -84,6 +84,10 @@
                                                     <td>@loan.MonthlyPayment.ToString("C")</td>
                                                     <td>
                                                         <span class="badge bg-info">@loan.InterestRate.ToString("F2")% APR</span>
+                                                        @if (loan.InterestRate == 0)
+                                                        {
+                                                            <div class="small text-warning mt-1">@LoanAmortizationCalculator.InterestRateMissingMessage</div>
+                                                        }
                                                     </td>
                                                     <td>
                                                         Day @loan.PaymentDay

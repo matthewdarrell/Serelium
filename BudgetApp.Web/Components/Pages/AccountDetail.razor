@@ -119,6 +119,10 @@
                         <div class="card-body">
                             <h6 class="card-subtitle mb-2 text-muted">Interest Rate</h6>
                             <h4 class="card-title">@loanAccount.InterestRate.ToString("F2")% APR</h4>
+                            @if (loanAccount.InterestRate == 0)
+                            {
+                                <div class="small text-warning mt-1">@LoanAmortizationCalculator.InterestRateMissingMessage</div>
+                            }
                         </div>
                     </div>
                 </div>

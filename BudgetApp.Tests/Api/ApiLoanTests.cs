@@ -98,6 +98,54 @@ public class ApiLoanTests
     }
 
     [Fact]
+    public async Task Summary_WarnsWhenAprIsZero_AndPatchPersistsTheRate()
+    {
+        using var factory = new BudgetApiFactory();
+        var user = await ApiTestUsers.SeedAsync(factory, "loan-apr");
+        using var client = ApiTestUsers.Client(factory, user.ApiKey);
+
+        var checking = await ApiTestUsers.PostAsync<AccountResponse>(client, "/api/v1/accounts", new
+        {
+            type = "Checking",
+            name = "Bills",
+            balance = 5000
+        });
+        var created = await ApiTestUsers.PostAsync<AccountResponse>(client, "/api/v1/accounts", new
+        {
+            type = "Loan",
+            name = "Auto",
+            loanBalance = 1000,
+            monthlyPayment = 100,
+            interestRate = 0,
+            loanPaymentDay = 15,
+            paymentAccountId = checking.Id
+        });
+
+        var listed = await client.GetFromJsonAsync<List<LoanSummaryResponse>>("/api/v1/loans", ApiTestUsers.Json);
+        var listedLoan = listed!.Single(row => row.LoanId == created.Id);
+        Assert.Contains(listedLoan.Warnings, warning => warning.Code == "InterestRateMissing");
+
+        var summary = await client.GetFromJsonAsync<LoanSummaryResponse>($"/api/v1/loans/{created.Id}/summary", ApiTestUsers.Json);
+        Assert.Contains(summary!.Warnings, warning =>
+            warning.Code == "InterestRateMissing" && warning.Message.Contains("APR is 0%"));
+
+        var patched = await client.PatchAsync($"/api/v1/accounts/{created.Id}", Json(
+            "{\"interestRate\":5.25,\"monthlyPayment\":210,\"loanPaymentDay\":3}"));
+        Assert.Equal(HttpStatusCode.OK, patched.StatusCode);
+
+        var after = await client.GetFromJsonAsync<LoanSummaryResponse>($"/api/v1/loans/{created.Id}/summary", ApiTestUsers.Json);
+        Assert.Equal(5.25m, after!.InterestRate);
+        Assert.Equal(210m, after.MonthlyPayment);
+        Assert.Equal(3, after.PaymentDay);
+        Assert.Equal(checking.Id, after.PaymentAccountId);
+        Assert.DoesNotContain(after.Warnings, warning => warning.Code == "InterestRateMissing");
+
+        var account = await client.GetFromJsonAsync<AccountResponse>($"/api/v1/accounts/{created.Id}", ApiTestUsers.Json);
+        Assert.Equal(5.25m, account!.InterestRate);
+        Assert.Equal(-1000m, account.Balance);
+    }
+
+    [Fact]
     public async Task WhatIf_NegativeAmount_Is400()
     {
         using var factory = new BudgetApiFactory();

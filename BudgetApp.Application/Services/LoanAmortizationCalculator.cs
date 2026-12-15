@@ -43,6 +43,12 @@ public static class LoanAmortizationCalculator
         "The lump sum is applied to principal immediately on the as-of date, before the next payment's interest. A lump sum at least as large as the balance pays the loan off on that date.";
 
     /// <summary>
+    /// Shown when APR is 0. Zero is a valid rate; the message tells the user the figures assume no interest.
+    /// </summary>
+    public const string InterestRateMissingMessage =
+        "APR is 0%. If the real rate is unknown, enter it; interest and payoff figures assume no interest.";
+
+    /// <summary>
     /// Checks the fields the loan edit forms collect. Returns a message when a value should not be saved.
     /// </summary>
     public static string? ValidateLoanFields(
@@ -319,6 +325,15 @@ public static class LoanAmortizationCalculator
         LoanAmortizationResult? remaining = null)
     {
         var warnings = new List<LoanWarning>();
+        if (annualInterestRatePercent == 0m)
+        {
+            warnings.Add(new LoanWarning
+            {
+                Code = LoanWarningCodes.InterestRateMissing,
+                Message = InterestRateMissingMessage
+            });
+        }
+
         var schedule = remaining ?? Calculate(loanBalance, monthlyPayment, annualInterestRatePercent, paymentDay, asOf);
 
         if (schedule.HitSafetyCap)

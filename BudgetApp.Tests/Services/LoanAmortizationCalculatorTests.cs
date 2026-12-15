@@ -294,6 +294,19 @@ public class LoanAmortizationCalculatorTests
     }
 
     [Fact]
+    public void Warnings_FlagZeroApr_AndOmitItWhenTheRateIsSet()
+    {
+        var zero = LoanAmortizationCalculator.BuildWarnings(
+            1000m, 100m, 0m, 15, 4, null, null, AsOf);
+        var flagged = Assert.Single(zero, w => w.Code == LoanWarningCodes.InterestRateMissing);
+        Assert.Equal(LoanAmortizationCalculator.InterestRateMissingMessage, flagged.Message);
+
+        var priced = LoanAmortizationCalculator.BuildWarnings(
+            1000m, 100m, 5.5m, 15, 4, null, null, AsOf);
+        Assert.DoesNotContain(priced, w => w.Code == LoanWarningCodes.InterestRateMissing);
+    }
+
+    [Fact]
     public void Warnings_CoverInterest_MissingAccount_AndDrift()
     {
         var never = LoanAmortizationCalculator.BuildWarnings(
