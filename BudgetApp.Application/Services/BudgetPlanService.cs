@@ -271,7 +271,8 @@ public class BudgetPlanService : IBudgetPlanService
                     Name = loan.Name, Balance = loan.Balance, Description = loan.Description, IsActive = loan.IsActive,
                     CreatedDate = DateTime.UtcNow, BudgetPlanId = targetPlanId,
                     LoanBalance = loan.LoanBalance, MonthlyPayment = loan.MonthlyPayment,
-                    InterestRate = loan.InterestRate, PaymentDay = loan.PaymentDay
+                    InterestRate = loan.InterestRate, PaymentDay = loan.PaymentDay,
+                    OriginalAmount = loan.OriginalAmount, StartDate = loan.StartDate
                     // PaymentAccountId remapped in a second pass below
                 },
                 SavingsAccount sa => new SavingsAccount

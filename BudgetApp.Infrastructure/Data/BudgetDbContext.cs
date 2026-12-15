@@ -114,6 +114,7 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(e => e.LoanBalance).HasColumnType("decimal(18,2)");
             entity.Property(e => e.MonthlyPayment).HasColumnType("decimal(18,2)");
             entity.Property(e => e.InterestRate).HasColumnType("decimal(5,2)");
+            entity.Property(e => e.OriginalAmount).HasColumnType("decimal(18,2)");
 
             entity.HasOne(e => e.PaymentAccount)
                   .WithMany()
@@ -243,6 +244,7 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(e => e.Description).IsRequired().HasMaxLength(200);
             entity.Property(e => e.TransactionType).IsRequired().HasMaxLength(20);
             entity.Property(e => e.PaymentMethod).HasMaxLength(50);
+            entity.Ignore(e => e.LoanAccountId);
 
             entity.HasOne(e => e.Account)
                   .WithMany(e => e.Transactions)

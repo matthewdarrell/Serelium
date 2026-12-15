@@ -559,7 +559,8 @@
         @foreach (var account in accountList)
         {
             var summary = projectionSummaries.GetValueOrDefault(account.Id);
-            var warn = ShortOverdraft(summary, false);
+            var isLoan = account is LoanAccount;
+            var warn = isLoan ? null : ShortOverdraft(summary, false);
             <div class="entity-card" @onclick="() => ViewDetails(account.Id)">
                 <div class="entity-card-main">
                     <div class="entity-card-title">
@@ -570,7 +571,11 @@
                         }
                     </div>
                     <div class="entity-card-meta">
-                        @if (warn != null)
+                        @if (isLoan)
+                        {
+                            <span class="text-muted">Overdraft not tracked</span>
+                        }
+                        else if (warn != null)
                         {
                             <span class="text-danger">@warn</span>
                         }
@@ -712,7 +717,14 @@
                                 }
                             </td>
                             <td>
-                                @RenderOverdraftWarning(summary, false)
+                                @if (account is LoanAccount)
+                                {
+                                    <span class="text-muted">Not tracked</span>
+                                }
+                                else
+                                {
+                                    @RenderOverdraftWarning(summary, false)
+                                }
                             </td>
                             <td>
                                 <span class="badge @(account.IsActive ? "bg-success" : "bg-secondary")">

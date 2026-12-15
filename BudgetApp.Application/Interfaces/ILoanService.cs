@@ -18,17 +18,19 @@ public interface ILoanService
     Task<DateTime?> CalculatePayoffDateAsync(int loanId);
     Task<int> CalculateNumberOfPaymentsAsync(int loanId);
     Task<decimal> CalculateTotalInterestAsync(int loanId);
-}
 
-/// <summary>
-/// Represents a single loan payment in an amortization schedule
-/// </summary>
-public class LoanPayment
-{
-    public int PaymentNumber { get; set; }
-    public DateTime PaymentDate { get; set; }
-    public decimal PaymentAmount { get; set; }
-    public decimal InterestPortion { get; set; }
-    public decimal PrincipalPortion { get; set; }
-    public decimal RemainingBalance { get; set; }
+    /// <summary>Active loans, or every loan in the workspace when <paramref name="includeInactive"/> is true.</summary>
+    Task<IEnumerable<LoanAccount>> GetLoansAsync(bool includeInactive = false);
+
+    /// <summary>Full remaining term (safety cap only). Null when the account is not a loan.</summary>
+    Task<LoanSummary?> GetLoanSummaryAsync(int loanId, DateTime? asOf = null);
+
+    /// <summary>
+    /// Remaining schedule. <paramref name="maxPayments"/> truncates the list when set
+    /// (the legacy amortization route). Null uses the safety cap only.
+    /// </summary>
+    Task<LoanAmortizationResult?> GetLoanScheduleAsync(int loanId, int? maxPayments = null, DateTime? asOf = null);
+
+    /// <summary>Extra-payment comparison. Throws <see cref="ArgumentOutOfRangeException"/> when an amount is negative.</summary>
+    Task<LoanWhatIfResult?> GetLoanWhatIfAsync(int loanId, decimal extraMonthly, decimal lumpSum, DateTime? asOf = null);
 }

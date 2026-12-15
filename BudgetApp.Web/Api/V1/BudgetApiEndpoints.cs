@@ -17,6 +17,7 @@ public static class BudgetApiEndpoints
         OnboardingEndpoints.Map(api);
         MapSession(api);
         MapAccounts(api);
+        MapLoans(api);
         MapCategories(api);
         MapExpenses(api);
         MapIncomes(api);
@@ -152,7 +153,9 @@ public static class BudgetApiEndpoints
                 return ApiProblems.BadRequest("Amortization is only available for loan accounts.");
 
             return Results.Ok(await loans.GetAmortizationScheduleAsync(id, maxPayments));
-        }).WithName("GetLoanAmortization");
+        })
+            .WithName("GetLoanAmortization")
+            .WithSummary("Legacy amortization list. maxPayments still truncates this route. The shared calculator builds the rows. Prefer GET /loans/{id}/schedule for the full remaining term.");
 
         accounts.MapDelete("/{id:int}", async (int id, IAccountService service) =>
         {
@@ -166,13 +169,19 @@ public static class BudgetApiEndpoints
             .WithName("DeleteAccount")
             .WithSummary("Soft-deletes an account (IsActive = false) on the real budget. In a plan, tombstones a real account.");
 
-        accounts.MapPatch("/{id:int}", async (int id, HttpRequest http, IAccountService service) =>
+        accounts.MapPatch("/{id:int}", async (int id, HttpRequest http, IAccountService service, IPlanContextService plans) =>
         {
             var existing = await service.GetAccountByIdAsync(id);
             if (existing == null)
                 return ApiProblems.NotFound("Account was not found in this workspace.");
 
             var body = await ReadObjectAsync(http);
+            if (plans.IsViewingPlan && (JsonPatch.Has(body, "originalAmount") || JsonPatch.Has(body, "startDate")))
+            {
+                return ApiProblems.BadRequest(
+                    "originalAmount and startDate are set on the real loan; send this request without X-Budget-Plan");
+            }
+
             var nullProblem = RejectExplicitNulls(body, AccountNonNullable);
             if (nullProblem != null)
                 return nullProblem;
@@ -203,7 +212,88 @@ public static class BudgetApiEndpoints
             return Results.Ok(ApiMapping.Account(updated));
         })
             .WithName("PatchAccount")
-            .WithSummary("Partial update. Only properties present in the JSON body change. Explicit null clears a nullable field. Type cannot change.");
+            .WithSummary("Partial update. Only properties present in the JSON body change. Explicit null clears a nullable field. Type cannot change. In a plan, originalAmount and startDate are rejected: set them on the real loan.");
+    }
+
+    private static void MapLoans(RouteGroupBuilder api)
+    {
+        var loans = api.MapGroup("/loans").WithTags("Loans");
+
+        loans.MapGet("/", async (ILoanService service, bool includeInactive = false) =>
+        {
+            var summaries = new List<LoanSummaryResponse>();
+            foreach (var loan in await service.GetLoansAsync(includeInactive))
+            {
+                var summary = await service.GetLoanSummaryAsync(loan.Id);
+                if (summary != null)
+                    summaries.Add(ApiMapping.LoanSummary(summary));
+            }
+
+            return Results.Ok(summaries);
+        })
+            .WithName("ListLoans")
+            .WithSummary("Loan summaries. Active loans by default. includeInactive=true includes inactive loans in this workspace. Schedules are the full remaining term.");
+
+        loans.MapGet("/{id:int}/summary", async (int id, IAccountService accounts, ILoanService service) =>
+        {
+            var missing = await MissingLoanAsync(id, accounts);
+            if (missing != null)
+                return missing;
+
+            var summary = await service.GetLoanSummaryAsync(id);
+            return summary == null
+                ? ApiProblems.NotFound("Loan was not found in this workspace.")
+                : Results.Ok(ApiMapping.LoanSummary(summary));
+        })
+            .WithName("GetLoanSummary")
+            .WithSummary("Balance, payoff, interest left, original amount, the interest-this-year estimate, and warnings.");
+
+        loans.MapGet("/{id:int}/schedule", async (int id, IAccountService accounts, ILoanService service) =>
+        {
+            var missing = await MissingLoanAsync(id, accounts);
+            if (missing != null)
+                return missing;
+
+            var asOf = DateTime.UtcNow.Date;
+            var schedule = await service.GetLoanScheduleAsync(id, null, asOf);
+            return schedule == null
+                ? ApiProblems.NotFound("Loan was not found in this workspace.")
+                : Results.Ok(ApiMapping.LoanSchedule(id, asOf, schedule));
+        })
+            .WithName("GetLoanSchedule")
+            .WithSummary("Full remaining amortization. The 1200-payment safety cap is the only truncation. neverPaysOff and hitSafetyCap say why a schedule stopped.");
+
+        loans.MapGet("/{id:int}/what-if", async (
+            int id,
+            IAccountService accounts,
+            ILoanService service,
+            decimal extraMonthly = 0,
+            decimal lumpSum = 0) =>
+        {
+            var missing = await MissingLoanAsync(id, accounts);
+            if (missing != null)
+                return missing;
+            if (extraMonthly < 0)
+                return ApiProblems.Validation(nameof(extraMonthly), "extraMonthly cannot be negative.");
+            if (lumpSum < 0)
+                return ApiProblems.Validation(nameof(lumpSum), "lumpSum cannot be negative.");
+
+            var asOf = DateTime.UtcNow.Date;
+            var result = await service.GetLoanWhatIfAsync(id, extraMonthly, lumpSum, asOf);
+            return result == null
+                ? ApiProblems.NotFound("Loan was not found in this workspace.")
+                : Results.Ok(ApiMapping.LoanWhatIf(asOf, extraMonthly, lumpSum, result));
+        })
+            .WithName("GetLoanWhatIf")
+            .WithSummary("Compare the current payment with extraMonthly and an immediate lump sum. GET because it changes nothing. Interest saved and months saved are null unless both sides pay off.");
+    }
+
+    private static async Task<IResult?> MissingLoanAsync(int id, IAccountService accounts)
+    {
+        var account = await accounts.GetAccountByIdAsync(id);
+        return account is LoanAccount
+            ? null
+            : ApiProblems.NotFound("Loan was not found in this workspace.");
     }
 
     private static void MapCategories(RouteGroupBuilder api)
@@ -605,9 +695,10 @@ public static class BudgetApiEndpoints
             IProjectionService service,
             IExpenseService expenses,
             IIncomeService incomes,
-            ITransferService transfers) =>
+            ITransferService transfers,
+            ILoanService loanService) =>
         {
-            var missing = await RequireRecurringItemAsync(request.ItemType, request.ItemId, expenses, incomes, transfers);
+            var missing = await RequireRecurringItemAsync(request.ItemType, request.ItemId, expenses, incomes, transfers, loanService);
             if (missing != null)
                 return missing;
 
@@ -619,16 +710,17 @@ public static class BudgetApiEndpoints
                 request.Reason);
             return Results.NoContent();
         }).WithName("SkipOccurrence")
-          .WithSummary("Skip one occurrence. 404 when that expense, income, or transfer is not in this workspace and active plan.");
+          .WithSummary("Skip one occurrence. Item type Loan skips both sides of that payment. 404 when the item is not in this workspace and active plan.");
 
         projections.MapPost("/unskip", async (
             OccurrenceRequest request,
             IProjectionService service,
             IExpenseService expenses,
             IIncomeService incomes,
-            ITransferService transfers) =>
+            ITransferService transfers,
+            ILoanService loanService) =>
         {
-            var missing = await RequireRecurringItemAsync(request.ItemType, request.ItemId, expenses, incomes, transfers);
+            var missing = await RequireRecurringItemAsync(request.ItemType, request.ItemId, expenses, incomes, transfers, loanService);
             if (missing != null)
                 return missing;
 
@@ -639,16 +731,17 @@ public static class BudgetApiEndpoints
                 request.AccountId);
             return Results.NoContent();
         }).WithName("UnskipOccurrence")
-          .WithSummary("Remove a skip. 404 when that expense, income, or transfer is not in this workspace and active plan.");
+          .WithSummary("Remove a skip. 404 when that expense, income, transfer, or loan is not in this workspace and active plan.");
 
         projections.MapPost("/lock", async (
             OccurrenceRequest request,
             IProjectionService service,
             IExpenseService expenses,
             IIncomeService incomes,
-            ITransferService transfers) =>
+            ITransferService transfers,
+            ILoanService loanService) =>
         {
-            var missing = await RequireRecurringItemAsync(request.ItemType, request.ItemId, expenses, incomes, transfers);
+            var missing = await RequireRecurringItemAsync(request.ItemType, request.ItemId, expenses, incomes, transfers, loanService);
             if (missing != null)
                 return missing;
 
@@ -666,16 +759,17 @@ public static class BudgetApiEndpoints
                 request.Reason);
             return Results.NoContent();
         }).WithName("LockOccurrence")
-          .WithSummary("Lock one side of an occurrence. 404 when the item is missing, before accountId and amount are checked.");
+          .WithSummary("Lock one side of an occurrence. For a loan, the locked amount replaces both sides and does not re-amortize later payments. Unlock must send the same accountId. 404 when the item is missing, before accountId and amount are checked.");
 
         projections.MapPost("/unlock", async (
             OccurrenceRequest request,
             IProjectionService service,
             IExpenseService expenses,
             IIncomeService incomes,
-            ITransferService transfers) =>
+            ITransferService transfers,
+            ILoanService loanService) =>
         {
-            var missing = await RequireRecurringItemAsync(request.ItemType, request.ItemId, expenses, incomes, transfers);
+            var missing = await RequireRecurringItemAsync(request.ItemType, request.ItemId, expenses, incomes, transfers, loanService);
             if (missing != null)
                 return missing;
 
@@ -716,7 +810,7 @@ public static class BudgetApiEndpoints
                 DateTime.UtcNow.Date));
         })
         .WithName("GetOverdraftForecast")
-        .WithSummary("Accounts-page overdraft and over-limit forecast. daysAhead defaults to 180 (1–3650). atRiskOnly=true returns only flagged accounts. A credit card with no limit is included with tracked=false.")
+        .WithSummary("Accounts-page overdraft and over-limit forecast. daysAhead defaults to 180 (1–3650). atRiskOnly=true returns only flagged accounts. A credit card with no limit, and every loan, is included with tracked=false.")
         .Produces<OverdraftForecastResponse>(StatusCodes.Status200OK)
         .ProducesValidationProblem();
     }
@@ -735,17 +829,19 @@ public static class BudgetApiEndpoints
         int itemId,
         IExpenseService expenses,
         IIncomeService incomes,
-        ITransferService transfers)
+        ITransferService transfers,
+        ILoanService loans)
     {
         var canonical = ApiMapping.CanonicalItemType(itemType);
         if (canonical == null)
-            return ApiProblems.Validation("itemType", "Item type must be Expense, Income, or Transfer.");
+            return ApiProblems.Validation("itemType", "Item type must be Expense, Income, Transfer, or Loan.");
 
         var found = canonical switch
         {
             "Expense" => await expenses.GetExpenseByIdAsync(itemId) != null,
             "Income" => await incomes.GetIncomeByIdAsync(itemId) != null,
             "Transfer" => await transfers.GetTransferByIdAsync(itemId) != null,
+            "Loan" => await loans.GetLoanByIdAsync(itemId) != null,
             _ => false
         };
 

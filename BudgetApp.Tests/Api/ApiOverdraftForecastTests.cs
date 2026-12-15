@@ -394,7 +394,7 @@ public class ApiOverdraftForecastTests
             else
                 Assert.Equal(ForecastRiskKind.Overdraft, row.RiskKind);
 
-            if (row.Type == "CreditCard" && row.CreditLimit is null)
+            if (row.Type == "Loan" || (row.Type == "CreditCard" && row.CreditLimit is null))
                 Assert.False(row.Tracked);
             else
                 Assert.True(row.Tracked);

@@ -47,7 +47,7 @@ Same formulas as the Accounts and Loans pages (`AccountBalanceRules`):
 - Credit card: `currentBalance` is the debt. `balance` and `availableCredit` are `creditLimit - currentBalance`, or `0` when there is no limit. Clients cannot set `balance` on a card; the server derives it.
 - Loan: `loanBalance` is the principal. `balance` is the principal negated.
 
-Loan amortization reads the stored loan, not a plan overlay.
+Loan amortization, summary, and what-if read the stored loan, not a plan overlay. `originalAmount` and `startDate` are optional and are not overlay fields.
 
 Account delete is a soft delete (`isActive: false`) on the real budget, and a tombstone inside a plan. Expense, income, and transfer delete is a hard delete on the real budget and a tombstone inside a plan.
 
@@ -120,9 +120,27 @@ Account `type` is `Checking`, `Savings`, `CreditCard`, or `Loan`. Category `type
 
 Checking and savings start from the cash balance. `riskKind` is `Overdraft` when the running balance goes below 0. A credit card's running balance is available credit, `creditLimit - currentBalance` (the same figure `AccountBalanceRules` stores on `balance`, except this field stays null when the card has no limit). Below 0 means the card is past its limit, and `riskKind` is `OverLimit`. `currentBalance` on a card is the debt. A card with no limit is `tracked: false`: the projection cannot flag it, so `willOverdraft` stays false and `riskKind` is null. `atRiskOnly=true` omits it.
 
-The generator builds occurrences from 7 days before `asOf` through `asOf + daysAhead`, so a dynamic card payment can see a statement close that already happened. The summary walk then applies only transactions dated from `asOf` through the horizon, and it skips `StatementClose` rows (those are markers for the statement-balance simulation). It includes active expenses, incomes, both sides of transfers (a card payment is a transfer), and each loan's amortization payment on the loan account. A skipped occurrence is left out. A locked transfer side uses the locked amount. `X-Budget-Plan` is applied before that call; real-budget skips and locks are inherited into a plan.
+The generator builds occurrences from 7 days before `asOf` through `asOf + daysAhead`, so a dynamic card payment can see a statement close that already happened. The summary walk then applies only transactions dated from `asOf` through the horizon, and it skips `StatementClose` rows (those are markers for the statement-balance simulation). It includes active expenses, incomes, both sides of transfers (a card payment is a transfer), and each loan payment. The loan row adds the principal portion, so a loan account whose balance is the principal negated tracks the schedule. When `paymentAccountId` is set and that account is active, the same date debits the full payment (the final payment is the smaller rounded amount) on that account. A checking account can overdraft because of that debit. A card used as the paying account takes the debit as a normal charge. A skipped loan payment is left off both sides. A locked loan payment replaces both amounts and does not re-amortize later payments. Do not also keep that payment as an expense. Upcoming bills stay expenses only. A locked transfer side uses the locked amount. `X-Budget-Plan` is applied before that call; real-budget skips and locks are inherited into a plan.
 
-Loans are included when they are active. `currentBalance` is the stored balance, which is the principal negated. The projection's below-zero test still runs on that figure, so a loan it flags is `riskKind` `Overdraft`.
+Loans stay in this list with `tracked: false`. A loan never tracks overdraft. `willOverdraft` is false, `riskKind` is null, and the overdraft dates and amounts are null, because the stored balance is remaining principal negated and that figure is not cash. `projectedBalance` is still that remaining principal negated. `currentBalance` is the stored balance. `atRiskCount` does not include the loan. `GET /api/v1/projections/accounts/{id}/overdraft` uses the same rule and returns `willOverdraft` false with `nextOverdraftDate` null. The paying account is a separate row: a loan payment debited there can flag that checking account or card.
+
+## Loans
+
+A loan is an account (`type: Loan`) with `loanBalance` (principal left), `monthlyPayment`, `interestRate` (APR percent: 5.5 means 5.5%), `loanPaymentDay` (1–31), `paymentAccountId`, and optional `originalAmount` (>= 0) and `startDate` (year 1970–2200). `balance` is `-loanBalance`. `originalAmount` and `startDate` are real-budget columns, not plan-overlay fields. A plan-context PUT still succeeds and does not change them: the overlay has nowhere to store those two fields. A plan-context PATCH whose body contains `originalAmount` or `startDate` is 400 ProblemDetails with detail `originalAmount and startDate are set on the real loan; send this request without X-Budget-Plan`. Omit `X-Budget-Plan` to set them on the real loan. PATCH otherwise: omit a property to leave it, send JSON null to clear it.
+
+`GET /api/v1/loans` returns summaries (active only; `includeInactive=true` includes inactive). `GET /api/v1/loans/{id}/summary` is one summary. `GET /api/v1/loans/{id}/schedule` is the full remaining term. The 1200-payment safety cap is the only truncation. `GET /api/v1/accounts/{id}/amortization` still returns the payment list and still honors `maxPayments` (default 360, max 3600). A non-loan on the new loan routes is 404 with the same message as another workspace's id. The legacy amortization route is still 400 for a non-loan.
+
+`GET /api/v1/loans/{id}/what-if?extraMonthly=0&lumpSum=0` compares the current payment with an extra monthly amount and a lump sum. The lump sum is applied to principal immediately on the as-of date, before the next payment's interest. A lump sum at least as large as the balance pays the loan off that day. `interestSaved` and `monthsSaved` (same number as `paymentsSaved`) are null unless both the baseline and the scenario pay off. A negative amount is 400.
+
+`interestPaidThisYearEstimate` is an estimate. The note is `Estimated, based on the original amount, start date and current rate` when both fields are set. Otherwise the amount is null and the note is `needs original amount and start date`. Warnings are `{ code, message }`: `PaymentDoesNotCoverInterest`, `BalanceDrift` (stored balance differs from the original schedule by more than the greater of $50 and 2% of the expected balance), `MissingPaymentAccount`, and `SafetyCapReached`.
+
+Confirm the balance, APR, payment, payment day, paying account, original amount, and start date before creating a loan. Once `paymentAccountId` is set, deactivate or end the old expense so the payment is not counted twice.
+
+```bash
+curl -s -H "X-Api-Key: $BUDGET_API_KEY" http://localhost:8091/api/v1/loans
+curl -s -H "X-Api-Key: $BUDGET_API_KEY" http://localhost:8091/api/v1/loans/1/summary
+curl -s -H "X-Api-Key: $BUDGET_API_KEY" "http://localhost:8091/api/v1/loans/1/what-if?extraMonthly=50&lumpSum=1000"
+```
 
 ```json
 {
@@ -229,9 +247,13 @@ Caps, enforced in `FeedbackService` from rows already stored for the workspace (
 | POST | `/api/v1/api-keys` | Always 403. Create keys on the signed-in `/api-keys` page. |
 | DELETE | `/api/v1/api-keys/{id}` | Always 403, even for an unknown id. Revoke on the signed-in page. |
 | GET, POST | `/api/v1/accounts` | All four account types. |
-| GET, PUT, PATCH, DELETE | `/api/v1/accounts/{id}` | PATCH is partial. Type cannot change. |
+| GET, PUT, PATCH, DELETE | `/api/v1/accounts/{id}` | PATCH is partial. Type cannot change. A plan-context PATCH that includes `originalAmount` or `startDate` is 400. PUT in a plan still ignores those two fields. |
 | PUT | `/api/v1/accounts/{id}/balance` | Cash `balance`, card `currentBalance` + `statementBalance`, loan `loanBalance`. |
-| GET | `/api/v1/accounts/{id}/amortization` | Loans only. `maxPayments` 1–3600, default 360. |
+| GET | `/api/v1/accounts/{id}/amortization` | Legacy list. `maxPayments` 1–3600, default 360. Shared calculator. |
+| GET | `/api/v1/loans` | Summaries. `includeInactive=true` includes inactive loans. |
+| GET | `/api/v1/loans/{id}/summary` | One loan summary, including the interest-this-year estimate and warnings. |
+| GET | `/api/v1/loans/{id}/schedule` | Full remaining term. Safety cap 1200. |
+| GET | `/api/v1/loans/{id}/what-if` | `extraMonthly` and `lumpSum`, both >= 0. |
 | GET, POST | `/api/v1/categories` | |
 | GET, PUT, DELETE | `/api/v1/categories/{id}` | |
 | GET, POST | `/api/v1/expenses` | |
@@ -251,11 +273,11 @@ Caps, enforced in `FeedbackService` from rows already stored for the workspace (
 | GET | `/api/v1/projections/accounts/{id}/balance` | Required `date=yyyy-MM-dd`. |
 | GET | `/api/v1/projections/accounts/{id}/overdraft` | |
 | GET | `/api/v1/projections/cash-flow` | |
-| GET | `/api/v1/projections/upcoming-bills` | `daysAhead` default 30. |
+| GET | `/api/v1/projections/upcoming-bills` | `daysAhead` default 30. Expenses only. Loan payments are left off this list. |
 | GET | `/api/v1/forecast/overdrafts` | Accounts-page overdraft forecast. `daysAhead` default 180 (1–3650). `atRiskOnly=true` returns only flagged accounts. |
-| POST | `/api/v1/projections/skip` | `{ itemType, itemId, occurrenceDate, accountId?, reason? }`. 404 if that item is not in this workspace and active plan. |
+| POST | `/api/v1/projections/skip` | `{ itemType, itemId, occurrenceDate, accountId?, reason? }`. `itemType` may be `Loan` (item id is the loan account). A loan skip removes both sides. 404 if that item is not in this workspace and active plan. |
 | POST | `/api/v1/projections/unskip` | Same 404 rule. |
-| POST | `/api/v1/projections/lock` | Requires `accountId` and `amount`. 404 if the item is missing, checked before those fields. |
+| POST | `/api/v1/projections/lock` | Requires `accountId` and `amount`. A loan lock replaces both sides and does not re-amortize later payments. Unlock must send the same `accountId`. 404 if the item is missing, checked before those fields. |
 | POST | `/api/v1/projections/unlock` | Requires `accountId`. Same 404 rule. |
 | GET | `/api/v1/analysis` | Monthly-normalized breakdown. |
 | POST | `/api/v1/bank-transactions/ingest` | Idempotent upsert, max 1000. Pending rows are stored and never matched. |
@@ -290,6 +312,7 @@ A thin MCP server would be a client of this API, with the user's key in the MCP 
 | `list_plans` / `set_plan` | plans routes; `set_plan` stores the id and sends `X-Budget-Plan` on later calls |
 | `project_accounts` / `budget_analysis` | projections and `GET /analysis` |
 | `forecast_overdrafts` | `GET /api/v1/forecast/overdrafts` |
+| `list_loans` | `GET /api/v1/loans` and `/loans/{id}/summary`, `/schedule`, `/what-if` |
 | `ingest_bank_transactions` / `match_bank_transactions` | `POST /api/v1/bank-transactions/ingest` and `/match` |
 | `confirm_match` / `reject_match` | `POST /api/v1/matches/{id}/confirm` and `/reject` |
 

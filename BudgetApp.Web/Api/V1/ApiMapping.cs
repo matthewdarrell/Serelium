@@ -26,6 +26,7 @@ internal static class ApiMapping
             "expense" => "Expense",
             "income" => "Income",
             "transfer" => "Transfer",
+            "loan" => "Loan",
             _ => null
         };
     }
@@ -74,10 +75,81 @@ internal static class ApiMapping
             response.InterestRate = loan.InterestRate;
             response.LoanPaymentDay = loan.PaymentDay;
             response.PaymentAccountId = loan.PaymentAccountId;
+            response.OriginalAmount = loan.OriginalAmount;
+            response.StartDate = loan.StartDate;
         }
 
         return response;
     }
+
+    public static LoanSummaryResponse LoanSummary(LoanSummary summary) => new()
+    {
+        LoanId = summary.LoanId,
+        Name = summary.Name,
+        IsActive = summary.IsActive,
+        LoanBalance = summary.LoanBalance,
+        InterestRate = summary.InterestRate,
+        MonthlyPayment = summary.MonthlyPayment,
+        PaymentDay = summary.PaymentDay,
+        PaymentAccountId = summary.PaymentAccountId,
+        PaymentAccountName = summary.PaymentAccountName,
+        NextPaymentDate = summary.NextPaymentDate,
+        PayoffDate = summary.PayoffDate,
+        PaymentsLeft = summary.PaymentsLeft,
+        TotalInterestLeft = summary.TotalInterestLeft,
+        TotalLeftToPay = summary.TotalLeftToPay,
+        OriginalAmount = summary.OriginalAmount,
+        StartDate = summary.StartDate,
+        PrincipalPaid = summary.PrincipalPaid,
+        PercentPaidOff = summary.PercentPaidOff,
+        InterestPaidThisYearEstimate = summary.InterestPaidThisYearEstimate,
+        InterestPaidThisYearNote = summary.InterestPaidThisYearNote,
+        NeverPaysOff = summary.NeverPaysOff,
+        HitSafetyCap = summary.HitSafetyCap,
+        Warnings = summary.Warnings.Select(w => new LoanWarningResponse { Code = w.Code, Message = w.Message }).ToList(),
+        AsOf = summary.AsOf
+    };
+
+    public static LoanScheduleResponse LoanSchedule(int loanId, DateTime asOf, LoanAmortizationResult schedule) => new()
+    {
+        LoanId = loanId,
+        AsOf = asOf,
+        NeverPaysOff = schedule.NeverPaysOff,
+        HitSafetyCap = schedule.HitSafetyCap,
+        PayoffDate = schedule.PayoffDate,
+        PaymentCount = schedule.PaymentCount,
+        TotalInterest = schedule.TotalInterest,
+        Payments = schedule.Payments.Select(p => new LoanSchedulePaymentResponse
+        {
+            PaymentNumber = p.PaymentNumber,
+            PaymentDate = p.PaymentDate,
+            PaymentAmount = p.PaymentAmount,
+            InterestPortion = p.InterestPortion,
+            PrincipalPortion = p.PrincipalPortion,
+            RemainingBalance = p.RemainingBalance
+        }).ToList()
+    };
+
+    public static LoanWhatIfResponse LoanWhatIf(DateTime asOf, decimal extraMonthly, decimal lumpSum, LoanWhatIfResult result) => new()
+    {
+        AsOf = asOf,
+        ExtraMonthly = extraMonthly,
+        LumpSum = lumpSum,
+        LumpSumConvention = BudgetApp.Application.Services.LoanAmortizationCalculator.LumpSumConvention,
+        Baseline = ToScenario(result.Baseline),
+        Scenario = ToScenario(result.Scenario),
+        InterestSaved = result.InterestSaved,
+        PaymentsSaved = result.PaymentsSaved,
+        MonthsSaved = result.PaymentsSaved
+    };
+
+    private static LoanScenarioResponse ToScenario(LoanScenarioTotals totals) => new()
+    {
+        PayoffDate = totals.PayoffDate,
+        Payments = totals.Payments,
+        TotalInterest = totals.TotalInterest,
+        PaysOff = totals.PaysOff
+    };
 
     public static Account BuildAccount(AccountWriteRequest request, int id = 0)
     {
@@ -106,7 +178,9 @@ internal static class ApiMapping
                 MonthlyPayment = request.MonthlyPayment,
                 InterestRate = request.InterestRate,
                 PaymentDay = request.LoanPaymentDay,
-                PaymentAccountId = request.PaymentAccountId
+                PaymentAccountId = request.PaymentAccountId,
+                OriginalAmount = request.OriginalAmount,
+                StartDate = ToUtc(request.StartDate)
             },
             _ => new CheckingAccount()
         };
@@ -230,6 +304,8 @@ internal static class ApiMapping
             request.InterestRate = loan.InterestRate;
             request.LoanPaymentDay = loan.PaymentDay;
             request.PaymentAccountId = loan.PaymentAccountId;
+            request.OriginalAmount = loan.OriginalAmount;
+            request.StartDate = loan.StartDate;
         }
 
         return request;
@@ -416,14 +492,16 @@ internal static class ApiMapping
             WorstOverdraftDate = summary.WorstOverdraftDate,
             WorstOverdraftAmount = summary.WorstOverdraftAmount,
             ProjectedBalance = summary.ProjectedBalance,
-            Tracked = card is null || card.CreditLimit.HasValue,
-            RiskKind = RiskKindFor(account, summary.WillOverdraft)
+            // Loans stay in the list so projectedBalance (principal negated) is visible.
+            // They are never an overdraft: the stored balance is remaining principal.
+            Tracked = account is not LoanAccount && (card is null || card.CreditLimit.HasValue),
+            RiskKind = account is LoanAccount ? null : RiskKindFor(account, summary.WillOverdraft)
         };
     }
 
     private static ForecastRiskKind? RiskKindFor(Account account, bool willOverdraft)
     {
-        if (!willOverdraft)
+        if (!willOverdraft || account is LoanAccount)
             return null;
         return account is CreditCardAccount ? ForecastRiskKind.OverLimit : ForecastRiskKind.Overdraft;
     }

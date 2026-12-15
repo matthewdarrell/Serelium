@@ -113,12 +113,16 @@
                                                             @if (info.PayoffDate.HasValue)
                                                             {
                                                                 <div><small class="text-muted">Payoff:</small> @info.PayoffDate.Value.ToString("MM/dd/yyyy")</div>
-                                                                <div><small class="text-muted">Payments:</small> @info.NumberOfPayments</div>
-                                                                <div><small class="text-muted">Total Interest:</small> @info.TotalInterest.ToString("C")</div>
+                                                                <div><small class="text-muted">Payments:</small> @info.PaymentsLeft</div>
+                                                                <div><small class="text-muted">Interest left:</small> @info.TotalInterestLeft?.ToString("C")</div>
                                                             }
                                                             else
                                                             {
-                                                                <span class="text-warning">Exceeds 30 years</span>
+                                                                <span class="text-warning">Does not pay off</span>
+                                                            }
+                                                            @if (info.PercentPaidOff is decimal percentPaid)
+                                                            {
+                                                                <div><small class="text-muted">Paid off:</small> @percentPaid.ToString("0.0")%</div>
                                                             }
                                                         }
                                                         else
@@ -219,6 +223,22 @@
                         <div class="row">
                             <div class="col-md-6">
                                 <div class="mb-3">
+                                    <label class="form-label">Original Amount</label>
+                                    <input type="number" step="0.01" class="form-control" @bind="editingLoan.OriginalAmount" />
+                                    <div class="form-text">Optional. Used for percent paid off and the interest estimate.</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Start Date</label>
+                                    <input type="date" class="form-control" @bind="editingLoan.StartDate" />
+                                    <div class="form-text">Optional. First payment is the payment day after this date.</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
                                     <label class="form-label">Payment Account</label>
                                     <select class="form-select" @bind="editingLoan.PaymentAccountId">
                                         <option value="">Select account (optional)</option>
@@ -264,7 +284,7 @@
                     <button type="button" class="btn-close" @onclick="HideAmortizationModal"></button>
                 </div>
                 <div class="modal-body" style="max-height: 600px; overflow-y: auto;">
-                    @if (amortizationSchedule == null)
+                    @if (loanSummary == null || loanSchedule == null)
                     {
                         <div class="text-center">
                             <div class="spinner-border" role="status">
@@ -272,53 +292,104 @@
                             </div>
                         </div>
                     }
-                    else if (!amortizationSchedule.Any())
-                    {
-                        <div class="alert alert-warning">
-                            No payment schedule available. This may occur if the monthly payment is less than the monthly interest.
-                        </div>
-                    }
                     else
                     {
-                        <div class="alert alert-info">
-                            <strong>Loan Summary:</strong><br>
-                            Starting Balance: @selectedLoan.LoanBalance.ToString("C")<br>
-                            Monthly Payment: @selectedLoan.MonthlyPayment.ToString("C")<br>
-                            Interest Rate: @selectedLoan.InterestRate.ToString("F2")% APR<br>
-                            Total Payments: @amortizationSchedule.Count<br>
-                            Total Interest: @amortizationSchedule.Sum(p => p.InterestPortion).ToString("C")<br>
-                            @if (amortizationSchedule.Any())
-                            {
-                                <text>Payoff Date: @amortizationSchedule.Last().PaymentDate.ToString("MMMM dd, yyyy")</text>
-                            }
+                        @if (loanSummary.Warnings.Count > 0)
+                        {
+                            <div class="alert alert-warning">
+                                @foreach (var warning in loanSummary.Warnings)
+                                {
+                                    <div>@warning.Message</div>
+                                }
+                            </div>
+                        }
+                        <div class="row mb-3">
+                            <div class="col-md-3"><small class="text-muted">Balance left</small><div>@loanSummary.LoanBalance.ToString("C")</div></div>
+                            <div class="col-md-3"><small class="text-muted">APR</small><div>@loanSummary.InterestRate.ToString("F2")%</div></div>
+                            <div class="col-md-3"><small class="text-muted">Payment</small><div>@loanSummary.MonthlyPayment.ToString("C") on day @loanSummary.PaymentDay</div></div>
+                            <div class="col-md-3"><small class="text-muted">Paying account</small><div>@(loanSummary.PaymentAccountName ?? "None")</div></div>
                         </div>
-                        <div class="table-responsive">
-                            <table class="table table-sm table-striped">
-                                <thead>
-                                    <tr>
-                                        <th>#</th>
-                                        <th>Date</th>
-                                        <th>Payment</th>
-                                        <th>Interest</th>
-                                        <th>Principal</th>
-                                        <th>Remaining Balance</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var payment in amortizationSchedule)
-                                    {
-                                        <tr class="@(payment.RemainingBalance == 0 ? "table-success" : "")">
-                                            <td>@payment.PaymentNumber</td>
-                                            <td>@payment.PaymentDate.ToString("MM/dd/yyyy")</td>
-                                            <td>@payment.PaymentAmount.ToString("C")</td>
-                                            <td class="text-danger">@payment.InterestPortion.ToString("C")</td>
-                                            <td class="text-success">@payment.PrincipalPortion.ToString("C")</td>
-                                            <td><strong>@payment.RemainingBalance.ToString("C")</strong></td>
+                        <div class="row mb-3">
+                            <div class="col-md-3"><small class="text-muted">Next payment</small><div>@(loanSummary.NextPaymentDate?.ToString("MM/dd/yyyy") ?? "—")</div></div>
+                            <div class="col-md-3"><small class="text-muted">Payoff</small><div>@(loanSummary.PayoffDate?.ToString("MM/dd/yyyy") ?? "Does not pay off")</div></div>
+                            <div class="col-md-3"><small class="text-muted">Payments left</small><div>@(loanSummary.PaymentsLeft?.ToString() ?? "—")</div></div>
+                            <div class="col-md-3"><small class="text-muted">Left to pay</small><div>@(loanSummary.TotalLeftToPay?.ToString("C") ?? "—")</div></div>
+                        </div>
+                        @if (loanSummary.PercentPaidOff is decimal paidOff)
+                        {
+                            <div class="mb-3">
+                                <small class="text-muted">@paidOff.ToString("0.0")% paid off</small>
+                                <div class="progress" role="progressbar" aria-valuenow="@paidOff" aria-valuemin="0" aria-valuemax="100">
+                                    <div class="progress-bar" style="@($"width:{paidOff.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}%")">@paidOff.ToString("0.0")%</div>
+                                </div>
+                            </div>
+                        }
+                        <p class="mb-3">
+                            <small class="text-muted">Interest paid this year</small><br />
+                            @(loanSummary.InterestPaidThisYearEstimate?.ToString("C") ?? "—")
+                            <span class="text-muted"> — @loanSummary.InterestPaidThisYearNote</span>
+                        </p>
+                        <div class="card mb-3">
+                            <div class="card-body">
+                                <h6 class="card-title">Extra payment</h6>
+                                <div class="row">
+                                    <div class="col-md-4">
+                                        <label class="form-label">Extra per month</label>
+                                        <input type="number" step="0.01" min="0" class="form-control" @bind="whatIfExtra" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label">One-time lump sum</label>
+                                        <input type="number" step="0.01" min="0" class="form-control" @bind="whatIfLump" />
+                                        <div class="form-text">Applied to principal today, before the next payment's interest.</div>
+                                    </div>
+                                    <div class="col-md-4 d-flex align-items-end">
+                                        <button type="button" class="btn btn-outline-primary mb-3" @onclick="CalculateWhatIf">Compare</button>
+                                    </div>
+                                </div>
+                                @if (whatIf != null)
+                                {
+                                    <div>
+                                        New payoff: @(whatIf.Scenario.PayoffDate?.ToString("MM/dd/yyyy") ?? "Does not pay off")<br />
+                                        Interest saved: @(whatIf.InterestSaved?.ToString("C") ?? "—")<br />
+                                        Months saved: @(whatIf.PaymentsSaved?.ToString() ?? "—")
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                        @if (loanSchedule.Payments.Count == 0)
+                        {
+                            <div class="alert alert-info">No remaining payments. The full term is shown above.</div>
+                        }
+                        else
+                        {
+                            <div class="table-responsive">
+                                <table class="table table-sm table-striped">
+                                    <thead>
+                                        <tr>
+                                            <th>#</th>
+                                            <th>Date</th>
+                                            <th>Payment</th>
+                                            <th>Principal</th>
+                                            <th>Interest</th>
+                                            <th>Balance after</th>
                                         </tr>
-                                    }
-                                </tbody>
-                            </table>
-                        </div>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var payment in loanSchedule.Payments)
+                                        {
+                                            <tr class="@(payment.RemainingBalance == 0 ? "table-success" : "")">
+                                                <td>@payment.PaymentNumber</td>
+                                                <td>@payment.PaymentDate.ToString("MM/dd/yyyy")</td>
+                                                <td>@payment.PaymentAmount.ToString("C")</td>
+                                                <td class="text-success">@payment.PrincipalPortion.ToString("C")</td>
+                                                <td class="text-danger">@payment.InterestPortion.ToString("C")</td>
+                                                <td><strong>@payment.RemainingBalance.ToString("C")</strong></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
                     }
                 </div>
                 <div class="modal-footer">
@@ -355,7 +426,7 @@
 @code {
     private List<LoanAccount>? loans;
     private List<Account>? accounts;
-    private Dictionary<int, LoanInfo> loanInfo = new();
+    private Dictionary<int, LoanSummary> loanInfo = new();
 
     // Modal states
     private bool showLoanModal = false;
@@ -366,18 +437,15 @@
     private LoanAccount? editingLoan;
     private LoanAccount? deletingLoan;
     private LoanAccount? selectedLoan;
-    private List<LoanPayment>? amortizationSchedule;
+    private LoanSummary? loanSummary;
+    private LoanAmortizationResult? loanSchedule;
+    private decimal whatIfExtra;
+    private decimal whatIfLump;
+    private LoanWhatIfResult? whatIf;
 
     // Sorting
     private string sortColumn = "Name";
     private bool sortAscending = true;
-
-    private class LoanInfo
-    {
-        public DateTime? PayoffDate { get; set; }
-        public int NumberOfPayments { get; set; }
-        public decimal TotalInterest { get; set; }
-    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -397,16 +465,9 @@
             {
                 try
                 {
-                    var payoffDate = await LoanService.CalculatePayoffDateAsync(loan.Id);
-                    var numberOfPayments = await LoanService.CalculateNumberOfPaymentsAsync(loan.Id);
-                    var totalInterest = await LoanService.CalculateTotalInterestAsync(loan.Id);
-
-                    loanInfo[loan.Id] = new LoanInfo
-                    {
-                        PayoffDate = payoffDate,
-                        NumberOfPayments = numberOfPayments,
-                        TotalInterest = totalInterest
-                    };
+                    var summary = await LoanService.GetLoanSummaryAsync(loan.Id);
+                    if (summary != null)
+                        loanInfo[loan.Id] = summary;
                 }
                 catch (Exception ex)
                 {
@@ -447,6 +508,8 @@
             InterestRate = loan.InterestRate,
             PaymentDay = loan.PaymentDay,
             PaymentAccountId = loan.PaymentAccountId,
+            OriginalAmount = loan.OriginalAmount,
+            StartDate = loan.StartDate,
             IsActive = loan.IsActive,
             CreatedDate = loan.CreatedDate,
             UpdatedDate = DateTime.UtcNow
@@ -468,6 +531,8 @@
         {
             // Balance is the principal negated (debt is negative).
             AccountBalanceRules.ApplyLoanBalanceSemantics(editingLoan);
+            if (editingLoan.StartDate.HasValue)
+                editingLoan.StartDate = DateTime.SpecifyKind(editingLoan.StartDate.Value, DateTimeKind.Utc);
             editingLoan.UpdatedDate = DateTime.UtcNow;
 
             if (editingLoan.Id > 0)
@@ -521,16 +586,40 @@
     {
         selectedLoan = loan;
         showAmortizationModal = true;
-        amortizationSchedule = null;
+        loanSummary = null;
+        loanSchedule = null;
+        whatIf = null;
+        whatIfExtra = 0;
+        whatIfLump = 0;
 
         try
         {
-            amortizationSchedule = (await LoanService.GetAmortizationScheduleAsync(loan.Id)).ToList();
+            loanSummary = await LoanService.GetLoanSummaryAsync(loan.Id);
+            loanSchedule = await LoanService.GetLoanScheduleAsync(loan.Id);
         }
         catch (Exception ex)
         {
             Console.WriteLine($"Error loading amortization schedule: {ex.Message}");
-            amortizationSchedule = new List<LoanPayment>();
+            loanSchedule = new LoanAmortizationResult();
+        }
+    }
+
+    private async Task CalculateWhatIf()
+    {
+        if (selectedLoan == null)
+            return;
+        if (whatIfExtra < 0)
+            whatIfExtra = 0;
+        if (whatIfLump < 0)
+            whatIfLump = 0;
+
+        try
+        {
+            whatIf = await LoanService.GetLoanWhatIfAsync(selectedLoan.Id, whatIfExtra, whatIfLump);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error comparing extra payments: {ex.Message}");
         }
     }
 
@@ -538,7 +627,9 @@
     {
         showAmortizationModal = false;
         selectedLoan = null;
-        amortizationSchedule = null;
+        loanSummary = null;
+        loanSchedule = null;
+        whatIf = null;
     }
 
     private async Task UpdatePaymentAccount(int loanId, string? accountIdString)
