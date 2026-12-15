@@ -24,6 +24,13 @@ public class Transaction : IWorkspaceScoped
     public int? TransferId { get; set; } // Link to recurring transfer if applicable
     public int? TransferPairedId { get; set; } // Link to the paired transfer transaction (no cascade delete)
 
+    /// <summary>
+    /// In-memory link from a projected loan payment to the loan. Set on both the
+    /// loan-side row and the paying-account debit. Not a database column
+    /// (BudgetDbContext ignores it).
+    /// </summary>
+    public int? LoanAccountId { get; set; }
+
     // Calculated balance fields (for projections)
     public decimal? CurrentBalance { get; set; } // Account balance after this transaction
     public decimal? StatementBalance { get; set; } // Statement balance after this transaction (credit cards only)

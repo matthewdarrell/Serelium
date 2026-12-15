@@ -120,6 +120,8 @@ public class ImportExportService : IImportExportService
                 {
                     creditCard.LastStatementDate = DateTime.SpecifyKind(creditCard.LastStatementDate.Value, DateTimeKind.Utc);
                 }
+                if (account is LoanAccount importedLoan && importedLoan.StartDate.HasValue)
+                    importedLoan.StartDate = DateTime.SpecifyKind(importedLoan.StartDate.Value, DateTimeKind.Utc);
 
                 await _unitOfWork.Accounts.AddAsync(account);
                 await _unitOfWork.SaveChangesAsync(); // Save to get new ID

@@ -468,7 +468,8 @@ public class PlanOverlayService : IPlanOverlayService
             BudgetPlanId = loan.BudgetPlanId,
             LoanBalance = loan.LoanBalance, MonthlyPayment = loan.MonthlyPayment,
             InterestRate = loan.InterestRate, PaymentDay = loan.PaymentDay,
-            PaymentAccountId = loan.PaymentAccountId
+            PaymentAccountId = loan.PaymentAccountId,
+            OriginalAmount = loan.OriginalAmount, StartDate = loan.StartDate
         },
         SavingsAccount sav => new SavingsAccount
         {

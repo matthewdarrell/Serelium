@@ -1860,11 +1860,17 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.Property<decimal>("MonthlyPayment")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<decimal?>("OriginalAmount")
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<int?>("PaymentAccountId")
                         .HasColumnType("integer");
 
                     b.Property<int>("PaymentDay")
                         .HasColumnType("integer");
+
+                    b.Property<DateTime?>("StartDate")
+                        .HasColumnType("timestamp with time zone");
 
                     b.HasIndex("PaymentAccountId");
 

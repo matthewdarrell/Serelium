@@ -275,6 +275,10 @@ public class AccountService : IAccountService
             existingLoan.InterestRate = incomingLoan.InterestRate;
             existingLoan.PaymentDay = incomingLoan.PaymentDay;
             existingLoan.PaymentAccountId = incomingLoan.PaymentAccountId;
+            existingLoan.OriginalAmount = incomingLoan.OriginalAmount;
+            existingLoan.StartDate = incomingLoan.StartDate.HasValue
+                ? DateTime.SpecifyKind(incomingLoan.StartDate.Value, DateTimeKind.Utc)
+                : null;
         }
     }
 
