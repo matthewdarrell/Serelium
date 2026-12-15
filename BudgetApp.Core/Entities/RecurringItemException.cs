@@ -11,8 +11,8 @@ public class RecurringItemException : IWorkspaceScoped
     public int Id { get; set; }
     public int WorkspaceId { get; set; }
 
-    // Which type of recurring item (Expense, Income, Transfer)
-    public string ItemType { get; set; } = string.Empty; // "Expense", "Income", "Transfer"
+    // Which type of recurring item (Expense, Income, Transfer, Loan)
+    public string ItemType { get; set; } = string.Empty; // "Expense", "Income", "Transfer", "Loan"
 
     // The ID of the recurring item
     public int ItemId { get; set; }

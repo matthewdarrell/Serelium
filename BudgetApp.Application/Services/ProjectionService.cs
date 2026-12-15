@@ -188,7 +188,7 @@ public class ProjectionService : IProjectionService
                 RunningBalance = totalBalance,
                 Type = transaction.TransactionType,
                 AccountName = account?.Name,
-                SourceItemId = transaction.ExpenseId ?? transaction.IncomeId ?? transaction.TransferId,
+                SourceItemId = transaction.ExpenseId ?? transaction.IncomeId ?? transaction.TransferId ?? transaction.LoanAccountId,
                 CanSkip = true // Cash flow view doesn't have statement closing days
             });
         }
@@ -323,7 +323,7 @@ public class ProjectionService : IProjectionService
             Amount = transaction.Amount,
             Type = transaction.TransactionType,
             AccountName = account.Name,
-            SourceItemId = transaction.ExpenseId ?? transaction.IncomeId ?? transaction.TransferId,
+            SourceItemId = transaction.ExpenseId ?? transaction.IncomeId ?? transaction.TransferId ?? transaction.LoanAccountId,
             CanSkip = transaction.TransactionType != "StatementClose" // Can't skip statement closes
         };
 
@@ -340,6 +340,21 @@ public class ProjectionService : IProjectionService
             {
                 newRow.IsLocked = true;
                 newRow.LockedAmount = lockingException.AmountOverride;
+            }
+        }
+
+        // A loan lock replaces the payment on both sides. Later rows stay on the original schedule.
+        if (transaction.LoanAccountId.HasValue && exceptions != null)
+        {
+            var loanLock = exceptions.FirstOrDefault(e =>
+                e.ItemType == "Loan" &&
+                e.ItemId == transaction.LoanAccountId.Value &&
+                e.SkipDate.Date == transaction.TransactionDate.Date &&
+                e.AmountOverride != null);
+            if (loanLock != null)
+            {
+                newRow.IsLocked = true;
+                newRow.LockedAmount = loanLock.AmountOverride;
             }
         }
 
@@ -444,6 +459,7 @@ public class ProjectionService : IProjectionService
         // Generate all projected transactions
         var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(startDate, endDate);
 
+        // Loan payments stay off this list. They are type Loan and already debit PaymentAccountId.
         var upcomingBills = allProjectedTransactions
             .Where(t => t.TransactionDate >= today &&
                        t.TransactionDate <= endDate &&
@@ -646,29 +662,81 @@ public class ProjectionService : IProjectionService
             }
         }
 
-        // Generate loan payment transactions (using amortization schedule)
+        // Loan payments. Only queried when a loan exists, so a workspace with no loans
+        // still builds the same expense, income, and transfer rows as before.
+        // Loan-side amount is +principal. The account balance starts at -LoanBalance,
+        // so the running balance after each payment equals -remaining balance.
+        // The paying account, when active, is debited the full payment (the final
+        // payment is the smaller rounded amount). A credit-card paying account is a
+        // normal negative charge: debt increases because debt -= amount.
+        // Skip (any Loan exception for that date with no amount) drops both sides.
+        // Lock replaces both magnitudes with the locked amount and does not
+        // re-amortize later payments or recompute the interest split.
+        var loanCategoryId = 0;
+        if (loans.Count > 0)
+        {
+            var categories = await _unitOfWork.Categories.GetAllAsync();
+            loanCategoryId = LoanAmortizationCalculator.ResolveCategoryId(categories);
+        }
+
+        var loanAsOf = DateTime.UtcNow.Date;
         foreach (var loan in loans)
         {
-            var schedule = CalculateAmortizationSchedule(
+            var schedule = LoanAmortizationCalculator.Calculate(
                 loan.LoanBalance,
                 loan.MonthlyPayment,
                 loan.InterestRate,
                 loan.PaymentDay,
-                startDate,
-                endDate);
+                loanAsOf);
 
-            foreach (var payment in schedule)
+            Account? paying = null;
+            if (loan.PaymentAccountId is int payId && payId != loan.Id)
+                paying = mergedAccounts.FirstOrDefault(a => a.Id == payId);
+
+            foreach (var payment in schedule.Payments)
             {
+                if (payment.PaymentDate.Date < startDate.Date || payment.PaymentDate.Date > endDate.Date)
+                    continue;
+
+                var hits = exceptions.Where(e =>
+                    e.ItemType == "Loan" &&
+                    e.ItemId == loan.Id &&
+                    e.SkipDate.Date == payment.PaymentDate.Date).ToList();
+                if (hits.Any(e => e.AmountOverride == null))
+                    continue;
+
+                var locked = hits.FirstOrDefault(e => e.AccountId == null && e.AmountOverride != null)?.AmountOverride
+                    ?? hits.FirstOrDefault(e => e.AmountOverride != null)?.AmountOverride;
+                var fullPayment = locked ?? payment.PaymentAmount;
+                var loanSide = locked ?? payment.PrincipalPortion;
+                var description = $"{loan.Name} payment";
+
                 projectedTransactions.Add(new Transaction
                 {
                     AccountId = loan.Id,
-                    Amount = -payment.PaymentAmount, // Negative because it reduces the loan balance (debt)
-                    Description = $"Loan Payment #{payment.PaymentNumber}",
-                    CategoryId = 1, // Default category - should be looked up
-                    TransactionType = "Expense",
+                    LoanAccountId = loan.Id,
+                    Amount = loanSide,
+                    Description = description,
+                    CategoryId = loanCategoryId,
+                    TransactionType = "Loan",
                     TransactionDate = payment.PaymentDate,
                     CreatedDate = DateTime.UtcNow
                 });
+
+                if (paying != null)
+                {
+                    projectedTransactions.Add(new Transaction
+                    {
+                        AccountId = paying.Id,
+                        LoanAccountId = loan.Id,
+                        Amount = -fullPayment,
+                        Description = description,
+                        CategoryId = loanCategoryId,
+                        TransactionType = "Loan",
+                        TransactionDate = payment.PaymentDate,
+                        CreatedDate = DateTime.UtcNow
+                    });
+                }
             }
         }
 
@@ -889,93 +957,6 @@ public class ProjectionService : IProjectionService
         }
 
         return Task.FromResult(projectedStatementBalance);
-    }
-
-    /// <summary>
-    /// Calculates loan amortization schedule within a date range
-    /// </summary>
-    private List<LoanPayment> CalculateAmortizationSchedule(
-        decimal loanBalance,
-        decimal monthlyPayment,
-        decimal annualInterestRate,
-        int paymentDay,
-        DateTime rangeStart,
-        DateTime rangeEnd)
-    {
-        var schedule = new List<LoanPayment>();
-        var remainingBalance = loanBalance;
-        var monthlyInterestRate = (annualInterestRate / 12) / 100; // Convert to monthly decimal rate
-        var paymentNumber = 1;
-
-        // Calculate first payment date
-        var today = DateTime.UtcNow.Date;
-        var nextPaymentDate = new DateTime(today.Year, today.Month, Math.Min(paymentDay, DateTime.DaysInMonth(today.Year, today.Month)));
-
-        if (nextPaymentDate <= today)
-        {
-            nextPaymentDate = nextPaymentDate.AddMonths(1);
-            if (paymentDay > DateTime.DaysInMonth(nextPaymentDate.Year, nextPaymentDate.Month))
-            {
-                nextPaymentDate = new DateTime(nextPaymentDate.Year, nextPaymentDate.Month,
-                    DateTime.DaysInMonth(nextPaymentDate.Year, nextPaymentDate.Month));
-            }
-        }
-
-        while (remainingBalance > 0.01m && nextPaymentDate <= rangeEnd)
-        {
-            // Skip payments before range start
-            if (nextPaymentDate >= rangeStart)
-            {
-                // Calculate interest for this payment
-                var interestPortion = remainingBalance * monthlyInterestRate;
-
-                // Calculate principal portion
-                var principalPortion = monthlyPayment - interestPortion;
-
-                // Adjust final payment if needed
-                var actualPayment = monthlyPayment;
-                if (principalPortion >= remainingBalance)
-                {
-                    // This is the final payment
-                    principalPortion = remainingBalance;
-                    actualPayment = principalPortion + interestPortion;
-                    remainingBalance = 0;
-                }
-                else
-                {
-                    remainingBalance -= principalPortion;
-                }
-
-                schedule.Add(new LoanPayment
-                {
-                    PaymentNumber = paymentNumber,
-                    PaymentDate = nextPaymentDate,
-                    PaymentAmount = actualPayment,
-                    InterestPortion = interestPortion,
-                    PrincipalPortion = principalPortion,
-                    RemainingBalance = remainingBalance
-                });
-            }
-
-            // Calculate next payment date
-            nextPaymentDate = nextPaymentDate.AddMonths(1);
-            if (paymentDay > DateTime.DaysInMonth(nextPaymentDate.Year, nextPaymentDate.Month))
-            {
-                nextPaymentDate = new DateTime(nextPaymentDate.Year, nextPaymentDate.Month,
-                    DateTime.DaysInMonth(nextPaymentDate.Year, nextPaymentDate.Month));
-            }
-            else
-            {
-                nextPaymentDate = new DateTime(nextPaymentDate.Year, nextPaymentDate.Month, paymentDay);
-            }
-
-            paymentNumber++;
-
-            if (remainingBalance <= 0.01m)
-                break;
-        }
-
-        return schedule;
     }
 
     public async Task SkipProjectedItemAsync(string itemType, int itemId, DateTime skipDate, int? accountId = null, string? reason = null)
