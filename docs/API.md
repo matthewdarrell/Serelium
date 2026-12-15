@@ -275,10 +275,10 @@ Caps, enforced in `FeedbackService` from rows already stored for the workspace (
 | GET | `/api/v1/projections/cash-flow` | |
 | GET | `/api/v1/projections/upcoming-bills` | `daysAhead` default 30. Expenses only. Loan payments are left off this list. |
 | GET | `/api/v1/forecast/overdrafts` | Accounts-page overdraft forecast. `daysAhead` default 180 (1–3650). `atRiskOnly=true` returns only flagged accounts. |
-| POST | `/api/v1/projections/skip` | `{ itemType, itemId, occurrenceDate, accountId?, reason? }`. `itemType` may be `Loan` (item id is the loan account). A loan skip removes both sides. 404 if that item is not in this workspace and active plan. |
-| POST | `/api/v1/projections/unskip` | Same 404 rule. |
-| POST | `/api/v1/projections/lock` | Requires `accountId` and `amount`. A loan lock replaces both sides and does not re-amortize later payments. Unlock must send the same `accountId`. 404 if the item is missing, checked before those fields. |
-| POST | `/api/v1/projections/unlock` | Requires `accountId`. Same 404 rule. |
+| POST | `/api/v1/projections/skip` | `{ itemType, itemId, occurrenceDate, accountId?, reason? }`. `occurrenceDate` is `YYYY-MM-DD` or a full ISO timestamp (`Z` or an offset). A date-only value is that calendar day. `itemType` may be `Loan` (item id is the loan account). A loan skip removes both sides. 404 if that item is not in this workspace and active plan. |
+| POST | `/api/v1/projections/unskip` | Same `occurrenceDate` rules and the same 404 rule. |
+| POST | `/api/v1/projections/lock` | Same `occurrenceDate` rules. Requires `accountId` and `amount`. A loan lock replaces both sides and does not re-amortize later payments. Unlock must send the same `accountId`. 404 if the item is missing, checked before those fields. |
+| POST | `/api/v1/projections/unlock` | Same `occurrenceDate` rules. Requires `accountId`. Same 404 rule. |
 | GET | `/api/v1/analysis` | Monthly-normalized breakdown. |
 | POST | `/api/v1/bank-transactions/ingest` | Idempotent upsert, max 1000. Pending rows are stored and never matched. |
 | GET | `/api/v1/bank-transactions` | Newest first. `from`, `to`, `accountId`, `pending`, `matched`. `limit` default 200, max 1000. Includes the active match. |
@@ -293,7 +293,9 @@ Caps, enforced in `FeedbackService` from rows already stored for the workspace (
 | GET | `/api/v1/feedback` | This workspace, newest first. Optional `status`. `limit` default 200 max 200. `offset` default 0. |
 | GET | `/api/v1/feedback/{id}` | 404 outside this workspace. No status change on the API. |
 
-Skip, unskip, lock, and unlock return 404 ProblemDetails when the expense, income, or transfer does not exist in the key's workspace and active plan. A plan-only item is visible only when `X-Budget-Plan` selects that plan. The check is on the endpoint; `ProjectionService` itself is unchanged.
+Skip, unskip, lock, and unlock return 404 ProblemDetails when the expense, income, transfer, or loan does not exist in the key's workspace and active plan. A plan-only item is visible only when `X-Budget-Plan` selects that plan. The existence check is on the endpoint.
+
+`occurrenceDate` accepts `YYYY-MM-DD` or a full ISO timestamp (`Z` or a numeric offset). A date-only value is that calendar day at 00:00 UTC and is not shifted. A `Z` timestamp keeps its UTC calendar day. An offset is read as local time and then converted to UTC; the stored skip is that UTC calendar day at 00:00. All four routes normalize the same way, so a date-only value and a timestamp of that UTC day undo each other.
 
 ## Not exposed
 

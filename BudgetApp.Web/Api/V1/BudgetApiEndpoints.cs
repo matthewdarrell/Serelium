@@ -705,7 +705,7 @@ public static class BudgetApiEndpoints
             await service.SkipProjectedItemAsync(
                 ApiMapping.CanonicalItemType(request.ItemType)!,
                 request.ItemId,
-                request.OccurrenceDate,
+                request.ToOccurrenceDate(),
                 request.AccountId,
                 request.Reason);
             return Results.NoContent();
@@ -727,7 +727,7 @@ public static class BudgetApiEndpoints
             await service.UnskipProjectedItemAsync(
                 ApiMapping.CanonicalItemType(request.ItemType)!,
                 request.ItemId,
-                request.OccurrenceDate,
+                request.ToOccurrenceDate(),
                 request.AccountId);
             return Results.NoContent();
         }).WithName("UnskipOccurrence")
@@ -753,7 +753,7 @@ public static class BudgetApiEndpoints
             await service.LockProjectedAmountAsync(
                 ApiMapping.CanonicalItemType(request.ItemType)!,
                 request.ItemId,
-                request.OccurrenceDate,
+                request.ToOccurrenceDate(),
                 accountId,
                 amount,
                 request.Reason);
@@ -779,7 +779,7 @@ public static class BudgetApiEndpoints
             await service.UnlockProjectedAmountAsync(
                 ApiMapping.CanonicalItemType(request.ItemType)!,
                 request.ItemId,
-                request.OccurrenceDate,
+                request.ToOccurrenceDate(),
                 accountId);
             return Results.NoContent();
         }).WithName("UnlockOccurrence")

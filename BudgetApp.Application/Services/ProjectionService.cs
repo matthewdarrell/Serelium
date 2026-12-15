@@ -971,6 +971,8 @@ public class ProjectionService : IProjectionService
 
     public async Task SkipProjectedItemAsync(string itemType, int itemId, DateTime skipDate, int? accountId = null, string? reason = null)
     {
+        skipDate = NormalizeOccurrenceDate(skipDate);
+
         // Check if an exception already exists for this (item, date, side)
         var existing = await _unitOfWork.RecurringItemExceptions.GetExceptionAsync(itemType, itemId, skipDate, accountId);
         if (existing != null)
@@ -990,7 +992,7 @@ public class ProjectionService : IProjectionService
         {
             ItemType = itemType,
             ItemId = itemId,
-            SkipDate = skipDate.Date,
+            SkipDate = skipDate,
             AccountId = accountId,
             Reason = reason,
             CreatedDate = DateTime.UtcNow,
@@ -1004,6 +1006,7 @@ public class ProjectionService : IProjectionService
 
     public async Task UnskipProjectedItemAsync(string itemType, int itemId, DateTime skipDate, int? accountId = null)
     {
+        skipDate = NormalizeOccurrenceDate(skipDate);
         var exception = await _unitOfWork.RecurringItemExceptions.GetExceptionAsync(itemType, itemId, skipDate, accountId);
         if (exception != null)
         {
@@ -1014,6 +1017,7 @@ public class ProjectionService : IProjectionService
 
     public async Task LockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int accountId, decimal amount, string? reason = null)
     {
+        occurrenceDate = NormalizeOccurrenceDate(occurrenceDate);
         var existing = await _unitOfWork.RecurringItemExceptions.GetExceptionAsync(itemType, itemId, occurrenceDate, accountId);
         if (existing != null)
         {
@@ -1028,7 +1032,7 @@ public class ProjectionService : IProjectionService
         {
             ItemType = itemType,
             ItemId = itemId,
-            SkipDate = occurrenceDate.Date,
+            SkipDate = occurrenceDate,
             AccountId = accountId,
             AmountOverride = amount,
             Reason = reason,
@@ -1043,6 +1047,7 @@ public class ProjectionService : IProjectionService
 
     public async Task UnlockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int accountId)
     {
+        occurrenceDate = NormalizeOccurrenceDate(occurrenceDate);
         var exception = await _unitOfWork.RecurringItemExceptions.GetExceptionAsync(itemType, itemId, occurrenceDate, accountId);
         if (exception != null)
         {
@@ -1127,5 +1132,19 @@ public class ProjectionService : IProjectionService
         var reals = all.Where(e => e.BudgetPlanId == null);
         var planOnly = all.Where(e => e.BudgetPlanId == planId.Value);
         return _overlay.MergeExceptions(reals, planOnly);
+    }
+
+    // timestamptz accepts Kind=Utc only. A date-only value arrives Unspecified: tag that
+    // calendar day as UTC so it does not shift. An offset arrives as Local and is converted.
+    // A Z timestamp is already UTC. Callers then share that UTC day at 00:00.
+    private static DateTime NormalizeOccurrenceDate(DateTime value)
+    {
+        var utc = value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+        };
+        return utc.Date;
     }
 }

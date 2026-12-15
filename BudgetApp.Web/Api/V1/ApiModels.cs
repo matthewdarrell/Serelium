@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
 using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
 
@@ -419,13 +420,18 @@ public sealed class PlanResponse
 
 public sealed class OccurrenceRequest : IValidatableObject
 {
+    // Same reader the API uses for DateTime, so a Z value stays Utc and an offset stays Local.
+    private static readonly JsonSerializerOptions DateJson = new(JsonSerializerDefaults.Web);
+
     [Required]
     public string ItemType { get; set; } = "";
 
     [Range(1, int.MaxValue)]
     public int ItemId { get; set; }
 
-    public DateTime OccurrenceDate { get; set; }
+    // String so a bad date is a validation problem. A DateTime property fails in the JSON
+    // binder first, and that path returns an empty 400 with no ProblemDetails body.
+    public string? OccurrenceDate { get; set; }
     public int? AccountId { get; set; }
 
     [MaxLength(500)]
@@ -433,11 +439,40 @@ public sealed class OccurrenceRequest : IValidatableObject
 
     public decimal? Amount { get; set; }
 
+    public DateTime ToOccurrenceDate()
+    {
+        if (TryParseOccurrenceDate(OccurrenceDate, out var value) && value != default)
+            return value;
+
+        throw new InvalidOperationException("Occurrence date must be YYYY-MM-DD or an ISO timestamp.");
+    }
+
+    internal static bool TryParseOccurrenceDate(string? text, out DateTime value)
+    {
+        value = default;
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        try
+        {
+            value = JsonSerializer.Deserialize<DateTime>(JsonSerializer.Serialize(text), DateJson);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (ApiMapping.CanonicalItemType(ItemType) == null)
             yield return new ValidationResult("Item type must be Expense, Income, Transfer, or Loan.", [nameof(ItemType)]);
-        if (OccurrenceDate == default)
+        if (string.IsNullOrWhiteSpace(OccurrenceDate))
+            yield return new ValidationResult("Occurrence date is required.", [nameof(OccurrenceDate)]);
+        else if (!TryParseOccurrenceDate(OccurrenceDate, out var parsed))
+            yield return new ValidationResult("Occurrence date must be YYYY-MM-DD or an ISO timestamp.", [nameof(OccurrenceDate)]);
+        else if (parsed == default)
             yield return new ValidationResult("Occurrence date is required.", [nameof(OccurrenceDate)]);
     }
 }
