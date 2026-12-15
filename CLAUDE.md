@@ -208,7 +208,7 @@ Each key belongs to one workspace (`ApiKey.WorkspaceId`). `ApiKeySecrets` genera
 
 `ApiWorkspaceMiddleware` writes `IWorkspaceContext` (and optional `X-Budget-Plan` onto `IPlanContextService`) **before** the endpoint resolves services. `UnitOfWork` is transient and copies those values into its own `DbContext` in the constructor, so an endpoint filter is too late.
 
-Send `X-Api-Key` or `Authorization: Bearer`. The `ApiKey` authorization policy names that scheme only, so a missing key is 401 JSON and not a redirect to `/login`. Cookie auth (`budget.auth`, `IdentityConstants.ApplicationScheme`) is unchanged and is not accepted on `/api`. A revoked key, an unknown key, or a key that fails the owner checks above is rejected. Cross-workspace ids are invisible to the query filters and return 404. Skip, unskip, lock, and unlock also return 404 when the expense, income, or transfer is not in the key's workspace and active plan. The endpoint checks existence; `ProjectionService` is unchanged.
+Send `X-Api-Key` or `Authorization: Bearer`. The `ApiKey` authorization policy names that scheme only, so a missing key is 401 JSON and not a redirect to `/login`. Cookie auth (`budget.auth`, `IdentityConstants.ApplicationScheme`) is unchanged and is not accepted on `/api`. A revoked key, an unknown key, or a key that fails the owner checks above is rejected. Cross-workspace ids are invisible to the query filters and return 404. Skip, unskip, lock, and unlock also return 404 when the expense, income, transfer, or loan is not in the key's workspace and active plan. `itemType` `Loan` uses the loan account id. A loan skip removes both sides of that date. A loan lock replaces both amounts and does not re-amortize later payments; unlock must send the same `accountId`. The endpoint checks existence; `ProjectionService` stores the exception.
 
 `GET /api/v1/openapi.json` and `GET /api/v1/onboarding` are the exceptions: they expose no workspace data. Onboarding may add the key's workspace id and name when the key is valid. It never returns accounts, expenses, the key, or a secret.
 
@@ -218,7 +218,7 @@ Send `X-Api-Key` or `Authorization: Bearer`. The `ApiKey` authorization policy n
 - `X-Budget-Plan: <id>` selects a plan overlay. Omit it or send `real` for the real budget. Unknown plan → 400. Categories ignore the header.
 - Credit card: `CurrentBalance` is debt; `Balance` is available credit (`CreditLimit - CurrentBalance`, or 0 if there is no limit). Loan: `LoanBalance` is principal; `Balance` is `-LoanBalance`. Both formulas live in `AccountBalanceRules` and are what Accounts.razor and Loans.razor save. `PUT /accounts/{id}/balance` goes through `IAccountService` so a plan overlay applies. Do not use `LoanService.UpdateLoanBalanceAsync` from the API — it sets principal and does not negate `Balance`.
 - Account delete is soft on the real budget. Recurring-item delete is hard on the real budget and a tombstone in a plan.
-- Loan amortization is not plan-overlay aware (`LoanService` reads the stored loan).
+- Loan amortization, summary, and what-if use `LoanAmortizationCalculator` and read the stored loan. They are not plan-overlay aware. `originalAmount` and `startDate` are nullable real-budget columns (not overlay fields). A plan-context PUT/PATCH does not change them. `GET /api/v1/loans`, `/loans/{id}/summary`, `/loans/{id}/schedule`, and `/loans/{id}/what-if` are the loan routes. Schedules there are the full remaining term (1200-payment safety cap only). `GET /accounts/{id}/amortization` still honors `maxPayments` (default 360). The what-if lump sum reduces principal immediately on the as-of date. `interestPaidThisYearEstimate` is an estimate and is null without original amount and start date. Do not keep a loan payment as an expense once `paymentAccountId` is set.
 - `daysAhead` on projection routes and on `GET /api/v1/forecast/overdrafts` is 1–3650. The forecast defaults to 180, matching the Accounts page. The other projection routes keep their own defaults.
 
 ### Overdraft forecast
@@ -229,7 +229,7 @@ Send `X-Api-Key` or `Authorization: Bearer`. The `ApiKey` authorization policy n
 
 Checking and savings: the summary starts at the cash balance and `riskKind` is `Overdraft` when it goes below 0. Credit cards: the summary's running balance is available credit (`CreditLimit - CurrentBalance`, the figure `AccountBalanceRules` stores on `Balance`). Below 0 is over the limit and `riskKind` is `OverLimit`. `availableCredit` on the response stays null when the card has no limit (`Balance` stores 0 in that case). A no-limit card is `tracked: false` because the summary cannot flag it — `WillOverdraft` stays false and every overdraft field stays null. Loans stay in the list. `currentBalance` for a loan is the stored `Balance` (principal negated). A loan the summary flags is `riskKind` `Overdraft`, because the summary uses the same below-zero test it uses for cash accounts.
 
-What that one call counts: `GenerateProjectedTransactionsInMemory` builds occurrences from 7 days before today through today + `daysAhead` (the look-back lets a dynamic card payment see a statement close that already happened). The summary walk then keeps transactions dated from today through the horizon and drops `StatementClose` rows. Those rows are markers for the statement-balance simulation, not amounts. Included: active expenses, incomes, both sides of transfers (card payments are transfers), and each loan's amortization payment posted on the loan account. Skipped occurrences are omitted. A locked transfer side uses the locked amount. `X-Budget-Plan` is set before the call, so the overlay applies. Real-budget skips and locks are inherited into a plan. The loan payment is not also deducted from `PaymentAccountId` by this generator.
+What that one call counts: `GenerateProjectedTransactionsInMemory` builds occurrences from 7 days before today through today + `daysAhead` (the look-back lets a dynamic card payment see a statement close that already happened). The summary walk then keeps transactions dated from today through the horizon and drops `StatementClose` rows. Those rows are markers for the statement-balance simulation, not amounts. Included: active expenses, incomes, both sides of transfers (card payments are transfers), and each loan payment. The loan-side amount is the principal portion, because the loan's stored `Balance` is `-LoanBalance` and the running balance must track the schedule's remaining principal negated. When `PaymentAccountId` is set and that account is active, the full payment (smaller on the final payment) is debited there on the same date, so a checking account can show an overdraft caused by the loan. A credit card used as the paying account takes that debit as a normal charge. Skipped occurrences are omitted. A loan skip removes both sides. A loan lock replaces both magnitudes and does not re-amortize later payments. A locked transfer side uses the locked amount. `X-Budget-Plan` is set before the call, so the overlay applies. Real-budget skips and locks are inherited into a plan. Do not also keep the loan payment as an expense.
 
 ### Bank transaction matching
 
@@ -353,7 +353,10 @@ Plaid integration relationships (separate from core data):
 
 **SavingsAccount : Account**: Savings accounts (placeholder for future interest rate properties)
 
-**LoanAccount : Account**: Loan accounts (placeholder for future loan/interest properties)
+**LoanAccount : Account**: Principal, payment, and amortization inputs
+- `LoanBalance` (principal owed), `MonthlyPayment`, `InterestRate` (annual percent), `PaymentDay` (1–31), `PaymentAccountId`
+- `OriginalAmount` and `StartDate` are optional. They drive percent paid off, the interest-this-year estimate, and the balance-drift warning. They are not plan-overlay fields.
+- `Balance` is `-LoanBalance` (`AccountBalanceRules`)
 
 **Expense**: Recurring expenses with frequency and account linkage
 - Linked to payment account via `PaymentAccountId` (nullable FK to Account)
@@ -1103,7 +1106,7 @@ warns about it and the results are surprising.
 2. For each recurring item, calculate occurrence dates based on frequency (Daily, Weekly, Monthly, etc.)
 3. Generate in-memory Transaction objects for each occurrence
 4. For Transfers with dynamic amounts, calculate the amount based on projected credit card balances
-5. For Loans, generate amortization schedule with principal/interest breakdown
+5. For Loans, generate the shared amortization schedule. Post +principal on the loan and, when a paying account is set, debit the full payment there. Category is a workspace category named Loan, Loans, or Debt, else Uncategorized, else 0. `LoanAccountId` is in-memory only.
 6. Sort all transactions chronologically
 7. Calculate running balances by applying transactions in order
 

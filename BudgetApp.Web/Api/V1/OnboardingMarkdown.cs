@@ -42,6 +42,7 @@ public static class OnboardingMarkdown
         Line(sb, "Amount policy", doc.App.AmountPolicy);
         Line(sb, "Incomes", doc.App.Incomes);
         Line(sb, "Transfers", doc.App.Transfers);
+        Line(sb, "Loans", doc.App.Loans);
         Line(sb, "Skips", doc.App.Skips);
         Line(sb, "Plans", doc.App.Plans);
         Line(sb, "Projections", doc.App.Projections);
