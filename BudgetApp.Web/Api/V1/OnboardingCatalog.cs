@@ -47,7 +47,7 @@ public static class OnboardingCatalog
         "itemType: string required (Expense|Income|Transfer|Loan). itemId: int required (the loan account id when itemType is Loan). " +
         "occurrenceDate: required. YYYY-MM-DD or a full ISO timestamp (Z or an offset). A date-only value is that calendar day, stored at 00:00 UTC, with no timezone shift. " +
         "accountId: int? (transfer side; omit to skip both sides of a transfer or a loan payment; required for lock and unlock). reason: string? max 500. amount: decimal? (required for lock). " +
-        "A loan skip removes both sides of that date. An expense lock replaces that occurrence's amount. A loan lock replaces both sides with that amount and does not re-amortize later payments. Unlock must repeat the accountId that was stored.";
+        "A loan skip removes both sides of that date. A loan lock replaces both sides with that amount and does not re-amortize later payments. Unlock must repeat the accountId that was stored.";
 
     private const string IngestBody =
         "transactions: array required, max 1000. Each item: providerTxnId: string required max 128. providerAccountId: string? max 128. " +

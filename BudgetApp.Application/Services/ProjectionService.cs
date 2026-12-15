@@ -345,20 +345,6 @@ public class ProjectionService : IProjectionService
             }
         }
 
-        if (transaction.ExpenseId.HasValue && exceptions != null)
-        {
-            var expenseLock = exceptions.FirstOrDefault(e =>
-                e.ItemType == "Expense" &&
-                e.ItemId == transaction.ExpenseId.Value &&
-                e.SkipDate.Date == transaction.TransactionDate.Date &&
-                e.AmountOverride != null);
-            if (expenseLock != null)
-            {
-                newRow.IsLocked = true;
-                newRow.LockedAmount = expenseLock.AmountOverride;
-            }
-        }
-
         // A loan lock replaces the payment on both sides. Later rows stay on the original schedule.
         if (transaction.LoanAccountId.HasValue && exceptions != null)
         {
@@ -559,20 +545,15 @@ public class ProjectionService : IProjectionService
             var dates = CalculateOccurrenceDates(expense.StartDate, expense.EndDate, expense.Frequency, expense.FrequencyInterval, startDate, endDate);
             foreach (var date in dates)
             {
-                // A null amount override skips the occurrence. A set amount locks it.
-                // A skip wins when both exist for the same date.
-                var hits = exceptions.Where(e =>
-                    e.ItemType == "Expense" && e.ItemId == expense.Id && e.SkipDate.Date == date.Date).ToList();
-                if (hits.Any(e => e.AmountOverride == null))
+                // Skip if this occurrence is marked as an exception
+                if (exceptions.Any(e => e.ItemType == "Expense" && e.ItemId == expense.Id && e.SkipDate.Date == date.Date))
                     continue;
-
-                var magnitude = hits.FirstOrDefault(e => e.AmountOverride != null)?.AmountOverride ?? expense.Amount;
 
                 projectedTransactions.Add(new Transaction
                 {
                     AccountId = expense.PaymentAccountId.Value,
                     ExpenseId = expense.Id,
-                    Amount = -magnitude, // Negative for expenses
+                    Amount = -expense.Amount, // Negative for expenses
                     Description = expense.Name,
                     CategoryId = expense.CategoryId,
                     TransactionType = "Expense",
