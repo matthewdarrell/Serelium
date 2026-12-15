@@ -446,7 +446,8 @@
                                             }
                                             else
                                             {
-                                                <tr class="@(item.RunningBalance < 0 ? "table-danger" : "")">
+                                                var cashOverdrawn = account is not LoanAccount && item.RunningBalance < 0;
+                                                <tr class="@(cashOverdrawn ? "table-danger" : "")">
                                                     <td>@item.Date.ToString("MM/dd/yyyy")</td>
                                                     <td>@item.Description</td>
                                                     <td class="hide-mobile">
@@ -459,7 +460,7 @@
                                                             <span class="badge bg-info ms-1" title="@($"Locked at {item.LockedAmount?.ToString("C")}")"><i class="bi bi-lock-fill"></i></span>
                                                         }
                                                     </td>
-                                                    <td class="@(item.RunningBalance < 0 ? "text-danger" : "text-success")">
+                                                    <td class="@(cashOverdrawn ? "text-danger" : (account is LoanAccount ? "" : "text-success"))">
                                                         <strong>@item.RunningBalance.ToString("C")</strong>
                                                     </td>
                                                     <td class="text-nowrap">@RenderProjectionActions(item)</td>

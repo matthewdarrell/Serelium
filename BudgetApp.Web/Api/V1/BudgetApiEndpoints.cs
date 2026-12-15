@@ -804,7 +804,7 @@ public static class BudgetApiEndpoints
                 DateTime.UtcNow.Date));
         })
         .WithName("GetOverdraftForecast")
-        .WithSummary("Accounts-page overdraft and over-limit forecast. daysAhead defaults to 180 (1–3650). atRiskOnly=true returns only flagged accounts. A credit card with no limit is included with tracked=false.")
+        .WithSummary("Accounts-page overdraft and over-limit forecast. daysAhead defaults to 180 (1–3650). atRiskOnly=true returns only flagged accounts. A credit card with no limit, and every loan, is included with tracked=false.")
         .Produces<OverdraftForecastResponse>(StatusCodes.Status200OK)
         .ProducesValidationProblem();
     }

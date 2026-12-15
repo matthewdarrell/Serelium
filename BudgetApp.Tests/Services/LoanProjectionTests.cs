@@ -163,6 +163,39 @@ public class LoanProjectionTests : IDisposable
         var summaries = await _projection.GetAllAccountProjectionSummariesAsync(90);
         var checkingId = (await _unitOfWork.Accounts.GetAllAsync()).OfType<CheckingAccount>().Single().Id;
         Assert.True(summaries[checkingId].WillOverdraft);
+
+        var loan = (await _unitOfWork.Accounts.GetAllAsync()).OfType<LoanAccount>().Single();
+        Assert.False(await _projection.WillAccountOverdraftAsync(loan.Id, 90));
+        Assert.Null(await _projection.GetNextOverdraftDateAsync(loan.Id, 90));
+        var loanSummary = summaries[loan.Id];
+        Assert.False(loanSummary.WillOverdraft);
+        Assert.Null(loanSummary.FirstOverdraftDate);
+        Assert.Null(loanSummary.FirstOverdraftAmount);
+        Assert.Null(loanSummary.WorstOverdraftDate);
+        Assert.Null(loanSummary.WorstOverdraftAmount);
+        Assert.Equal(0m, loanSummary.ProjectedBalance);
+    }
+
+    [Fact]
+    public async Task Loan_IsNotAnOverdraft_WhenThePayingAccountStaysPositive()
+    {
+        var checking = await AddChecking("Bills", 10000m);
+        var day = PaymentDaySoon();
+        var loan = await AddLoan("Auto", 1000m, 100m, 0m, day, checking.Id);
+
+        Assert.False(await _projection.WillAccountOverdraftAsync(checking.Id, 180));
+        Assert.False(await _projection.WillAccountOverdraftAsync(loan.Id, 180));
+        Assert.Null(await _projection.GetNextOverdraftDateAsync(loan.Id, 180));
+
+        var summaries = await _projection.GetAllAccountProjectionSummariesAsync(180);
+        Assert.False(summaries[checking.Id].WillOverdraft);
+        var loanSummary = summaries[loan.Id];
+        Assert.False(loanSummary.WillOverdraft);
+        Assert.Null(loanSummary.FirstOverdraftDate);
+        Assert.Null(loanSummary.FirstOverdraftAmount);
+        Assert.Null(loanSummary.WorstOverdraftDate);
+        Assert.Null(loanSummary.WorstOverdraftAmount);
+        Assert.True(loanSummary.ProjectedBalance < 0);
     }
 
     private static List<ProjectionItem> LoanRows(IEnumerable<ProjectionItem> rows) =>

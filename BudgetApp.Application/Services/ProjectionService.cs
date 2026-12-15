@@ -102,8 +102,10 @@ public class ProjectionService : IProjectionService
             var creditCard = account as CreditCardAccount;
             var debt = creditCard?.CurrentBalance ?? 0m;
 
-            // A credit card with no limit can never be "over limit", so it has no overdraft warning.
-            var tracksOverdraft = !isCreditCard || creditCard!.CreditLimit.HasValue;
+            // A loan's balance is the principal negated, so it is always below zero. That is not an
+            // overdraft. A credit card with no limit can never be "over limit".
+            var tracksOverdraft = account is not LoanAccount
+                && (!isCreditCard || creditCard!.CreditLimit.HasValue);
 
             decimal RunningBalance() => isCreditCard
                 ? (creditCard!.CreditLimit.HasValue ? creditCard.CreditLimit.Value - debt : -debt)
@@ -487,6 +489,10 @@ public class ProjectionService : IProjectionService
         if (account == null)
             return false;
 
+        // A loan balance is remaining principal, stored as a negative number. It is not cash.
+        if (account is LoanAccount)
+            return false;
+
         // For credit cards, check if it will exceed credit limit (available credit goes negative)
         if (account is CreditCardAccount)
         {
@@ -499,6 +505,10 @@ public class ProjectionService : IProjectionService
 
     public async Task<DateTime?> GetNextOverdraftDateAsync(int accountId, int daysAhead = 365)
     {
+        var account = await LoadMergedAccountByIdAsync(accountId);
+        if (account is null or LoanAccount)
+            return null;
+
         var projection = await GetAccountProjectionAsync(accountId, daysAhead);
 
         // Find the first date where balance goes negative

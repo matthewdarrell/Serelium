@@ -492,14 +492,16 @@ internal static class ApiMapping
             WorstOverdraftDate = summary.WorstOverdraftDate,
             WorstOverdraftAmount = summary.WorstOverdraftAmount,
             ProjectedBalance = summary.ProjectedBalance,
-            Tracked = card is null || card.CreditLimit.HasValue,
-            RiskKind = RiskKindFor(account, summary.WillOverdraft)
+            // Loans stay in the list so projectedBalance (principal negated) is visible.
+            // They are never an overdraft: the stored balance is remaining principal.
+            Tracked = account is not LoanAccount && (card is null || card.CreditLimit.HasValue),
+            RiskKind = account is LoanAccount ? null : RiskKindFor(account, summary.WillOverdraft)
         };
     }
 
     private static ForecastRiskKind? RiskKindFor(Account account, bool willOverdraft)
     {
-        if (!willOverdraft)
+        if (!willOverdraft || account is LoanAccount)
             return null;
         return account is CreditCardAccount ? ForecastRiskKind.OverLimit : ForecastRiskKind.Overdraft;
     }

@@ -271,7 +271,7 @@ public static class OnboardingCatalog
                 "none",
                 "200 { accountId, date, balance }, 400, or 404."),
             R("GET", "/projections/accounts/{id}/overdraft",
-                "Whether one account goes below zero, and the first date.",
+                "Whether one cash account goes below zero, or a card goes over its limit, and the first date. A loan is never flagged.",
                 "daysAhead: int 1-3650, default 365.",
                 "none",
                 "200 { accountId, willOverdraft, nextOverdraftDate }, or 404."),
@@ -307,7 +307,7 @@ public static class OnboardingCatalog
                 "204, 404, or 400."),
 
             R("GET", "/forecast/overdrafts",
-                "Accounts-page overdraft and over-limit forecast. asOf is UTC today. Alert the user when atRiskCount is not zero.",
+                "Accounts-page overdraft and over-limit forecast. Loans are listed with tracked=false and are never flagged. asOf is UTC today. Alert the user when atRiskCount is not zero.",
                 "daysAhead: int 1-3650, default 180. atRiskOnly: bool default false.",
                 "none",
                 "200 { asOf, daysAhead, atRiskCount, accounts[] }. Each account has accountId, name, type, currentBalance, creditLimit, availableCredit, willOverdraft, firstOverdraftDate, firstOverdraftAmount, worstOverdraftDate, worstOverdraftAmount, projectedBalance, tracked, riskKind (Overdraft|OverLimit|null)."),

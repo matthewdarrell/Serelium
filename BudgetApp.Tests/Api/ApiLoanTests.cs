@@ -234,6 +234,61 @@ public class ApiLoanTests
         var row = forecast!.Accounts.Single(account => account.AccountId == checking.Id);
         Assert.True(row.WillOverdraft);
         Assert.NotNull(row.FirstOverdraftDate);
+        Assert.Equal(1, forecast.AtRiskCount);
+
+        var loanRow = forecast.Accounts.Single(account => account.Type == "Loan");
+        Assert.False(loanRow.Tracked);
+        Assert.False(loanRow.WillOverdraft);
+        Assert.Null(loanRow.RiskKind);
+        Assert.Null(loanRow.FirstOverdraftDate);
+        Assert.Null(loanRow.FirstOverdraftAmount);
+        Assert.Null(loanRow.WorstOverdraftDate);
+        Assert.Null(loanRow.WorstOverdraftAmount);
+        Assert.Equal(0m, loanRow.ProjectedBalance);
+
+        var loanOverdraft = await client.GetFromJsonAsync<OverdraftResponse>(
+            $"/api/v1/projections/accounts/{loanRow.AccountId}/overdraft?daysAhead=90", ApiTestUsers.Json);
+        Assert.False(loanOverdraft!.WillOverdraft);
+        Assert.Null(loanOverdraft.NextOverdraftDate);
+    }
+
+    [Fact]
+    public async Task OverdraftForecast_DoesNotCountALoanWhenCheckingStaysPositive()
+    {
+        using var factory = new BudgetApiFactory();
+        var user = await ApiTestUsers.SeedAsync(factory, "loan-not-overdraft");
+        using var client = ApiTestUsers.Client(factory, user.ApiKey);
+
+        var checking = await ApiTestUsers.PostAsync<AccountResponse>(client, "/api/v1/accounts", new
+        {
+            type = "Checking",
+            name = "Plenty",
+            balance = 10000
+        });
+        await ApiTestUsers.PostAsync<AccountResponse>(client, "/api/v1/accounts", new
+        {
+            type = "Loan",
+            name = "Auto",
+            loanBalance = 1000,
+            monthlyPayment = 100,
+            interestRate = 0,
+            loanPaymentDay = 1,
+            paymentAccountId = checking.Id
+        });
+
+        var forecast = await client.GetFromJsonAsync<OverdraftForecastResponse>("/api/v1/forecast/overdrafts?daysAhead=180", ForecastJson);
+        Assert.Equal(0, forecast!.AtRiskCount);
+        Assert.Equal(2, forecast.Accounts.Count);
+        var loanRow = forecast.Accounts.Single(account => account.Type == "Loan");
+        Assert.False(loanRow.Tracked);
+        Assert.False(loanRow.WillOverdraft);
+        Assert.Null(loanRow.RiskKind);
+        Assert.Null(loanRow.FirstOverdraftDate);
+        Assert.True(loanRow.ProjectedBalance < 0);
+        var checkingRow = forecast.Accounts.Single(account => account.AccountId == checking.Id);
+        Assert.True(checkingRow.Tracked);
+        Assert.False(checkingRow.WillOverdraft);
+        Assert.Null(checkingRow.RiskKind);
     }
 
     private static async Task<AccountResponse> CreateBareLoan(HttpClient client) =>
