@@ -282,6 +282,18 @@ public class LoanAmortizationCalculatorTests
     }
 
     [Fact]
+    public void ValidateLoanFields_RejectsBadRateDayPaymentAndSelfPay()
+    {
+        Assert.Null(LoanAmortizationCalculator.ValidateLoanFields(1000m, 100m, 5.5m, 15, 1000m, 4, 9));
+        Assert.Null(LoanAmortizationCalculator.ValidateLoanFields(1000m, 0m, 0m, 1, null, null, 0));
+        Assert.Contains("999.99", LoanAmortizationCalculator.ValidateLoanFields(1m, 1m, 1000m, 1, null, null, 0));
+        Assert.Contains("negative", LoanAmortizationCalculator.ValidateLoanFields(1m, -1m, 1m, 1, null, null, 0));
+        Assert.Contains("1 and 31", LoanAmortizationCalculator.ValidateLoanFields(1m, 1m, 1m, 0, null, null, 0));
+        Assert.Contains("cannot pay itself", LoanAmortizationCalculator.ValidateLoanFields(1m, 1m, 1m, 1, null, 9, 9));
+        Assert.Contains("Original amount", LoanAmortizationCalculator.ValidateLoanFields(1m, 1m, 1m, 1, -5m, null, 0));
+    }
+
+    [Fact]
     public void Warnings_CoverInterest_MissingAccount_AndDrift()
     {
         var never = LoanAmortizationCalculator.BuildWarnings(

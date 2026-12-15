@@ -145,6 +145,92 @@ public class AccountServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UserEditsLoanTerms_PersistsRatePaymentDayAndPayingAccount_WithoutWipingHistory()
+    {
+        var checking = await _accountService.CreateAccountAsync(new CheckingAccount
+        {
+            Name = "Bills",
+            Balance = 4000m,
+            IsActive = true
+        });
+        var savings = await _accountService.CreateAccountAsync(new SavingsAccount
+        {
+            Name = "Reserve",
+            Balance = 800m,
+            IsActive = true
+        });
+        var created = await _accountService.CreateAccountAsync(new LoanAccount
+        {
+            Name = "Auto",
+            LoanBalance = 10000m,
+            Balance = -10000m,
+            MonthlyPayment = 200m,
+            InterestRate = 3.5m,
+            PaymentDay = 15,
+            PaymentAccountId = checking.Id,
+            OriginalAmount = 12000m,
+            StartDate = new DateTime(2024, 3, 1, 0, 0, 0, DateTimeKind.Utc),
+            WorkspaceId = 7,
+            IsActive = true
+        });
+
+        // Create stamps BudgetPlanId from the active plan (null outside a plan).
+        // Put a real plan id on the stored row, then edit through a partial copy that omits it.
+        var plan = new BudgetPlan
+        {
+            Name = "Household",
+            IsActive = true,
+            CreatedDate = DateTime.UtcNow,
+            WorkspaceId = 7
+        };
+        await _unitOfWork.BudgetPlans.AddAsync(plan);
+        await _unitOfWork.SaveChangesAsync();
+
+        var stored = (LoanAccount)(await _unitOfWork.Accounts.GetByIdAsync(created.Id))!;
+        stored.BudgetPlanId = plan.Id;
+        await _unitOfWork.SaveChangesAsync();
+
+        var incoming = new LoanAccount
+        {
+            Id = created.Id,
+            Name = "Auto",
+            IsActive = true,
+            LoanBalance = 9000m,
+            Balance = 0m,
+            MonthlyPayment = 250m,
+            InterestRate = 5.5m,
+            PaymentDay = 28,
+            PaymentAccountId = savings.Id,
+            OriginalAmount = 12000m,
+            StartDate = new DateTime(2024, 3, 1, 0, 0, 0, DateTimeKind.Utc),
+            WorkspaceId = 0,
+            BudgetPlanId = null
+        };
+
+        var updated = (LoanAccount)await _accountService.UpdateAccountAsync(incoming);
+        var saved = (LoanAccount)(await _accountService.GetAccountByIdAsync(updated.Id))!;
+
+        Assert.Equal(5.5m, saved.InterestRate);
+        Assert.Equal(250m, saved.MonthlyPayment);
+        Assert.Equal(28, saved.PaymentDay);
+        Assert.Equal(9000m, saved.LoanBalance);
+        Assert.Equal(-9000m, saved.Balance);
+        Assert.Equal(savings.Id, saved.PaymentAccountId);
+        Assert.Equal(12000m, saved.OriginalAmount);
+        Assert.Equal(new DateTime(2024, 3, 1), saved.StartDate!.Value.Date);
+        Assert.Equal(7, saved.WorkspaceId);
+        Assert.Equal(plan.Id, saved.BudgetPlanId);
+
+        var summary = await new LoanService(_unitOfWork).GetLoanSummaryAsync(saved.Id);
+        Assert.NotNull(summary);
+        Assert.Equal(5.5m, summary!.InterestRate);
+        Assert.Equal(250m, summary.MonthlyPayment);
+        Assert.Equal(28, summary.PaymentDay);
+        Assert.Equal(savings.Id, summary.PaymentAccountId);
+        Assert.Equal("Reserve", summary.PaymentAccountName);
+    }
+
+    [Fact]
     public async Task UserViewsAllAccounts_AfterCreatingSeveral_ShouldSeeAll()
     {
         // Arrange - User has created multiple accounts

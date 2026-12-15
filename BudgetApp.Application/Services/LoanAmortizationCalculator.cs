@@ -42,6 +42,33 @@ public static class LoanAmortizationCalculator
     public const string LumpSumConvention =
         "The lump sum is applied to principal immediately on the as-of date, before the next payment's interest. A lump sum at least as large as the balance pays the loan off on that date.";
 
+    /// <summary>
+    /// Checks the fields the loan edit forms collect. Returns a message when a value should not be saved.
+    /// </summary>
+    public static string? ValidateLoanFields(
+        decimal loanBalance,
+        decimal monthlyPayment,
+        decimal annualInterestRatePercent,
+        int paymentDay,
+        decimal? originalAmount,
+        int? paymentAccountId,
+        int loanId)
+    {
+        if (loanBalance < 0)
+            return "Loan balance cannot be negative.";
+        if (monthlyPayment < 0)
+            return "Monthly payment cannot be negative.";
+        if (annualInterestRatePercent < 0 || annualInterestRatePercent > 999.99m)
+            return "Interest rate must be between 0 and 999.99.";
+        if (paymentDay < 1 || paymentDay > 31)
+            return "Payment day must be between 1 and 31.";
+        if (originalAmount is < 0)
+            return "Original amount cannot be negative.";
+        if (loanId > 0 && paymentAccountId == loanId)
+            return "A loan cannot pay itself.";
+        return null;
+    }
+
     public static LoanAmortizationResult Calculate(
         decimal balance,
         decimal monthlyPayment,
