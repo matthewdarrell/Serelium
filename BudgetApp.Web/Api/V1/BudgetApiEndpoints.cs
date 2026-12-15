@@ -169,13 +169,19 @@ public static class BudgetApiEndpoints
             .WithName("DeleteAccount")
             .WithSummary("Soft-deletes an account (IsActive = false) on the real budget. In a plan, tombstones a real account.");
 
-        accounts.MapPatch("/{id:int}", async (int id, HttpRequest http, IAccountService service) =>
+        accounts.MapPatch("/{id:int}", async (int id, HttpRequest http, IAccountService service, IPlanContextService plans) =>
         {
             var existing = await service.GetAccountByIdAsync(id);
             if (existing == null)
                 return ApiProblems.NotFound("Account was not found in this workspace.");
 
             var body = await ReadObjectAsync(http);
+            if (plans.IsViewingPlan && (JsonPatch.Has(body, "originalAmount") || JsonPatch.Has(body, "startDate")))
+            {
+                return ApiProblems.BadRequest(
+                    "originalAmount and startDate are set on the real loan; send this request without X-Budget-Plan");
+            }
+
             var nullProblem = RejectExplicitNulls(body, AccountNonNullable);
             if (nullProblem != null)
                 return nullProblem;
@@ -206,7 +212,7 @@ public static class BudgetApiEndpoints
             return Results.Ok(ApiMapping.Account(updated));
         })
             .WithName("PatchAccount")
-            .WithSummary("Partial update. Only properties present in the JSON body change. Explicit null clears a nullable field. Type cannot change.");
+            .WithSummary("Partial update. Only properties present in the JSON body change. Explicit null clears a nullable field. Type cannot change. In a plan, originalAmount and startDate are rejected: set them on the real loan.");
     }
 
     private static void MapLoans(RouteGroupBuilder api)

@@ -281,7 +281,7 @@ public static class OnboardingCatalog
                 "none",
                 "200 rows."),
             R("GET", "/projections/upcoming-bills",
-                "Expense occurrences from today through the horizon.",
+                "Expense occurrences from today through the horizon. Loan payments are not included.",
                 "daysAhead: int 1-3650, default 30.",
                 "none",
                 "200 rows."),

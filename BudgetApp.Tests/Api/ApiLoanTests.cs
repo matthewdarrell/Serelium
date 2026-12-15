@@ -174,6 +174,56 @@ public class ApiLoanTests
     }
 
     [Fact]
+    public async Task PlanPatch_RejectsOriginalAmountAndStartDate()
+    {
+        using var factory = new BudgetApiFactory();
+        var user = await ApiTestUsers.SeedAsync(factory, "loan-plan-patch");
+        using var client = ApiTestUsers.Client(factory, user.ApiKey);
+        var loan = await CreateBareLoan(client);
+        var plan = await ApiTestUsers.PostAsync<PlanResponse>(client, "/api/v1/plans", new { name = "What if" });
+
+        using var planClient = ApiTestUsers.Client(factory, user.ApiKey);
+        planClient.DefaultRequestHeaders.Add("X-Budget-Plan", plan.Id.ToString());
+
+        const string message =
+            "originalAmount and startDate are set on the real loan; send this request without X-Budget-Plan";
+
+        var amount = await planClient.PatchAsync($"/api/v1/accounts/{loan.Id}", Json("{\"originalAmount\":5000}"));
+        Assert.Equal(HttpStatusCode.BadRequest, amount.StatusCode);
+        Assert.Contains(message, await amount.Content.ReadAsStringAsync());
+
+        var start = await planClient.PatchAsync($"/api/v1/accounts/{loan.Id}", Json("{\"startDate\":\"2020-01-01\"}"));
+        Assert.Equal(HttpStatusCode.BadRequest, start.StatusCode);
+        Assert.Contains(message, await start.Content.ReadAsStringAsync());
+
+        var renamed = await planClient.PatchAsync($"/api/v1/accounts/{loan.Id}", Json("{\"name\":\"In the plan\"}"));
+        Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
+
+        var real = await client.GetFromJsonAsync<AccountResponse>($"/api/v1/accounts/{loan.Id}", ApiTestUsers.Json);
+        Assert.Null(real!.OriginalAmount);
+        Assert.Null(real.StartDate);
+        Assert.Equal("Auto", real.Name);
+
+        var put = await planClient.PutAsJsonAsync($"/api/v1/accounts/{loan.Id}", new
+        {
+            type = "Loan",
+            name = "Auto",
+            loanBalance = 1000,
+            monthlyPayment = 100,
+            interestRate = 0,
+            loanPaymentDay = 15,
+            isActive = true,
+            originalAmount = 8000,
+            startDate = "2018-01-01"
+        });
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        var afterPut = await client.GetFromJsonAsync<AccountResponse>($"/api/v1/accounts/{loan.Id}", ApiTestUsers.Json);
+        Assert.Null(afterPut!.OriginalAmount);
+        Assert.Null(afterPut.StartDate);
+        Assert.Equal("Auto", afterPut.Name);
+    }
+
+    [Fact]
     public async Task IncludeInactive_AndLoanSkip_AreAccepted()
     {
         using var factory = new BudgetApiFactory();

@@ -126,7 +126,7 @@ Loans stay in this list with `tracked: false`. A loan never tracks overdraft. `w
 
 ## Loans
 
-A loan is an account (`type: Loan`) with `loanBalance` (principal left), `monthlyPayment`, `interestRate` (APR percent: 5.5 means 5.5%), `loanPaymentDay` (1–31), `paymentAccountId`, and optional `originalAmount` (>= 0) and `startDate` (year 1970–2200). `balance` is `-loanBalance`. `originalAmount` and `startDate` are real-budget columns, not plan-overlay fields. A plan-context PUT or PATCH does not change them. PATCH: omit a property to leave it, send JSON null to clear it.
+A loan is an account (`type: Loan`) with `loanBalance` (principal left), `monthlyPayment`, `interestRate` (APR percent: 5.5 means 5.5%), `loanPaymentDay` (1–31), `paymentAccountId`, and optional `originalAmount` (>= 0) and `startDate` (year 1970–2200). `balance` is `-loanBalance`. `originalAmount` and `startDate` are real-budget columns, not plan-overlay fields. A plan-context PUT still succeeds and does not change them: the overlay has nowhere to store those two fields. A plan-context PATCH whose body contains `originalAmount` or `startDate` is 400 ProblemDetails with detail `originalAmount and startDate are set on the real loan; send this request without X-Budget-Plan`. Omit `X-Budget-Plan` to set them on the real loan. PATCH otherwise: omit a property to leave it, send JSON null to clear it.
 
 `GET /api/v1/loans` returns summaries (active only; `includeInactive=true` includes inactive). `GET /api/v1/loans/{id}/summary` is one summary. `GET /api/v1/loans/{id}/schedule` is the full remaining term. The 1200-payment safety cap is the only truncation. `GET /api/v1/accounts/{id}/amortization` still returns the payment list and still honors `maxPayments` (default 360, max 3600). A non-loan on the new loan routes is 404 with the same message as another workspace's id. The legacy amortization route is still 400 for a non-loan.
 
@@ -247,7 +247,7 @@ Caps, enforced in `FeedbackService` from rows already stored for the workspace (
 | POST | `/api/v1/api-keys` | Always 403. Create keys on the signed-in `/api-keys` page. |
 | DELETE | `/api/v1/api-keys/{id}` | Always 403, even for an unknown id. Revoke on the signed-in page. |
 | GET, POST | `/api/v1/accounts` | All four account types. |
-| GET, PUT, PATCH, DELETE | `/api/v1/accounts/{id}` | PATCH is partial. Type cannot change. |
+| GET, PUT, PATCH, DELETE | `/api/v1/accounts/{id}` | PATCH is partial. Type cannot change. A plan-context PATCH that includes `originalAmount` or `startDate` is 400. PUT in a plan still ignores those two fields. |
 | PUT | `/api/v1/accounts/{id}/balance` | Cash `balance`, card `currentBalance` + `statementBalance`, loan `loanBalance`. |
 | GET | `/api/v1/accounts/{id}/amortization` | Legacy list. `maxPayments` 1–3600, default 360. Shared calculator. |
 | GET | `/api/v1/loans` | Summaries. `includeInactive=true` includes inactive loans. |
@@ -273,7 +273,7 @@ Caps, enforced in `FeedbackService` from rows already stored for the workspace (
 | GET | `/api/v1/projections/accounts/{id}/balance` | Required `date=yyyy-MM-dd`. |
 | GET | `/api/v1/projections/accounts/{id}/overdraft` | |
 | GET | `/api/v1/projections/cash-flow` | |
-| GET | `/api/v1/projections/upcoming-bills` | `daysAhead` default 30. |
+| GET | `/api/v1/projections/upcoming-bills` | `daysAhead` default 30. Expenses only. Loan payments are left off this list. |
 | GET | `/api/v1/forecast/overdrafts` | Accounts-page overdraft forecast. `daysAhead` default 180 (1–3650). `atRiskOnly=true` returns only flagged accounts. |
 | POST | `/api/v1/projections/skip` | `{ itemType, itemId, occurrenceDate, accountId?, reason? }`. `itemType` may be `Loan` (item id is the loan account). A loan skip removes both sides. 404 if that item is not in this workspace and active plan. |
 | POST | `/api/v1/projections/unskip` | Same 404 rule. |
