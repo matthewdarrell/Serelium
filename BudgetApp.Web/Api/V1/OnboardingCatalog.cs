@@ -18,7 +18,8 @@ public static class OnboardingCatalog
         "lastStatementDate: date?. paymentDate: int 1-31 default 15 (card due day). statementDay: int 1-31 default 1. autoPay: bool. " +
         "fixedRemaining: decimal. flexibleRemaining: decimal. paymentsPending: decimal. " +
         "loanBalance: decimal (principal owed). monthlyPayment: decimal. interestRate: decimal 0-999.99. loanPaymentDay: int 1-31 default 1. " +
-        "paymentAccountId: int? (loan funding account).";
+        "paymentAccountId: int? (loan funding account). originalAmount: decimal? >= 0 (optional original principal). " +
+        "startDate: date? year 1970-2200 (optional; the first original payment is the payment day strictly after this date).";
 
     private const string ExpenseBody =
         "name: string required max 100. description: string? max 500. amount: decimal (positive magnitude). startDate: date required. endDate: date?. " +
@@ -43,8 +44,9 @@ public static class OnboardingCatalog
     private const string PlanBody = "name: string required max 100. description: string? max 500. PUT renames only; description is set by create and clone.";
 
     private const string OccurrenceBody =
-        "itemType: string required (Expense|Income|Transfer). itemId: int required. occurrenceDate: date required (YYYY-MM-DD). " +
-        "accountId: int? (transfer side; omit to skip both sides; required for lock and unlock). reason: string? max 500. amount: decimal? (required for lock).";
+        "itemType: string required (Expense|Income|Transfer|Loan). itemId: int required (the loan account id when itemType is Loan). occurrenceDate: date required (YYYY-MM-DD). " +
+        "accountId: int? (transfer side; omit to skip both sides of a transfer or a loan payment; required for lock and unlock). reason: string? max 500. amount: decimal? (required for lock). " +
+        "A loan skip removes both sides of that date. A loan lock replaces both sides with that amount and does not re-amortize later payments. Unlock must repeat the accountId that was stored.";
 
     private const string IngestBody =
         "transactions: array required, max 1000. Each item: providerTxnId: string required max 128. providerAccountId: string? max 128. " +
@@ -136,10 +138,30 @@ public static class OnboardingCatalog
                 "At least one of balance: decimal?, currentBalance: decimal?, statementBalance: decimal?, loanBalance: decimal?. Daily sync: cash balance, card currentBalance, loan loanBalance. Do not send statementBalance from a bank sync.",
                 "200 account, 404, or 400."),
             R("GET", "/accounts/{id}/amortization",
-                "Loan amortization from the stored loan. Not plan-overlay aware. 400 if the account is not a loan.",
+                "Legacy loan amortization list from the shared calculator. Not plan-overlay aware. maxPayments still truncates this route. 400 if the account is not a loan. Prefer GET /loans/{id}/schedule for the full remaining term.",
                 "maxPayments: int 1-3600, default 360.",
                 "none",
-                "200 schedule, 400, or 404."),
+                "200 payment array, 400, or 404."),
+            R("GET", "/loans",
+                "Loan summaries for this workspace. Full remaining term. Interest this year is an estimate.",
+                "includeInactive: bool default false.",
+                "none",
+                "200 array of loan summaries."),
+            R("GET", "/loans/{id}/summary",
+                "One loan: balance left, APR, payment, paying account, next payment, payoff, payments left, interest left, total left, original amount, start date, percent paid off, interest-this-year estimate, warnings. 404 for a non-loan or another workspace.",
+                "none",
+                "none",
+                "200 loan summary, or 404."),
+            R("GET", "/loans/{id}/schedule",
+                "Full remaining amortization. Safety cap of 1200 payments is the only truncation. neverPaysOff and hitSafetyCap explain a schedule that does not reach zero.",
+                "none",
+                "none",
+                "200 { loanId, asOf, neverPaysOff, hitSafetyCap, payoffDate, paymentCount, totalInterest, payments }, or 404."),
+            R("GET", "/loans/{id}/what-if",
+                "Extra-payment comparison. The lump sum is applied to principal immediately on as-of, before the next payment's interest. Interest saved and months saved are null unless both the baseline and the scenario pay off.",
+                "extraMonthly: decimal >= 0 default 0. lumpSum: decimal >= 0 default 0.",
+                "none",
+                "200 { asOf, extraMonthly, lumpSum, lumpSumConvention, baseline, scenario, interestSaved, paymentsSaved, monthsSaved }. 400 when an amount is negative. 404 when the id is not a loan in this workspace."),
             R("DELETE", "/accounts/{id}",
                 "Soft-delete (isActive false) on the real budget. Tombstone inside a plan.",
                 "none",

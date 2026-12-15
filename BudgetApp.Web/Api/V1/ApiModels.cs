@@ -62,12 +62,19 @@ public sealed class AccountWriteRequest : IValidatableObject
 
     public int? PaymentAccountId { get; set; }
 
+    public decimal? OriginalAmount { get; set; }
+    public DateTime? StartDate { get; set; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (ApiMapping.CanonicalAccountType(Type) == null)
             yield return new ValidationResult("Type must be Checking, Savings, CreditCard, or Loan.", [nameof(Type)]);
         if (CreditLimit is < 0)
             yield return new ValidationResult("Credit limit cannot be negative.", [nameof(CreditLimit)]);
+        if (OriginalAmount is < 0)
+            yield return new ValidationResult("Original amount cannot be negative.", [nameof(OriginalAmount)]);
+        if (StartDate is DateTime start && (start.Year < 1970 || start.Year > 2200))
+            yield return new ValidationResult("Start date must be between 1970 and 2200.", [nameof(StartDate)]);
     }
 }
 
@@ -114,6 +121,85 @@ public sealed class AccountResponse
     public decimal? InterestRate { get; set; }
     public int? LoanPaymentDay { get; set; }
     public int? PaymentAccountId { get; set; }
+    public decimal? OriginalAmount { get; set; }
+    public DateTime? StartDate { get; set; }
+}
+
+public sealed class LoanWarningResponse
+{
+    public string Code { get; set; } = "";
+    public string Message { get; set; } = "";
+}
+
+public sealed class LoanSummaryResponse
+{
+    public int LoanId { get; set; }
+    public string Name { get; set; } = "";
+    public bool IsActive { get; set; }
+    public decimal LoanBalance { get; set; }
+    public decimal InterestRate { get; set; }
+    public decimal MonthlyPayment { get; set; }
+    public int PaymentDay { get; set; }
+    public int? PaymentAccountId { get; set; }
+    public string? PaymentAccountName { get; set; }
+    public DateTime? NextPaymentDate { get; set; }
+    public DateTime? PayoffDate { get; set; }
+    public int? PaymentsLeft { get; set; }
+    public decimal? TotalInterestLeft { get; set; }
+    public decimal? TotalLeftToPay { get; set; }
+    public decimal? OriginalAmount { get; set; }
+    public DateTime? StartDate { get; set; }
+    public decimal? PrincipalPaid { get; set; }
+    public decimal? PercentPaidOff { get; set; }
+    public decimal? InterestPaidThisYearEstimate { get; set; }
+    public string InterestPaidThisYearNote { get; set; } = "";
+    public bool NeverPaysOff { get; set; }
+    public bool HitSafetyCap { get; set; }
+    public List<LoanWarningResponse> Warnings { get; set; } = new();
+    public DateTime AsOf { get; set; }
+}
+
+public sealed class LoanSchedulePaymentResponse
+{
+    public int PaymentNumber { get; set; }
+    public DateTime PaymentDate { get; set; }
+    public decimal PaymentAmount { get; set; }
+    public decimal InterestPortion { get; set; }
+    public decimal PrincipalPortion { get; set; }
+    public decimal RemainingBalance { get; set; }
+}
+
+public sealed class LoanScheduleResponse
+{
+    public int LoanId { get; set; }
+    public DateTime AsOf { get; set; }
+    public bool NeverPaysOff { get; set; }
+    public bool HitSafetyCap { get; set; }
+    public DateTime? PayoffDate { get; set; }
+    public int? PaymentCount { get; set; }
+    public decimal? TotalInterest { get; set; }
+    public List<LoanSchedulePaymentResponse> Payments { get; set; } = new();
+}
+
+public sealed class LoanScenarioResponse
+{
+    public DateTime? PayoffDate { get; set; }
+    public int? Payments { get; set; }
+    public decimal? TotalInterest { get; set; }
+    public bool PaysOff { get; set; }
+}
+
+public sealed class LoanWhatIfResponse
+{
+    public DateTime AsOf { get; set; }
+    public decimal ExtraMonthly { get; set; }
+    public decimal LumpSum { get; set; }
+    public string LumpSumConvention { get; set; } = "";
+    public LoanScenarioResponse Baseline { get; set; } = new();
+    public LoanScenarioResponse Scenario { get; set; } = new();
+    public decimal? InterestSaved { get; set; }
+    public int? PaymentsSaved { get; set; }
+    public int? MonthsSaved { get; set; }
 }
 
 public sealed class CategoryWriteRequest : IValidatableObject
@@ -350,7 +436,7 @@ public sealed class OccurrenceRequest : IValidatableObject
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (ApiMapping.CanonicalItemType(ItemType) == null)
-            yield return new ValidationResult("Item type must be Expense, Income, or Transfer.", [nameof(ItemType)]);
+            yield return new ValidationResult("Item type must be Expense, Income, Transfer, or Loan.", [nameof(ItemType)]);
         if (OccurrenceDate == default)
             yield return new ValidationResult("Occurrence date is required.", [nameof(OccurrenceDate)]);
     }
