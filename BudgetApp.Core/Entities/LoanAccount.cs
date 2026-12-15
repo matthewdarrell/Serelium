@@ -10,6 +10,18 @@ public class LoanAccount : Account
     public int PaymentDay { get; set; } // Day of month for payment (1-31)
     public int? PaymentAccountId { get; set; } // Nullable FK to the account that makes payments
 
+    /// <summary>
+    /// Original principal, when the user knows it. Drives percent paid off and the
+    /// interest-this-year estimate. Nullable. Not a plan-overlay field.
+    /// </summary>
+    public decimal? OriginalAmount { get; set; }
+
+    /// <summary>
+    /// When the loan started. The first payment of the original schedule is the
+    /// payment day strictly after this date. Nullable. Not a plan-overlay field.
+    /// </summary>
+    public DateTime? StartDate { get; set; }
+
     // Navigation property
     [JsonIgnore]
     public Account? PaymentAccount { get; set; }

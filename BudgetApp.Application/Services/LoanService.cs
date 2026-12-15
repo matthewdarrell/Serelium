@@ -39,6 +39,7 @@ public class LoanService : ILoanService
     {
         loan.CreatedDate = DateTime.UtcNow;
         loan.IsActive = true;
+        NormalizeDates(loan);
 
         var createdLoan = await _unitOfWork.Accounts.AddAsync(loan);
         await _unitOfWork.SaveChangesAsync();
@@ -49,6 +50,7 @@ public class LoanService : ILoanService
     public async Task<LoanAccount> UpdateLoanAsync(LoanAccount loan)
     {
         loan.UpdatedDate = DateTime.UtcNow;
+        NormalizeDates(loan);
 
         await _unitOfWork.Accounts.UpdateAsync(loan);
         await _unitOfWork.SaveChangesAsync();
@@ -84,112 +86,148 @@ public class LoanService : ILoanService
 
     public async Task<List<LoanPayment>> GetAmortizationScheduleAsync(int loanId, int maxPayments = 360)
     {
-        var loan = await GetLoanByIdAsync(loanId);
-        if (loan == null)
-            return new List<LoanPayment>();
-
-        return CalculateAmortizationSchedule(
-            loan.LoanBalance,
-            loan.MonthlyPayment,
-            loan.InterestRate,
-            loan.PaymentDay,
-            maxPayments);
+        var schedule = await GetLoanScheduleAsync(loanId, maxPayments);
+        return schedule?.Payments.ToList() ?? new List<LoanPayment>();
     }
 
     public async Task<DateTime?> CalculatePayoffDateAsync(int loanId)
     {
-        var schedule = await GetAmortizationScheduleAsync(loanId);
-        return schedule.LastOrDefault()?.PaymentDate;
+        var loan = await GetLoanByIdAsync(loanId);
+        if (loan == null)
+            return null;
+
+        return FullTerm(loan).PayoffDate;
     }
 
     public async Task<int> CalculateNumberOfPaymentsAsync(int loanId)
     {
-        var schedule = await GetAmortizationScheduleAsync(loanId);
-        return schedule.Count;
+        var loan = await GetLoanByIdAsync(loanId);
+        if (loan == null)
+            return 0;
+
+        return FullTerm(loan).PaymentCount ?? 0;
     }
 
     public async Task<decimal> CalculateTotalInterestAsync(int loanId)
     {
-        var schedule = await GetAmortizationScheduleAsync(loanId);
-        return schedule.Sum(p => p.InterestPortion);
+        var loan = await GetLoanByIdAsync(loanId);
+        if (loan == null)
+            return 0m;
+
+        return FullTerm(loan).TotalInterest ?? 0m;
     }
 
-    /// <summary>
-    /// Calculates the complete amortization schedule for a loan
-    /// </summary>
-    private List<LoanPayment> CalculateAmortizationSchedule(
-        decimal loanBalance,
-        decimal monthlyPayment,
-        decimal annualInterestRate,
-        int paymentDay,
-        int maxPayments)
+    public async Task<IEnumerable<LoanAccount>> GetLoansAsync(bool includeInactive = false)
     {
-        var schedule = new List<LoanPayment>();
-        var remainingBalance = loanBalance;
-        var monthlyInterestRate = (annualInterestRate / 12) / 100; // Convert to monthly decimal rate
-        var paymentNumber = 1;
+        if (!includeInactive)
+            return await GetActiveLoansAsync();
 
-        // Calculate first payment date
-        var today = DateTime.Today;
-        var nextPaymentDate = new DateTime(today.Year, today.Month, Math.Min(paymentDay, DateTime.DaysInMonth(today.Year, today.Month)));
+        var accounts = await _unitOfWork.Accounts.GetAllAsync();
+        return accounts.OfType<LoanAccount>().OrderBy(l => l.Name).ToList();
+    }
 
-        if (nextPaymentDate <= today)
+    public async Task<LoanSummary?> GetLoanSummaryAsync(int loanId, DateTime? asOf = null)
+    {
+        var loan = await GetLoanByIdAsync(loanId);
+        if (loan == null)
+            return null;
+
+        var date = (asOf ?? DateTime.UtcNow).Date;
+        var schedule = Calculate(loan, date);
+        var progress = LoanAmortizationCalculator.PaidOffProgress(loan.LoanBalance, loan.OriginalAmount);
+        var estimate = LoanAmortizationCalculator.EstimateInterestPaidThisYear(
+            loan.OriginalAmount,
+            loan.StartDate,
+            loan.MonthlyPayment,
+            loan.InterestRate,
+            loan.PaymentDay,
+            date);
+
+        string? paymentAccountName = null;
+        if (loan.PaymentAccountId is int paymentAccountId)
         {
-            nextPaymentDate = nextPaymentDate.AddMonths(1);
-            if (paymentDay > DateTime.DaysInMonth(nextPaymentDate.Year, nextPaymentDate.Month))
-            {
-                nextPaymentDate = new DateTime(nextPaymentDate.Year, nextPaymentDate.Month,
-                    DateTime.DaysInMonth(nextPaymentDate.Year, nextPaymentDate.Month));
-            }
+            var paying = await _unitOfWork.Accounts.GetByIdAsync(paymentAccountId);
+            paymentAccountName = paying?.Name;
         }
 
-        while (remainingBalance > 0.01m && paymentNumber <= maxPayments) // Stop when balance is effectively zero
+        return new LoanSummary
         {
-            // Calculate interest for this payment
-            var interestPortion = remainingBalance * monthlyInterestRate;
+            LoanId = loan.Id,
+            Name = loan.Name,
+            IsActive = loan.IsActive,
+            LoanBalance = loan.LoanBalance,
+            InterestRate = loan.InterestRate,
+            MonthlyPayment = loan.MonthlyPayment,
+            PaymentDay = loan.PaymentDay,
+            PaymentAccountId = loan.PaymentAccountId,
+            PaymentAccountName = paymentAccountName,
+            NextPaymentDate = schedule.NextPaymentDate,
+            PayoffDate = schedule.PayoffDate,
+            PaymentsLeft = schedule.PaymentCount,
+            TotalInterestLeft = schedule.TotalInterest,
+            TotalLeftToPay = schedule.TotalPaid,
+            OriginalAmount = loan.OriginalAmount,
+            StartDate = loan.StartDate,
+            PrincipalPaid = progress.PrincipalPaid,
+            PercentPaidOff = progress.PercentPaidOff,
+            InterestPaidThisYearEstimate = estimate.Amount,
+            InterestPaidThisYearNote = estimate.Note,
+            NeverPaysOff = schedule.NeverPaysOff,
+            HitSafetyCap = schedule.HitSafetyCap,
+            Warnings = LoanAmortizationCalculator.BuildWarnings(
+                loan.LoanBalance,
+                loan.MonthlyPayment,
+                loan.InterestRate,
+                loan.PaymentDay,
+                loan.PaymentAccountId,
+                loan.OriginalAmount,
+                loan.StartDate,
+                date,
+                schedule),
+            AsOf = date
+        };
+    }
 
-            // Calculate principal portion
-            var principalPortion = monthlyPayment - interestPortion;
+    public async Task<LoanAmortizationResult?> GetLoanScheduleAsync(int loanId, int? maxPayments = null, DateTime? asOf = null)
+    {
+        var loan = await GetLoanByIdAsync(loanId);
+        if (loan == null)
+            return null;
 
-            // Adjust final payment if needed
-            var actualPayment = monthlyPayment;
-            if (principalPortion >= remainingBalance)
-            {
-                // This is the final payment
-                principalPortion = remainingBalance;
-                actualPayment = principalPortion + interestPortion;
-                remainingBalance = 0;
-            }
-            else
-            {
-                remainingBalance -= principalPortion;
-            }
+        return Calculate(loan, (asOf ?? DateTime.UtcNow).Date, maxPayments: maxPayments);
+    }
 
-            schedule.Add(new LoanPayment
-            {
-                PaymentNumber = paymentNumber,
-                PaymentDate = nextPaymentDate,
-                PaymentAmount = actualPayment,
-                InterestPortion = interestPortion,
-                PrincipalPortion = principalPortion,
-                RemainingBalance = remainingBalance
-            });
+    public async Task<LoanWhatIfResult?> GetLoanWhatIfAsync(int loanId, decimal extraMonthly, decimal lumpSum, DateTime? asOf = null)
+    {
+        var loan = await GetLoanByIdAsync(loanId);
+        if (loan == null)
+            return null;
 
-            // Calculate next payment date
-            nextPaymentDate = nextPaymentDate.AddMonths(1);
-            if (paymentDay > DateTime.DaysInMonth(nextPaymentDate.Year, nextPaymentDate.Month))
-            {
-                nextPaymentDate = new DateTime(nextPaymentDate.Year, nextPaymentDate.Month,
-                    DateTime.DaysInMonth(nextPaymentDate.Year, nextPaymentDate.Month));
-            }
-            else
-            {
-                nextPaymentDate = new DateTime(nextPaymentDate.Year, nextPaymentDate.Month, paymentDay);
-            }
+        return LoanAmortizationCalculator.Compare(
+            loan.LoanBalance,
+            loan.MonthlyPayment,
+            loan.InterestRate,
+            loan.PaymentDay,
+            (asOf ?? DateTime.UtcNow).Date,
+            extraMonthly,
+            lumpSum);
+    }
 
-            paymentNumber++;
-        }
+    private static LoanAmortizationResult FullTerm(LoanAccount loan) =>
+        Calculate(loan, DateTime.UtcNow.Date);
 
-        return schedule;
+    private static LoanAmortizationResult Calculate(LoanAccount loan, DateTime asOf, int? maxPayments = null) =>
+        LoanAmortizationCalculator.Calculate(
+            loan.LoanBalance,
+            loan.MonthlyPayment,
+            loan.InterestRate,
+            loan.PaymentDay,
+            asOf,
+            maxPayments: maxPayments);
+
+    private static void NormalizeDates(LoanAccount loan)
+    {
+        if (loan.StartDate.HasValue)
+            loan.StartDate = DateTime.SpecifyKind(loan.StartDate.Value, DateTimeKind.Utc);
     }
 }
