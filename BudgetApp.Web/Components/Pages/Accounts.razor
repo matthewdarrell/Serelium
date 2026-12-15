@@ -184,6 +184,10 @@
                     <EditForm Model="editingAccount" OnValidSubmit="SaveAccount">
                         <DataAnnotationsValidator />
                         <ValidationSummary class="text-danger" />
+                        @if (!string.IsNullOrEmpty(accountFormError))
+                        {
+                            <div class="alert alert-danger">@accountFormError</div>
+                        }
 
                         <div class="mb-3">
                             <label class="form-label">Account Name</label>
@@ -192,7 +196,7 @@
 
                         <div class="mb-3">
                             <label class="form-label">Account Type</label>
-                            <InputSelect class="form-select" @bind-Value="selectedAccountType" disabled="@isEditMode">
+                            <InputSelect class="form-select" @bind-Value="selectedAccountType" @bind-Value:after="SyncEditingAccountType" disabled="@isEditMode">
                                 <option value="@AccountTypeSelection.Checking">Checking Account</option>
                                 <option value="@AccountTypeSelection.Savings">Savings Account</option>
                                 <option value="@AccountTypeSelection.CreditCard">Credit Card</option>
@@ -200,10 +204,13 @@
                             </InputSelect>
                         </div>
 
-                        <div class="mb-3">
-                            <label class="form-label">Balance</label>
-                            <InputNumber class="form-control" @bind-Value="editingAccount.Balance" placeholder="0.00" />
-                        </div>
+                        @if (editingAccount is not LoanAccount)
+                        {
+                            <div class="mb-3">
+                                <label class="form-label">Balance</label>
+                                <InputNumber class="form-control" @bind-Value="editingAccount.Balance" placeholder="0.00" />
+                            </div>
+                        }
 
                         @if (selectedAccountType == AccountTypeSelection.CreditCard && editingAccount is CreditCardAccount creditCardEdit)
                         {
@@ -224,6 +231,66 @@
                                         <label class="form-label">Statement Day (Day of Month) *</label>
                                         <InputNumber class="form-control" @bind-Value="creditCardEdit.StatementDay" min="1" max="31" />
                                         <div class="form-text">Enter 1-31</div>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+
+                        @if (editingAccount is LoanAccount loanEdit)
+                        {
+                            <div class="mb-3">
+                                <label class="form-label">Loan Balance</label>
+                                <InputNumber class="form-control" @bind-Value="loanEdit.LoanBalance" />
+                                <div class="form-text">Principal owed</div>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label class="form-label">Monthly Payment</label>
+                                        <InputNumber class="form-control" @bind-Value="loanEdit.MonthlyPayment" />
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label class="form-label">Interest Rate (APR)</label>
+                                        <InputNumber class="form-control" @bind-Value="loanEdit.InterestRate" />
+                                        <div class="form-text">Annual percent. 5.5 means 5.5%.</div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label class="form-label">Payment Day</label>
+                                        <InputNumber class="form-control" @bind-Value="loanEdit.PaymentDay" />
+                                        <div class="form-text">Day of month (1-31)</div>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label class="form-label">Paid From</label>
+                                        <select class="form-select" @bind="loanEdit.PaymentAccountId">
+                                            <option value="">None</option>
+                                            @foreach (var candidate in LoanPaymentChoices(loanEdit))
+                                            {
+                                                <option value="@candidate.Id">@candidate.Name</option>
+                                            }
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label class="form-label">Original Amount</label>
+                                        <InputNumber class="form-control" @bind-Value="loanEdit.OriginalAmount" />
+                                        <div class="form-text">Optional.</div>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label class="form-label">Start Date</label>
+                                        <InputDate class="form-control" @bind-Value="loanEdit.StartDate" />
                                     </div>
                                 </div>
                             </div>
@@ -275,6 +342,7 @@
     private Account? editingAccount = null;
     private AccountTypeSelection selectedAccountType = AccountTypeSelection.Checking;
     private bool isEditMode = false;
+    private string? accountFormError;
     private string? refreshMessage = null;
 
     // Inline editing state
@@ -995,6 +1063,7 @@
     private void ShowAddModal()
     {
         isEditMode = false;
+        accountFormError = null;
         selectedAccountType = AccountTypeSelection.Checking;
         editingAccount = new CheckingAccount { IsActive = true };
         showModal = true;
@@ -1012,8 +1081,38 @@
         };
 
         editingAccount = account;
+        accountFormError = null;
         showModal = true;
     }
+
+    private void SyncEditingAccountType()
+    {
+        if (isEditMode || editingAccount == null)
+            return;
+
+        var matches = selectedAccountType switch
+        {
+            AccountTypeSelection.Checking => editingAccount is CheckingAccount,
+            AccountTypeSelection.Savings => editingAccount is SavingsAccount,
+            AccountTypeSelection.CreditCard => editingAccount is CreditCardAccount,
+            AccountTypeSelection.Loan => editingAccount is LoanAccount,
+            _ => false
+        };
+        if (matches)
+            return;
+
+        var name = editingAccount.Name;
+        var description = editingAccount.Description;
+        var active = editingAccount.IsActive;
+        editingAccount = CreateAccountOfType();
+        editingAccount.Name = name;
+        editingAccount.Description = description;
+        editingAccount.IsActive = active;
+    }
+
+    private IEnumerable<Account> LoanPaymentChoices(LoanAccount loan) =>
+        accounts.Where(a => a.Id != loan.Id && a is not LoanAccount && (a.IsActive || a.Id == loan.PaymentAccountId))
+            .OrderBy(a => a.Name);
 
     private void HideModal()
     {
@@ -1027,6 +1126,24 @@
         try
         {
             if (editingAccount == null) return;
+            accountFormError = null;
+
+            if (editingAccount is LoanAccount loanToSave)
+            {
+                if (loanToSave.StartDate.HasValue)
+                    loanToSave.StartDate = DateTime.SpecifyKind(loanToSave.StartDate.Value, DateTimeKind.Utc);
+                accountFormError = LoanAmortizationCalculator.ValidateLoanFields(
+                    loanToSave.LoanBalance,
+                    loanToSave.MonthlyPayment,
+                    loanToSave.InterestRate,
+                    loanToSave.PaymentDay,
+                    loanToSave.OriginalAmount,
+                    loanToSave.PaymentAccountId,
+                    loanToSave.Id);
+                if (accountFormError != null)
+                    return;
+                AccountBalanceRules.ApplyLoanBalanceSemantics(loanToSave);
+            }
 
             if (isEditMode && editingAccount.Id > 0)
             {
@@ -1047,6 +1164,18 @@
                     newCreditCard.CurrentBalance = 0;
                     newCreditCard.PaymentDate = editCreditCard.PaymentDate;
                     newCreditCard.StatementDay = editCreditCard.StatementDay;
+                }
+
+                if (newAccount is LoanAccount newLoan && editingAccount is LoanAccount editLoan)
+                {
+                    newLoan.LoanBalance = editLoan.LoanBalance;
+                    newLoan.MonthlyPayment = editLoan.MonthlyPayment;
+                    newLoan.InterestRate = editLoan.InterestRate;
+                    newLoan.PaymentDay = editLoan.PaymentDay;
+                    newLoan.PaymentAccountId = editLoan.PaymentAccountId;
+                    newLoan.OriginalAmount = editLoan.OriginalAmount;
+                    newLoan.StartDate = editLoan.StartDate;
+                    AccountBalanceRules.ApplyLoanBalanceSemantics(newLoan);
                 }
 
                 await AccountService.CreateAccountAsync(newAccount);
@@ -1072,7 +1201,7 @@
                 PaymentDate = 15,
                 StatementDay = 1
             },
-            AccountTypeSelection.Loan => new LoanAccount(),
+            AccountTypeSelection.Loan => new LoanAccount { PaymentDay = 1 },
             _ => new CheckingAccount()
         };
     }

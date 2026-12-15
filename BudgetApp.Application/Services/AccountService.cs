@@ -279,6 +279,8 @@ public class AccountService : IAccountService
             existingLoan.StartDate = incomingLoan.StartDate.HasValue
                 ? DateTime.SpecifyKind(incomingLoan.StartDate.Value, DateTimeKind.Utc)
                 : null;
+            // Principal owed is LoanBalance. Balance stays the principal negated.
+            AccountBalanceRules.ApplyLoanBalanceSemantics(existingLoan);
         }
     }
 

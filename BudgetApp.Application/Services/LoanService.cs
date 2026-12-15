@@ -49,13 +49,28 @@ public class LoanService : ILoanService
 
     public async Task<LoanAccount> UpdateLoanAsync(LoanAccount loan)
     {
-        loan.UpdatedDate = DateTime.UtcNow;
-        NormalizeDates(loan);
+        var existing = await GetLoanByIdAsync(loan.Id);
+        if (existing == null)
+            throw new InvalidOperationException($"Loan with ID {loan.Id} not found.");
 
-        await _unitOfWork.Accounts.UpdateAsync(loan);
+        existing.Name = loan.Name;
+        existing.Description = loan.Description;
+        existing.IsActive = loan.IsActive;
+        existing.LoanBalance = loan.LoanBalance;
+        existing.MonthlyPayment = loan.MonthlyPayment;
+        existing.InterestRate = loan.InterestRate;
+        existing.PaymentDay = loan.PaymentDay;
+        existing.PaymentAccountId = loan.PaymentAccountId;
+        existing.OriginalAmount = loan.OriginalAmount;
+        existing.StartDate = loan.StartDate;
+        AccountBalanceRules.ApplyLoanBalanceSemantics(existing);
+        existing.UpdatedDate = DateTime.UtcNow;
+        NormalizeDates(existing);
+
+        await _unitOfWork.Accounts.UpdateAsync(existing);
         await _unitOfWork.SaveChangesAsync();
 
-        return loan;
+        return existing;
     }
 
     public async Task DeleteLoanAsync(int id)
@@ -77,6 +92,7 @@ public class LoanService : ILoanService
         if (account is LoanAccount loan)
         {
             loan.LoanBalance = newBalance;
+            AccountBalanceRules.ApplyLoanBalanceSemantics(loan);
             loan.UpdatedDate = DateTime.UtcNow;
 
             await _unitOfWork.Accounts.UpdateAsync(loan);

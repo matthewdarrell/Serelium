@@ -84,6 +84,10 @@
                                                     <td>@loan.MonthlyPayment.ToString("C")</td>
                                                     <td>
                                                         <span class="badge bg-info">@loan.InterestRate.ToString("F2")% APR</span>
+                                                        @if (loan.InterestRate == 0)
+                                                        {
+                                                            <div class="small text-warning mt-1">@LoanAmortizationCalculator.InterestRateMissingMessage</div>
+                                                        }
                                                     </td>
                                                     <td>
                                                         Day @loan.PaymentDay
@@ -173,6 +177,10 @@
                     <button type="button" class="btn-close" @onclick="HideLoanModal"></button>
                 </div>
                 <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(loanSaveError))
+                    {
+                        <div class="alert alert-danger">@loanSaveError</div>
+                    }
                     <form>
                         <div class="row">
                             <div class="col-md-6">
@@ -241,10 +249,10 @@
                                 <div class="mb-3">
                                     <label class="form-label">Payment Account</label>
                                     <select class="form-select" @bind="editingLoan.PaymentAccountId">
-                                        <option value="">Select account (optional)</option>
+                                        <option value="">None</option>
                                         @if (accounts != null)
                                         {
-                                            @foreach (var account in accounts.Where(a => !(a is LoanAccount)))
+                                            @foreach (var account in accounts.Where(a => a.Id != editingLoan.Id && a is not LoanAccount && (a.IsActive || a.Id == editingLoan.PaymentAccountId)))
                                             {
                                                 <option value="@account.Id">@account.Name</option>
                                             }
@@ -430,6 +438,7 @@
 
     // Modal states
     private bool showLoanModal = false;
+    private string? loanSaveError;
     private bool showDeleteModal = false;
     private bool showAmortizationModal = false;
 
@@ -492,6 +501,7 @@
             CreatedDate = DateTime.UtcNow,
             UpdatedDate = DateTime.UtcNow
         };
+        loanSaveError = null;
         showLoanModal = true;
     }
 
@@ -511,9 +521,12 @@
             OriginalAmount = loan.OriginalAmount,
             StartDate = loan.StartDate,
             IsActive = loan.IsActive,
+            WorkspaceId = loan.WorkspaceId,
+            BudgetPlanId = loan.BudgetPlanId,
             CreatedDate = loan.CreatedDate,
             UpdatedDate = DateTime.UtcNow
         };
+        loanSaveError = null;
         showLoanModal = true;
     }
 
@@ -526,6 +539,17 @@
     private async Task SaveLoan()
     {
         if (editingLoan == null) return;
+
+        loanSaveError = LoanAmortizationCalculator.ValidateLoanFields(
+            editingLoan.LoanBalance,
+            editingLoan.MonthlyPayment,
+            editingLoan.InterestRate,
+            editingLoan.PaymentDay,
+            editingLoan.OriginalAmount,
+            editingLoan.PaymentAccountId,
+            editingLoan.Id);
+        if (loanSaveError != null)
+            return;
 
         try
         {
