@@ -99,7 +99,7 @@ def _seed(env: str) -> None:
     )
 
     secrets = boto3.client("secretsmanager", region_name=REGION)
-    for name in ("database", "stripe-secret", "stripe-webhook", "admin-bootstrap"):
+    for name in ("app", "database", "stripe-secret", "stripe-webhook", "admin-bootstrap"):
         secrets.create_secret(Name=f"budget-{env}/{name}", SecretString="seed-placeholder")
 
     ecr = boto3.client("ecr", region_name=REGION)

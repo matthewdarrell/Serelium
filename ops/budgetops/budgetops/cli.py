@@ -162,7 +162,11 @@ def secrets_group() -> None:
 @click.option("--redeploy", is_flag=True, help="Force a new deployment so tasks read the new value.")
 @click.pass_context
 def secrets_set_cmd(ctx: click.Context, name: str, value_file: str | None, redeploy: bool) -> None:
-    """Put NAME. The value comes from --file or stdin and is not printed."""
+    """Put NAME. The value comes from --file or stdin and is not printed.
+
+    ``app`` replaces the whole JSON document. It does not merge with the current
+    value, because the operator role cannot read secrets.
+    """
 
     value = read_secret_value(value_file)
     try:
@@ -175,7 +179,7 @@ def secrets_set_cmd(ctx: click.Context, name: str, value_file: str | None, redep
             cluster=ctx.obj["cluster"],
         )
     except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(str(exc)) from None
     click.echo(f"updated secret {name}")
 
 
@@ -193,7 +197,7 @@ def scale_cmd(ctx: click.Context, count: int, yes: bool) -> None:
 @cli.command("park")
 @click.pass_context
 def park_cmd(ctx: click.Context) -> None:
-    """Staging only. Set the desired count to 0 and stop RDS."""
+    """Staging only. Pin autoscaling at 0, set desired count to 0, and stop RDS."""
 
     park(ctx.obj["env"], ctx.obj["session"], cluster=ctx.obj["cluster"])
     click.echo("parked")
@@ -202,7 +206,7 @@ def park_cmd(ctx: click.Context) -> None:
 @cli.command("unpark")
 @click.pass_context
 def unpark_cmd(ctx: click.Context) -> None:
-    """Staging only. Start RDS, wait until it is available, then set the desired count to 1."""
+    """Staging only. Start RDS, then set lean autoscaling (min 1, max 2) and desired count 1."""
 
     unpark(ctx.obj["env"], ctx.obj["session"], cluster=ctx.obj["cluster"])
     click.echo("unparked")

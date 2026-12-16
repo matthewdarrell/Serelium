@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import subprocess
 from datetime import datetime, timezone
+from pathlib import Path
 
 import boto3
 import pytest
@@ -258,6 +260,77 @@ def test_secrets_cli_stdin_file_and_redeploy(aws, tmp_path, caplog: pytest.LogCa
     assert stored.get_secret_value(SecretId="budget-staging/stripe-webhook")["SecretString"] == "webhook-fake-not-logged"
 
 
+APP_DOCUMENT = {
+    "stripe-webhook": "whsec-fake-not-logged",
+    "database": "Host=db;Password=fake-db-not-logged",
+    "admin-bootstrap": "bootstrap-fake-not-logged",
+    "stripe-secret": "sk_test_fake_not_logged",
+}
+
+
+def _app_json() -> str:
+    return json.dumps(APP_DOCUMENT)
+
+
+def test_app_secret_replaces_the_whole_document(aws, tmp_path, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    runner = CliRunner()
+    raw = _app_json() + "\n"
+    stdin = runner.invoke(cli, ["--env", "staging", "secrets", "set", "app"], input=raw)
+    assert stdin.exit_code == 0
+    assert stdin.output.strip() == "updated secret app"
+    for secret_value in APP_DOCUMENT.values():
+        assert secret_value not in stdin.output
+        assert secret_value not in caplog.text
+
+    path = tmp_path / "app.json"
+    path.write_text(raw, encoding="utf-8")
+    from_file = runner.invoke(
+        cli,
+        ["--env", "prod", "secrets", "set", "app", "--file", str(path)],
+    )
+    assert from_file.exit_code == 0
+    assert "fake-db-not-logged" not in from_file.output
+
+    stored = boto3.client("secretsmanager", region_name=REGION)
+    staging_doc = json.loads(stored.get_secret_value(SecretId="budget-staging/app")["SecretString"])
+    prod_doc = json.loads(stored.get_secret_value(SecretId="budget-prod/app")["SecretString"])
+    expected = {key: APP_DOCUMENT[key] for key in ("database", "stripe-secret", "stripe-webhook", "admin-bootstrap")}
+    assert staging_doc == expected
+    assert prod_doc == expected
+
+
+def test_app_secret_rejects_bad_documents_before_aws() -> None:
+    leaked = "sk_test_should_not_leak"
+    raw = '{not-json "' + leaked + '"}'
+    with pytest.raises(ValueError, match="JSON object") as bad_json:
+        set_secret("staging", BoomSession(), "app", raw)
+    assert leaked not in str(bad_json.value)
+    assert "not-json" not in str(bad_json.value)
+
+    missing = json.dumps({"database": leaked, "stripe-secret": "b", "stripe-webhook": "c"})
+    with pytest.raises(ValueError, match="admin-bootstrap") as missing_key:
+        set_secret("staging", BoomSession(), "app", missing)
+    assert leaked not in str(missing_key.value)
+
+    unexpected = json.dumps({**APP_DOCUMENT, "extra": leaked})
+    with pytest.raises(ValueError, match="unexpected keys: extra") as extra_key:
+        set_secret("staging", BoomSession(), "app", unexpected)
+    assert leaked not in str(extra_key.value)
+
+    cli_result = CliRunner().invoke(cli, ["--env", "staging", "secrets", "set", "app"], input=raw + "\n")
+    assert cli_result.exit_code != 0
+    assert leaked not in cli_result.output
+    assert "JSON object" in cli_result.output
+
+
+def test_package_does_not_set_local_only_flags() -> None:
+    root = Path(__file__).resolve().parents[1] / "budgetops"
+    text = "\n".join(path.read_text(encoding="utf-8") for path in root.rglob("*.py"))
+    assert "Saas__LocalSmoke" not in text
+    assert "Saas__AllowInsecureLocalhost" not in text
+
+
 def test_secrets_reject_unknown_empty_and_mismatch() -> None:
     with pytest.raises(ValueError, match="unknown secret"):
         set_secret("staging", BoomSession(), "nope", "x")
@@ -303,14 +376,35 @@ def test_park_and_unpark_staging_only(aws) -> None:
     session = ScriptedSession(aws)
     park("staging", session)
     pairs = [(service, name) for service, name, _kwargs in session.calls]
+    assert pairs.index(("application-autoscaling", "register_scalable_target")) < pairs.index(("ecs", "update_service"))
     assert pairs.index(("ecs", "update_service")) < pairs.index(("rds", "stop_db_instance"))
+    parked_target = next(
+        kwargs
+        for service, name, kwargs in session.calls
+        if service == "application-autoscaling" and name == "register_scalable_target"
+    )
+    assert parked_target["MinCapacity"] == 0
+    assert parked_target["MaxCapacity"] == 0
+    assert parked_target["ResourceId"] == "service/budget-staging-cluster/budget-staging-web"
     assert _desired("staging") == 0
     assert _rds_status("staging") in {"stopped", "stopping"}
 
     unpark_session = ScriptedSession(aws, force_available=True)
     unpark("staging", unpark_session, sleep=_no_sleep, timeout=5)
     unpark_pairs = [(service, name) for service, name, _kwargs in unpark_session.calls]
-    assert unpark_pairs.index(("rds", "start_db_instance")) < unpark_pairs.index(("ecs", "update_service"))
+    assert unpark_pairs.index(("rds", "start_db_instance")) < unpark_pairs.index(
+        ("application-autoscaling", "register_scalable_target")
+    )
+    assert unpark_pairs.index(("application-autoscaling", "register_scalable_target")) < unpark_pairs.index(
+        ("ecs", "update_service")
+    )
+    restored = next(
+        kwargs
+        for service, name, kwargs in unpark_session.calls
+        if service == "application-autoscaling" and name == "register_scalable_target"
+    )
+    assert restored["MinCapacity"] == 1
+    assert restored["MaxCapacity"] == 2
     assert _desired("staging") == 1
 
     prod_park = CliRunner().invoke(cli, ["--env", "prod", "park"])

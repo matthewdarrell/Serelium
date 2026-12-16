@@ -34,9 +34,10 @@ The CLI uses this convention, which matches the Terraform outputs. It does not n
 | RDS instance | `budget-{env}-postgres` |
 | Target group | `budget-{env}-web` |
 | ECR repository | `budget-app` (shared, created by prod) |
-| App secrets | `budget-{env}/database`, `stripe-secret`, `stripe-webhook`, `admin-bootstrap` |
+| App secret, lean | `budget-{env}/app` (JSON keys `database`, `stripe-secret`, `stripe-webhook`, `admin-bootstrap`) |
+| App secrets, full | `budget-{env}/database`, `stripe-secret`, `stripe-webhook`, `admin-bootstrap` |
 
-`budgetops secrets set` accepts only those four names. The RDS master password is a fifth secret that RDS manages. The operator role cannot call `GetSecretValue`. An admin identity reads that one secret when building the database connection string. See `docs/saas/RUNBOOK.md`.
+`budgetops secrets set` accepts `app` and those four names. `app` replaces the whole JSON document and does not merge. The RDS master password is a separate secret that RDS manages. The operator role cannot call `GetSecretValue`. An admin identity reads that one secret when building the database connection string. See `docs/saas/RUNBOOK.md`. The CLI never sets `Saas__LocalSmoke` or `Saas__AllowInsecureLocalhost`.
 
 ## Commands
 
@@ -48,14 +49,14 @@ The CLI uses this convention, which matches the Terraform outputs. It does not n
 | `logs --since 1h [--follow]` | Tail `/budget/{env}/app`. `--since` is `30m`, `2h`, `1d`, or an ISO timestamp. |
 | `db-snapshot` | Manual snapshot `budget-{env}-manual-<utc timestamp>`. |
 | `list-snapshots` | Snapshots for this environment's instance. |
-| `secrets set NAME [--file PATH]` | Value from stdin or `--file` / `--from-file`. One trailing newline is removed. Nothing is echoed. `--redeploy` forces a new deployment. |
-| `scale N` | Set the desired count. `scale 0` is refused unless `--yes` is passed. |
-| `park` / `unpark` | Staging only. Park sets the desired count to 0 and then stops RDS. Unpark starts RDS, waits until it is available, then sets the desired count to 1. Prod exits non-zero and makes no AWS call. |
+| `secrets set NAME [--file PATH]` | Value from stdin or `--file` / `--from-file`. One trailing newline is removed. Nothing is echoed. `app` must be a JSON object with the four non-empty string keys; a parse error does not include the document. `--redeploy` forces a new deployment. |
+| `scale N` | Set the desired count. `scale 0` is refused unless `--yes` is passed. On lean, autoscaling moves the count back into min 1 / max 2. Use `park` to hold staging at zero. |
+| `park` / `unpark` | Staging only. Park registers the scalable target at min 0 / max 0, sets the desired count to 0, then stops RDS. Unpark starts RDS, waits until it is available, registers min 1 / max 2, then sets the desired count to 1. Prod exits non-zero and makes no AWS call. |
 | `cost` | Cost Explorer month-to-date unblended cost, grouped by service, filtered on the tag `Environment=<env>`. |
 
 A migrate task that exits non-zero does not update the service. The running tasks stay on the previous revision.
 
-`scale` writes the desired count outside Terraform. The next `terraform apply` sets it back to the stack's `desired_count` (or to 0 when staging `parked=true`). `parked` does not stop RDS. Stopping the database is only `budgetops park`. AWS starts a stopped RDS instance again after 7 days.
+`scale` writes the desired count outside Terraform. The next `terraform apply` sets it back to 1 on lean (or to the full desired count, or to 0 when staging `parked=true`). `parked` does not stop RDS. Stopping the database is only `budgetops park`, which also pins lean autoscaling at 0. AWS starts a stopped RDS instance again after 7 days. `unpark` always registers min 1 / max 2. On a full stack, deregister that target or it fights the fixed count. The command is in `docs/saas/ARCHITECTURE.md`.
 
 ## Tests
 

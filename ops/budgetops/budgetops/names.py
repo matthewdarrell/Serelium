@@ -11,12 +11,18 @@ ENVIRONMENTS = ("staging", "prod")
 
 ECR_REPOSITORY = "budget-app"
 
-SECRET_NAMES = (
+# Lean stores these four keys in one JSON secret named app.
+# Full keeps a separate container per key. Both names are accepted.
+APP_SECRET = "app"
+
+JSON_KEYS = (
     "database",
     "stripe-secret",
     "stripe-webhook",
     "admin-bootstrap",
 )
+
+SECRET_NAMES = (APP_SECRET,) + JSON_KEYS
 
 
 class ClusterMismatch(Exception):

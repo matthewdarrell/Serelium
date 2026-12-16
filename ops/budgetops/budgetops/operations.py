@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import subprocess
 import time
@@ -13,7 +14,9 @@ from datetime import datetime, timedelta, timezone
 import boto3
 
 from budgetops.names import (
+    APP_SECRET,
     ECR_REPOSITORY,
+    JSON_KEYS,
     assert_cluster,
     db_instance,
     log_group,
@@ -281,13 +284,19 @@ def set_secret(
     redeploy: bool = False,
     cluster: str | None = None,
 ) -> None:
-    """Put a secret value. The value is not logged, printed, or placed in an error string."""
+    """Put a secret value. The value is not logged, printed, or placed in an error string.
+
+    ``app`` replaces the whole JSON document. The operator role cannot read the
+    current value, so this does not merge keys. The four individual names still
+    overwrite one full-profile container.
+    """
 
     resolved = assert_cluster(env, cluster)
-    secret = secret_id(env, name)
     if value == "":
         raise SystemExit("secret value is empty")
-    session.client("secretsmanager").put_secret_value(SecretId=secret, SecretString=value)
+    payload = _normalize_secret(name, value)
+    secret = secret_id(env, name)
+    session.client("secretsmanager").put_secret_value(SecretId=secret, SecretString=payload)
     logger.info("updated secret %s", secret)
     if redeploy:
         session.client("ecs").update_service(
@@ -322,6 +331,8 @@ def park(env: str, session: boto3.Session, *, cluster: str | None = None) -> Non
     if env != "staging":
         raise SystemExit("park is staging only")
     resolved = assert_cluster(env, cluster)
+    # Pin the scaler before desired count, or a lean policy starts a task again.
+    _register_capacity(session, resolved, env, minimum=0, maximum=0)
     session.client("ecs").update_service(
         cluster=resolved,
         service=service_name(env),
@@ -346,6 +357,9 @@ def unpark(
     identifier = db_instance(env)
     rds.start_db_instance(DBInstanceIdentifier=identifier)
     _wait_db_available(rds, identifier, sleep=sleep, timeout=timeout)
+    # Lean launch capacity. A full-profile stack has no target of its own;
+    # the next full apply does not delete this one. See the runbook.
+    _register_capacity(session, resolved, env, minimum=1, maximum=2)
     session.client("ecs").update_service(
         cluster=resolved,
         service=service_name(env),
@@ -373,6 +387,51 @@ def cost(
         GroupBy=[{"Type": "DIMENSION", "Key": "SERVICE"}],
     )
     return _format_cost(response)
+
+
+def _normalize_secret(name: str, value: str) -> str:
+    """Return the string to store. ``app`` must be the four-key JSON object.
+
+    JSON errors do not include the document. ``secret_id`` still rejects unknown
+    names, and it runs after this so a bad document never reaches AWS.
+    """
+
+    if name != APP_SECRET:
+        return value
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError:
+        raise ValueError("app secret must be a JSON object") from None
+    if not isinstance(parsed, dict):
+        raise ValueError("app secret must be a JSON object")
+    missing = [
+        key for key in JSON_KEYS if not isinstance(parsed.get(key), str) or parsed[key] == ""
+    ]
+    if missing:
+        listed = ", ".join(missing)
+        raise ValueError(f"app secret must contain non-empty strings for: {listed}")
+    unexpected = sorted(key for key in parsed if key not in JSON_KEYS)
+    if unexpected:
+        listed = ", ".join(unexpected)
+        raise ValueError(f"app secret has unexpected keys: {listed}")
+    return json.dumps({key: parsed[key] for key in JSON_KEYS}, separators=(",", ":"))
+
+
+def _register_capacity(
+    session: boto3.Session,
+    cluster: str,
+    env: str,
+    *,
+    minimum: int,
+    maximum: int,
+) -> None:
+    session.client("application-autoscaling").register_scalable_target(
+        ServiceNamespace="ecs",
+        ResourceId=f"service/{cluster}/{service_name(env)}",
+        ScalableDimension="ecs:service:DesiredCount",
+        MinCapacity=minimum,
+        MaxCapacity=maximum,
+    )
 
 
 def _format_cost(response: dict[str, object]) -> str:
