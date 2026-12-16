@@ -135,7 +135,7 @@ budgetops --env prod --profile budget-prod secrets set admin-bootstrap --file C:
 
 Stripe can wait until the Stripe account exists. On lean, the JSON still needs the two Stripe keys as strings (a placeholder is enough until payments work) because `secrets set app` requires all four keys. The app will not take payments until those values and `stripe_price_id` are real. Set the price id with `terraform apply -var stripe_price_id=price_...` (it is configuration, not a secret) or put it in `terraform.tfvars`.
 
-Mail does not use an IAM user or an SMTP password. The task role may call `ses:SendEmail` and `ses:SendRawEmail` on the domain identity, only when the from address is `noreply@<domain>`. The task does not set port 587. The app developer adds an SES API sender that uses that role. Until that sender ships, the hosted app has no SMTP host and uses the logging email sender, so verification mail is written to the log and not delivered. There is no `Saas__LocalSmoke` or `Saas__AllowInsecureLocalhost` on the task.
+Mail does not use an IAM user or an SMTP password. The task role may call `ses:SendEmail` and `ses:SendRawEmail` on the domain identity, only when the from address is `noreply@<domain>`. Both task definitions set `Saas__Email__Provider=Ses`, `Saas__Email__From` to that same address, and `Saas__Email__SesRegion` to the stack region. The task does not set an SMTP host, port, user, or password, and it does not set `Saas__LocalSmoke` or `Saas__AllowInsecureLocalhost`. Verification mail goes out through the SES API. In the sandbox it is delivered only to verified addresses.
 
 ## 4. First deploy
 
@@ -256,7 +256,7 @@ The command is month-to-date unblended cost grouped by service, filtered on the 
 | Alarm: ECS or RDS CPU | `status`. `scale` adds tasks. RDS class is a Terraform change (`db_instance_class`), not a CLI flag. |
 | Alarm: RDS free storage under 5 GiB | Storage is 20 GiB gp3. Growing it is a Terraform change. Take a snapshot first. |
 | Tasks never become healthy | Secrets empty, image missing, or the database security group. `/healthz` runs `SELECT 1` over HTTP on port 8080. The ALB allows a long idle timeout. A redirect on `/healthz` would mark tasks unhealthy. The app skips HTTPS redirect for that path. |
-| Signup mail never arrives | SES sandbox, or the app still uses the logging sender because the SES API sender is not shipped yet. Unconfirmed SNS is unrelated (that is alarms). Verify the recipient in SES, or wait for production access. There is no SMTP password to reset. |
+| Signup mail never arrives | SES sandbox: until production access, SES delivers only to verified addresses. Unconfirmed SNS is unrelated (that is alarms). Verify the recipient in SES, or wait for production access. There is no SMTP password to reset. |
 | Domain does not resolve | Registrar still has the old name servers. On full, the DNSSEC DS record was not published. Lean does not use DNSSEC. |
 | Budget mail | Confirm the SNS subscription. The budget does not stop new resources. |
 | Wrong environment | The CLI will not touch a cluster whose name does not match `--env`. Use the staging profile for staging. |
@@ -269,7 +269,7 @@ Do not deploy Matthew's personal compose from this work. Personal startup still 
 
 ## Uncertainties on the first real apply
 
-- The app does not send through the SES API yet. The task role is already scoped to `ses:SendEmail` and `ses:SendRawEmail` for `noreply@<domain>`. Until the app developer adds that sender, hosted mail is the logging sender. Do not add an SMTP user or a port 587 secret to bridge the gap.
+- SES stays in the sandbox until production access is granted. The task sends as `noreply@<domain>` through the SES API. Do not add an SMTP user or a port 587 secret.
 - PostgreSQL 16.8 may be retired. Change `db_engine_version` before apply if RDS rejects it.
 - Blazor Server on 1 GB may still be tight. 0.5 GB was rejected because an out-of-memory kill is likely. A second task held by autoscaling is about $22 per month and is not in the $64 steady total.
 - Public IPv4 is $0.005 per hour in this estimate. Confirm the price and the 0.25 LCU assumption in the AWS pricing calculator before apply.

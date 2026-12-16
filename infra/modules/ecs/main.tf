@@ -13,9 +13,12 @@ locals {
     { name = "Saas__TrialDays", value = "14" },
     { name = "Saas__GraceDays", value = "7" },
     { name = "Saas__Stripe__PriceId", value = var.stripe_price_id },
-    # Mail is the SES API on the task role (ses:SendEmail / ses:SendRawEmail,
-    # FromAddress = var.mail_from). No SMTP host, port, user, or password.
+    # mail_from is noreply@<domain>, the same value as the ses:FromAddress condition.
+    # No SMTP host, port, user, or password.
     # Do not set Saas__LocalSmoke or Saas__AllowInsecureLocalhost here.
+    { name = "Saas__Email__Provider", value = "Ses" },
+    { name = "Saas__Email__From", value = var.mail_from },
+    { name = "Saas__Email__SesRegion", value = var.region },
     { name = "DOTNET_EnableDiagnostics", value = "0" },
   ]
 
