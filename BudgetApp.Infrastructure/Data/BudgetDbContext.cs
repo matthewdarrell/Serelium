@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using BudgetApp.Core.Common;
@@ -8,7 +9,7 @@ using BudgetApp.Infrastructure.Identity;
 
 namespace BudgetApp.Infrastructure.Data;
 
-public class BudgetDbContext : IdentityDbContext<ApplicationUser>
+public class BudgetDbContext : IdentityDbContext<ApplicationUser>, IDataProtectionKeyContext
 {
     // Plan context for query filtering
     public int? CurrentPlanId { get; private set; }
@@ -73,6 +74,10 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<ExpenseAmountHistory> ExpenseAmountHistories { get; set; }
 
     public DbSet<FeedbackItem> FeedbackItems { get; set; }
+
+    public DbSet<AuditEvent> AuditEvents { get; set; }
+
+    public DbSet<DataProtectionKey> DataProtectionKeys { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -524,6 +529,34 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
             entity.Property(e => e.OwnerUserId).HasMaxLength(450);
+            entity.Property(e => e.SubscriptionStatus).IsRequired().HasMaxLength(32)
+                .HasDefaultValue(SubscriptionStatuses.None);
+            entity.Property(e => e.PlanCode).IsRequired().HasMaxLength(40)
+                .HasDefaultValue(SubscriptionStatuses.HouseholdPlan);
+            entity.Property(e => e.CancelAtPeriodEnd).HasDefaultValue(false);
+            entity.Property(e => e.StripeCustomerId).HasMaxLength(255);
+            entity.Property(e => e.StripeSubscriptionId).HasMaxLength(255);
+            entity.Property(e => e.StripePriceId).HasMaxLength(255);
+        });
+
+        // Not workspace-scoped. There is no /api/v1 route for this table.
+        modelBuilder.Entity<AuditEvent>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.EventType).IsRequired().HasMaxLength(64);
+            entity.Property(e => e.ActorUserId).HasMaxLength(450);
+            entity.Property(e => e.Summary).IsRequired().HasMaxLength(500);
+            entity.Property(e => e.MetadataJson).HasMaxLength(2000);
+            entity.Property(e => e.IpAddress).HasMaxLength(64);
+            entity.HasIndex(e => e.OccurredUtc);
+            entity.HasIndex(e => e.WorkspaceId);
+        });
+
+        modelBuilder.Entity<DataProtectionKey>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.FriendlyName).HasMaxLength(450);
+            entity.Property(e => e.Xml).IsRequired();
         });
 
         modelBuilder.Entity<ApplicationUser>(entity =>

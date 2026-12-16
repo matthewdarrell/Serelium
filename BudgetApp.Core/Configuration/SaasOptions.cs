@@ -1,0 +1,50 @@
+namespace BudgetApp.Core.Configuration;
+
+/// <summary>
+/// Hosted-product switches. <see cref="Enabled"/> defaults to false so Matthew's
+/// personal instance keeps today's behaviour when the section is absent.
+/// </summary>
+public class SaasOptions
+{
+    public const string SectionName = "Saas";
+
+    public bool Enabled { get; set; }
+
+    /// <summary>Placeholder until Matthew sets the trial. Read when signup creates a workspace.</summary>
+    public int TrialDays { get; set; } = 14;
+
+    /// <summary>Placeholder for the past-due grace window. Billing uses it in a later slice.</summary>
+    public int GraceDays { get; set; } = 7;
+
+    /// <summary>
+    /// When SaaS mode is on, startup applies EF migrations only if this is true.
+    /// Personal mode ignores it and always migrates on startup.
+    /// </summary>
+    public bool MigrateOnStartup { get; set; } = true;
+
+    public string PublicBaseUrl { get; set; } = "";
+
+    public SaasSmtpOptions Smtp { get; set; } = new();
+
+    public SaasRateLimitOptions RateLimits { get; set; } = new();
+}
+
+public class SaasSmtpOptions
+{
+    public string Host { get; set; } = "";
+    public int Port { get; set; } = 1025;
+    public string From { get; set; } = "";
+    public string Username { get; set; } = "";
+    public string Password { get; set; } = "";
+    public bool UseSsl { get; set; }
+}
+
+public class SaasRateLimitOptions
+{
+    public int AuthPermitLimit { get; set; } = 10;
+    public int AuthWindowMinutes { get; set; } = 10;
+    public int AuthEmailPermitLimit { get; set; } = 5;
+    public int AuthEmailWindowMinutes { get; set; } = 60;
+    public int ApiPermitLimit { get; set; } = 600;
+    public int ApiWindowMinutes { get; set; } = 1;
+}

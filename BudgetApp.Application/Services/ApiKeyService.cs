@@ -1,5 +1,6 @@
 using BudgetApp.Application.DTOs;
 using BudgetApp.Application.Interfaces;
+using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Interfaces;
 
@@ -12,11 +13,13 @@ public class ApiKeyService : IApiKeyService
 
     private readonly IUnitOfWork _unitOfWork;
     private readonly IApiKeyUserLookup _users;
+    private readonly IAuditLog _audit;
 
-    public ApiKeyService(IUnitOfWork unitOfWork, IApiKeyUserLookup users)
+    public ApiKeyService(IUnitOfWork unitOfWork, IApiKeyUserLookup users, IAuditLog audit)
     {
         _unitOfWork = unitOfWork;
         _users = users;
+        _audit = audit;
     }
 
     public async Task<CreatedApiKeyDto> CreateAsync(string createdByUserId, int workspaceId, string name)
@@ -58,6 +61,15 @@ public class ApiKeyService : IApiKeyService
 
         await _unitOfWork.ApiKeys.AddAsync(entity);
         await _unitOfWork.SaveChangesAsync();
+
+        await _audit.WriteAsync(new AuditEntry
+        {
+            EventType = AuditEventTypes.ApiKeyCreated,
+            WorkspaceId = workspace.Id,
+            ActorUserId = createdByUserId,
+            ActorApiKeyId = entity.Id,
+            Summary = "API key created"
+        });
 
         return new CreatedApiKeyDto(entity.Id, entity.Name, plaintext, entity.KeyPrefix, entity.CreatedDate);
     }
@@ -102,6 +114,14 @@ public class ApiKeyService : IApiKeyService
             key.RevokedAt = DateTime.UtcNow;
             await _unitOfWork.ApiKeys.UpdateAsync(key);
             await _unitOfWork.SaveChangesAsync();
+            await _audit.WriteAsync(new AuditEntry
+            {
+                EventType = AuditEventTypes.ApiKeyRevoked,
+                WorkspaceId = key.WorkspaceId,
+                ActorUserId = actorUserId,
+                ActorApiKeyId = key.Id,
+                Summary = "API key revoked"
+            });
         }
 
         return true;

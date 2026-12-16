@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using BudgetApp.Application.Interfaces;
 using BudgetApp.Web.Api;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace BudgetApp.Web.Api.V1;
 
@@ -17,6 +18,7 @@ public static class OnboardingEndpoints
     {
         api.MapGet("/onboarding", GetAsync)
             .AllowAnonymous()
+            .DisableRateLimiting()
             .WithName("GetAgentOnboarding")
             .WithTags("Onboarding")
             .WithSummary("How a new agent learns the app, asks the user for an API key, and keeps bank data current. No key required. An invalid key is ignored.");

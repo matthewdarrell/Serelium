@@ -1,0 +1,30 @@
+@page "/privacy"
+@model BudgetApp.Web.Pages.PrivacyModel
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <base href="@Url.Content("~/")" />
+    <title>DRAFT Privacy Policy — Budget Manager</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/app.css" />
+</head>
+<body>
+    <div class="container px-3 py-4" style="max-width: 40rem;">
+        <div class="alert alert-warning">
+            <strong>DRAFT for Matthew's review.</strong>
+            This is placeholder text. It is not legal advice and it is not the privacy policy of a live service.
+        </div>
+        <h1>Privacy Policy</h1>
+        <p>This draft says what the hosted service stores: an email address, a password hash, a workspace budget (accounts, bills, income, transfers, loans, plans), API key hashes, and an audit log of signups, sign-ins, password resets, key changes, and later billing events.</p>
+        <p>The plaintext API key is shown once and is not stored. Passwords and email tokens are not written to the audit log. Payment card numbers are handled by the payment processor, not by this app.</p>
+        <p>One workspace cannot read another workspace's budget. The system admin can see the tenant list needed to operate the service.</p>
+        <p>Matthew still has to name the operator, the support contact, how long data is kept, and how a person asks for deletion. None of that is decided in this draft.</p>
+        <p><a href="/terms">DRAFT Terms of Service</a> · <a href="/signup">Back to signup</a></p>
+    </div>
+</body>
+</html>

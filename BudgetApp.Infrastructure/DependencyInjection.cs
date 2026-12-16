@@ -1,3 +1,4 @@
+using BudgetApp.Core.Configuration;
 using BudgetApp.Core.Interfaces;
 using BudgetApp.Infrastructure.Data;
 using BudgetApp.Infrastructure.Identity;
@@ -6,6 +7,8 @@ using BudgetApp.Infrastructure.Repositories;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace BudgetApp.Infrastructure;
 
@@ -47,6 +50,7 @@ public static class DependencyInjection
             .AddDefaultTokenProviders()
             .AddClaimsPrincipalFactory<AppClaimsPrincipalFactory>();
 
+        services.AddScoped<IUserValidator<ApplicationUser>, SaasUniqueEmailValidator>();
         services.AddScoped<IAccountRepository, AccountRepository>();
         services.AddScoped<IExpenseRepository, ExpenseRepository>();
         services.AddScoped<ITransactionRepository, TransactionRepository>();
@@ -55,6 +59,23 @@ public static class DependencyInjection
         services.AddScoped<IUserAdministrationService, UserAdministrationService>();
         services.AddScoped<IApiKeyUserLookup, ApiKeyUserLookup>();
         services.AddTransient<IPlaidService, PlaidService>();
+        services.AddOptions<SaasOptions>();
+        services.AddScoped<IAuditLog, AuditLog>();
+        services.AddScoped<ISaasAccountService, SaasAccountService>();
+        services.AddSingleton<ITransactionalEmail>(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<SaasOptions>>().Value;
+            if (!options.Enabled || string.IsNullOrWhiteSpace(options.Smtp.Host))
+            {
+                return new LoggingEmailSender(
+                    sp.GetRequiredService<ILogger<LoggingEmailSender>>(),
+                    suppressed: !options.Enabled);
+            }
+
+            var smtp = options.Smtp;
+            var from = string.IsNullOrWhiteSpace(smtp.From) ? "noreply@example.com" : smtp.From;
+            return new SmtpEmailSender(smtp.Host, smtp.Port, from, smtp.Username ?? "", smtp.Password ?? "", smtp.UseSsl);
+        });
 
         return services;
     }
