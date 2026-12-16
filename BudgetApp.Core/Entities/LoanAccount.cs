@@ -22,6 +22,23 @@ public class LoanAccount : Account
     /// </summary>
     public DateTime? StartDate { get; set; }
 
+    /// <summary>
+    /// Accrued interest on <see cref="LoanBalance"/> as of <see cref="BalanceAsOfDate"/>.
+    /// Nullable. Not a plan-overlay field. Null means the interest is not stored.
+    /// </summary>
+    public decimal? AccruedInterest { get; set; }
+
+    /// <summary>
+    /// The date <see cref="AccruedInterest"/> was measured. Nullable. Not a plan-overlay field.
+    /// </summary>
+    public DateTime? BalanceAsOfDate { get; set; }
+
+    /// <summary>
+    /// Null or "Monthly" uses APR/12 each period. "DailySimple" uses actual-day simple interest (APR/365).
+    /// Not a plan-overlay field.
+    /// </summary>
+    public string? InterestMethod { get; set; }
+
     // Navigation property
     [JsonIgnore]
     public Account? PaymentAccount { get; set; }
