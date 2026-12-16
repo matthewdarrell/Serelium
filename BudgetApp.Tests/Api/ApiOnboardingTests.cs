@@ -46,6 +46,9 @@ public class ApiOnboardingTests
         }
 
         Assert.False(root.TryGetProperty("connection", out _));
+        Assert.False(root.TryGetProperty("hosted", out _));
+        Assert.DoesNotContain("/signup", body);
+        Assert.DoesNotContain("subscriptionStatus", body);
         Assert.True(root.GetProperty("app").TryGetProperty("whatThisAppIs", out _));
         Assert.Equal("http://localhost", root.GetProperty("baseUrl").GetString());
         Assert.Equal("http://localhost/api/v1", root.GetProperty("apiBaseUrl").GetString());
@@ -266,7 +269,10 @@ public class ApiOnboardingTests
         Assert.True(missing.Length == 0 && extra.Length == 0,
             "Missing from catalog: " + string.Join(", ", missing) + "\nNot a real route: " + string.Join(", ", extra));
         Assert.Contains(OnboardingCatalog.Key("GET", "/api/v1/onboarding"), served);
+        Assert.Contains(OnboardingCatalog.Key("GET", "/api/v1/billing"), served);
+        Assert.DoesNotContain(OnboardingCatalog.Key("POST", "/api/stripe/webhook"), served);
         Assert.DoesNotContain(served, key => key.Contains("openapi", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(served, key => key.Contains("local-smoke", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

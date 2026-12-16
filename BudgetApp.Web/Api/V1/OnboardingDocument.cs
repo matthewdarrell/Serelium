@@ -1,3 +1,4 @@
+using BudgetApp.Core.Configuration;
 using BudgetApp.Web.Api;
 
 namespace BudgetApp.Web.Api.V1;
@@ -5,6 +6,7 @@ namespace BudgetApp.Web.Api.V1;
 public sealed class OnboardingDocument
 {
     public string StartHere { get; init; } = "";
+    public OnboardingHostedSection? Hosted { get; init; }
     public OnboardingWhyUse WhyUseThisApp { get; init; } = new();
     public OnboardingFeedbackSection Feedback { get; init; } = new();
     public string BaseUrl { get; init; } = "";
@@ -103,13 +105,15 @@ public sealed class OnboardingFeedbackSection
 
 public static class OnboardingDocumentBuilder
 {
-    public static OnboardingDocument Build(string baseUrl, OnboardingConnection? connection)
+    public static OnboardingDocument Build(string baseUrl, OnboardingConnection? connection, SaasOptions? saas = null)
     {
         var api = baseUrl + "/api/v1";
         var keysUrl = baseUrl + ApiKeyPageCopy.Route;
+        var hosted = saas is { Enabled: true } ? OnboardingHosted.Create(baseUrl, saas) : null;
         return new OnboardingDocument
         {
-            StartHere = StartHereText(api, keysUrl),
+            StartHere = hosted == null ? StartHereText(api, keysUrl) : StartHereHosted(api, keysUrl),
+            Hosted = hosted,
             WhyUseThisApp = Why(),
             Feedback = Feedback(api),
             BaseUrl = baseUrl,
@@ -149,6 +153,18 @@ public static class OnboardingDocumentBuilder
         "One rule: confirm with the user before changing amounts or creating accounts.\n" +
         "Loans: confirm the numbers with the user before you create one, and do not keep the same payment as an expense.\n" +
         "Detail lives in the App, Auth, API reference, Financial connections, Daily routine, Rules of engagement, and Quick start sections.\n" +
+        "Problems and ideas go to POST " + api + "/feedback. Use source User when the user raised it and source Agent when you did.";
+
+    private static string StartHereHosted(string api, string keysUrl) =>
+        "This document is how an agent learns the hosted budget service and keeps one household's plan current.\n" +
+        "First, if the human has no account, they sign up on the web. You cannot create the account. Read the Hosted service section.\n" +
+        "Second, after they are signed in, ask them to create an API key at " + keysUrl + " and store it as BUDGET_API_KEY. You cannot create the key.\n" +
+        "Third, call GET " + api + "/me and confirm the response is 200 with a workspaceId. It also includes subscriptionStatus and writesAllowed.\n" +
+        "Fourth, call GET " + api + "/billing before you change data. A 402 means writes are blocked until the owner opens the Billing page.\n" +
+        "Fifth, set up the daily bank-sync cycle: push balances, ingest transactions, match them, then read the overdraft forecast.\n" +
+        "One rule: confirm with the user before changing amounts or creating accounts.\n" +
+        "Loans: confirm the numbers with the user before you create one, and do not keep the same payment as an expense.\n" +
+        "Detail lives in the Hosted service, App, Auth, API reference, Financial connections, Daily routine, Rules of engagement, and Quick start sections.\n" +
         "Problems and ideas go to POST " + api + "/feedback. Use source User when the user raised it and source Agent when you did.";
 
     private static OnboardingWhyUse Why() => new()

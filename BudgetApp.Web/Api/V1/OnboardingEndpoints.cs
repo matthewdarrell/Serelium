@@ -2,8 +2,11 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BudgetApp.Application.Interfaces;
+using BudgetApp.Core.Configuration;
 using BudgetApp.Web.Api;
+using BudgetApp.Web.Hosting;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 
 namespace BudgetApp.Web.Api.V1;
 
@@ -32,7 +35,7 @@ public static class OnboardingEndpoints
         return $"{request.Scheme}://{request.Host}{pathBase}";
     }
 
-    private static async Task<IResult> GetAsync(HttpContext http, IApiKeyService keys)
+    private static async Task<IResult> GetAsync(HttpContext http, IApiKeyService keys, IOptions<SaasOptions> saasOptions)
     {
         if (!TryFormat(http.Request, out var markdown, out var error))
             return error!;
@@ -55,7 +58,9 @@ public static class OnboardingEndpoints
             }
         }
 
-        var document = OnboardingDocumentBuilder.Build(BaseUrl(http.Request), connection);
+        var options = saasOptions.Value;
+        var baseUrl = options.Enabled ? SaasLinks.BaseUrl(http.Request, options) : BaseUrl(http.Request);
+        var document = OnboardingDocumentBuilder.Build(baseUrl, connection, options.Enabled ? options : null);
         if (!markdown)
             return Results.Json(document, Json);
 
