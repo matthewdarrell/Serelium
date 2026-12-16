@@ -12,6 +12,12 @@ public sealed class LoanPayment
     public decimal PrincipalPortion { get; set; }
     public decimal RemainingBalance { get; set; }
 
+    /// <summary>
+    /// Signed amount added to the simulated remaining balance on the last past row
+    /// so that row shows the actual principal. Null when no adjustment was needed.
+    /// </summary>
+    public decimal? BalanceAdjustment { get; set; }
+
     /// <summary>True on rows rebuilt from the original terms for dates on or before as-of.</summary>
     public bool IsPast { get; set; }
 
@@ -113,6 +119,13 @@ public sealed class LoanNextPayment
     public decimal Principal { get; init; }
 }
 
+/// <summary>Last scheduled payment on the remaining term, including a maturity balloon.</summary>
+public sealed class LoanFinalPayment
+{
+    public DateTime Date { get; init; }
+    public decimal Amount { get; init; }
+}
+
 public sealed class LoanAccrual
 {
     public decimal Principal { get; init; }
@@ -130,6 +143,13 @@ public sealed class LoanHistorySchedule
     public decimal? OriginalScheduleExpectedPrincipal { get; init; }
     public decimal? ActualPrincipal { get; init; }
     public decimal? Difference { get; init; }
+
+    /// <summary>
+    /// Signed amount (actual − simulated) applied to the last past row when the
+    /// simulated balance differs from the actual principal by more than one cent. Null when they match.
+    /// </summary>
+    public decimal? AdjustmentApplied { get; init; }
+
     public string Note { get; init; } = "";
     public decimal? LifetimeInterestPaidEstimate { get; init; }
     public string LifetimeInterestPaidNote { get; init; } = "";
@@ -171,6 +191,15 @@ public sealed class LoanSummary
     public decimal PayoffBalance { get; init; }
     public string? InterestMethod { get; init; }
     public LoanNextPayment? NextPayment { get; init; }
+    public LoanFinalPayment? FinalPayment { get; init; }
+
+    /// <summary>Effective first payment: the stored date, or the date derived from the start date.</summary>
+    public DateTime? FirstPaymentDate { get; init; }
+
+    /// <summary>True when <see cref="FirstPaymentDate"/> was stored on the loan. False when it was derived.</summary>
+    public bool FirstPaymentDateStored { get; init; }
+
+    public DateTime? MaturityDate { get; init; }
     public decimal InterestRate { get; init; }
     public decimal MonthlyPayment { get; init; }
     public int PaymentDay { get; init; }

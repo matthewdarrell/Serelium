@@ -10,29 +10,36 @@ namespace BudgetApp.Application.Services;
 /// Money is rounded to cents with <see cref="MidpointRounding.AwayFromZero"/> every period,
 /// so principal portions sum to the starting balance.
 /// Monthly (null or "Monthly") uses APR / 100 / 12. Interest is round(balance * rate, 2).
-/// DailySimple uses actual days and APR / 100 / 365. Principal is payment − interest.
+/// DailySimple uses actual/actual simple interest: each day counts as 1/365 or 1/366 of the
+/// calendar year it falls in, and a period that crosses January 1 is split. Principal is payment − interest.
 /// The final payment, when payment &gt;= balance + interest, is exactly balance + interest and leaves 0.00.
+/// When a maturity date is set, the payment on that date is the final payment even if it is larger
+/// than the regular payment, and nothing is scheduled after it.
 ///
-/// The next payment is the payment day strictly after as-of. Short months clamp to the last
-/// day, and later months return to the real payment day (31 → Feb 28 → Mar 31).
+/// The next payment is the payment day strictly after as-of, and not before the contractual first
+/// payment. Short months clamp to the last day, and later months return to the real payment day
+/// (31 → Feb 28 → Mar 31). Payments stay on the payment day; weekends are not rolled.
+///
+/// The original schedule's first payment is <c>FirstPaymentDate</c> when set. Otherwise it is the
+/// first payment day at least one full month after <c>StartDate</c>. Daily first-period interest
+/// accrues from the start date to that first payment. Monthly periods stay APR/12.
 ///
 /// A lump sum is applied to principal immediately on as-of, before any future interest.
 /// A lump sum greater than or equal to the balance pays the loan off on as-of.
 ///
 /// Interest paid this year rebuilds a schedule from <c>OriginalAmount</c> at the current
-/// APR and payment, starting at the first payment strictly after <c>StartDate</c>, and sums
-/// interest for payments dated in the as-of calendar year on or before as-of. Without both
-/// fields the amount is null and the note is <see cref="InterestEstimateNeedsHistory"/>.
+/// APR and payment, and sums interest for payments dated in the as-of calendar year on or before as-of.
+/// Without both fields the amount is null and the note is <see cref="InterestEstimateNeedsHistory"/>.
 ///
 /// Balance drift compares principal (<c>LoanBalance</c>) to that original schedule's remaining
 /// principal after payments dated on or before as-of. It does not compare the payoff balance.
-/// The warning fires when the absolute difference is greater than max($50, 2% of the expected balance).
+/// The warning fires when the absolute difference is greater than $5.
 /// </summary>
 public static class LoanAmortizationCalculator
 {
     public const int SafetyCap = 1200;
-    public const decimal DriftAbsoluteFloor = 50m;
-    public const decimal DriftPercentOfExpected = 0.02m;
+    public const decimal DriftTolerance = 5m;
+    public const decimal AdjustmentTolerance = 0.01m;
 
     public const string InterestEstimateNote =
         "Estimated, based on the original amount, start date and current rate";
@@ -86,6 +93,90 @@ public static class LoanAmortizationCalculator
         return null;
     }
 
+    /// <summary>
+    /// First payment must be after the start date. Maturity must be on or after the
+    /// effective first payment when that date is known.
+    /// </summary>
+    public static string? ValidateScheduleDates(
+        DateTime? startDate,
+        DateTime? firstPaymentDate,
+        DateTime? maturityDate,
+        int paymentDay)
+    {
+        if (startDate is DateTime start && (start.Year < 1970 || start.Year > 2200))
+            return "Start date must be between 1970 and 2200.";
+        if (firstPaymentDate is DateTime first)
+        {
+            if (first.Year < 1970 || first.Year > 2200)
+                return "First payment date must be between 1970 and 2200.";
+            if (startDate is DateTime started && first.Date <= started.Date)
+                return "First payment date must be after the start date.";
+        }
+
+        if (maturityDate is DateTime maturity)
+        {
+            if (maturity.Year < 1970 || maturity.Year > 2200)
+                return "Maturity date must be between 1970 and 2200.";
+            var effective = EffectiveFirstPayment(startDate, firstPaymentDate, paymentDay).Date;
+            if (effective is DateTime firstDue && maturity.Date < firstDue)
+                return "Maturity date must be on or after the first payment date.";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// First payment day on or after <paramref name="startDate"/> plus one calendar month.
+    /// </summary>
+    public static DateTime DefaultFirstPaymentDate(DateTime startDate, int paymentDay)
+    {
+        var earliest = startDate.Date.AddMonths(1);
+        var day = ClampPaymentDay(paymentDay);
+        var thisMonth = DateOn(earliest.Year, earliest.Month, day);
+        if (thisMonth >= earliest)
+            return thisMonth;
+
+        var next = earliest.AddMonths(1);
+        return DateOn(next.Year, next.Month, day);
+    }
+
+    public readonly record struct FirstPaymentInfo(DateTime? Date, bool Stored);
+
+    public static FirstPaymentInfo EffectiveFirstPayment(DateTime? startDate, DateTime? firstPaymentDate, int paymentDay)
+    {
+        if (firstPaymentDate is DateTime stored)
+            return new FirstPaymentInfo(stored.Date, true);
+        if (startDate is DateTime start)
+            return new FirstPaymentInfo(DefaultFirstPaymentDate(start, paymentDay), false);
+        return new FirstPaymentInfo(null, false);
+    }
+
+    /// <summary>
+    /// Actual/actual year fraction. Days in each calendar year count as 1/365 or 1/366.
+    /// A span that crosses January 1 is split.
+    /// </summary>
+    public static decimal ActualActualFraction(DateTime from, DateTime to)
+    {
+        var start = from.Date;
+        var end = to.Date;
+        if (end <= start)
+            return 0m;
+
+        decimal fraction = 0m;
+        var cursor = start;
+        while (cursor < end)
+        {
+            var yearEnd = new DateTime(cursor.Year + 1, 1, 1);
+            var segmentEnd = yearEnd < end ? yearEnd : end;
+            var days = (segmentEnd - cursor).Days;
+            var yearLength = DateTime.IsLeapYear(cursor.Year) ? 366m : 365m;
+            fraction += days / yearLength;
+            cursor = segmentEnd;
+        }
+
+        return fraction;
+    }
+
     public static LoanAmortizationResult Calculate(
         decimal balance,
         decimal monthlyPayment,
@@ -97,7 +188,10 @@ public static class LoanAmortizationCalculator
         int? maxPayments = null,
         string? interestMethod = null,
         decimal? accruedInterest = null,
-        DateTime? balanceAsOfDate = null)
+        DateTime? balanceAsOfDate = null,
+        DateTime? maturityDate = null,
+        DateTime? firstPaymentDate = null,
+        DateTime? accrualStart = null)
     {
         if (extraMonthly < 0)
             throw new ArgumentOutOfRangeException(nameof(extraMonthly), "extraMonthly cannot be negative.");
@@ -125,19 +219,47 @@ public static class LoanAmortizationCalculator
         }
 
         remaining -= lump;
+        var maturity = maturityDate?.Date;
+        if (maturity is DateTime alreadyDue && alreadyDue <= asOfDate)
+        {
+            return new LoanAmortizationResult
+            {
+                PayoffDate = null,
+                NextPaymentDate = null,
+                BalanceAfterLumpSum = remaining
+            };
+        }
+
         var payment = RoundCents(monthlyPayment + extraMonthly);
         var daily = LoanInterestMethods.IsDailySimple(interestMethod);
         var monthlyRate = annualInterestRatePercent / 100m / 12m;
-        var dailyRate = annualInterestRatePercent / 100m / 365m;
         var nextDate = NextPaymentDate(asOfDate, paymentDay);
+        var contractualFirst = firstPaymentDate?.Date;
+        if (contractualFirst is DateTime firstDue && firstDue > asOfDate && nextDate < firstDue)
+            nextDate = firstDue;
+        if (maturity is DateTime due && nextDate > due)
+            nextDate = due;
+
         var storedAccrual = daily && accruedInterest is decimal && balanceAsOfDate is DateTime;
+        DateTime? openingFrom = null;
+        if (!storedAccrual
+            && accrualStart is DateTime started
+            && contractualFirst is DateTime opensOn
+            && asOfDate < opensOn)
+        {
+            openingFrom = started.Date;
+        }
+
         var firstInterest = PeriodInterest(
-            remaining, daily, monthlyRate, dailyRate, asOfDate, nextDate, paymentDay,
+            remaining, daily, monthlyRate, annualInterestRatePercent, asOfDate, nextDate, paymentDay,
             storedAccrual ? accruedInterest : null,
             storedAccrual ? balanceAsOfDate : null,
-            previousPayment: null);
+            previousPayment: null,
+            openingFrom);
 
-        if (payment <= 0m || payment <= firstInterest)
+        // A maturity balloon can be larger than the regular payment. Do not treat that as never paying off.
+        var payingOffAtMaturity = maturity is DateTime maturityDue && nextDate == maturityDue;
+        if (!payingOffAtMaturity && (payment <= 0m || payment <= firstInterest))
         {
             return new LoanAmortizationResult
             {
@@ -156,14 +278,23 @@ public static class LoanAmortizationCalculator
         while (remaining > 0m && payments.Count < limit && guard < SafetyCap)
         {
             guard++;
+            if (maturity is DateTime stop)
+            {
+                if (previousPayment is DateTime prev && prev >= stop)
+                    break;
+                if (nextDate > stop)
+                    nextDate = stop;
+            }
+
             var interest = previousPayment == null
                 ? firstInterest
                 : PeriodInterest(
-                    remaining, daily, monthlyRate, dailyRate, asOfDate, nextDate, paymentDay,
+                    remaining, daily, monthlyRate, annualInterestRatePercent, asOfDate, nextDate, paymentDay,
                     accrued: null, accruedAsOf: null, previousPayment);
+            var onMaturity = maturity is DateTime finalDue && nextDate == finalDue;
             decimal principal;
             decimal actual;
-            if (payment >= remaining + interest)
+            if (onMaturity || payment >= remaining + interest)
             {
                 principal = remaining;
                 actual = remaining + interest;
@@ -190,6 +321,9 @@ public static class LoanAmortizationCalculator
                 PrincipalPortion = principal,
                 RemainingBalance = remaining
             });
+
+            if (onMaturity)
+                break;
 
             previousPayment = nextDate;
             nextDate = AddPaymentMonth(nextDate, paymentDay);
@@ -222,14 +356,19 @@ public static class LoanAmortizationCalculator
         decimal lumpSum,
         string? interestMethod = null,
         decimal? accruedInterest = null,
-        DateTime? balanceAsOfDate = null)
+        DateTime? balanceAsOfDate = null,
+        DateTime? maturityDate = null,
+        DateTime? firstPaymentDate = null,
+        DateTime? accrualStart = null)
     {
         var baseline = Calculate(
             balance, monthlyPayment, annualInterestRatePercent, paymentDay, asOf,
-            interestMethod: interestMethod, accruedInterest: accruedInterest, balanceAsOfDate: balanceAsOfDate);
+            interestMethod: interestMethod, accruedInterest: accruedInterest, balanceAsOfDate: balanceAsOfDate,
+            maturityDate: maturityDate, firstPaymentDate: firstPaymentDate, accrualStart: accrualStart);
         var scenario = Calculate(
             balance, monthlyPayment, annualInterestRatePercent, paymentDay, asOf, extraMonthly, lumpSum,
-            interestMethod: interestMethod, accruedInterest: accruedInterest, balanceAsOfDate: balanceAsOfDate);
+            interestMethod: interestMethod, accruedInterest: accruedInterest, balanceAsOfDate: balanceAsOfDate,
+            maturityDate: maturityDate, firstPaymentDate: firstPaymentDate, accrualStart: accrualStart);
         decimal? interestSaved = null;
         int? paymentsSaved = null;
         if (baseline.PaysOff && scenario.PaysOff)
@@ -254,7 +393,9 @@ public static class LoanAmortizationCalculator
         decimal annualInterestRatePercent,
         int paymentDay,
         DateTime asOf,
-        string? interestMethod = null)
+        string? interestMethod = null,
+        DateTime? firstPaymentDate = null,
+        DateTime? maturityDate = null)
     {
         if (originalAmount is null || startDate is null)
             return new LoanInterestEstimate { Note = InterestEstimateNeedsHistory };
@@ -265,7 +406,9 @@ public static class LoanAmortizationCalculator
             annualInterestRatePercent,
             paymentDay,
             startDate.Value,
-            interestMethod);
+            interestMethod,
+            firstPaymentDate,
+            maturityDate);
 
         if (!schedule.PaysOff)
         {
@@ -295,7 +438,9 @@ public static class LoanAmortizationCalculator
         decimal annualInterestRatePercent,
         int paymentDay,
         DateTime asOf,
-        string? interestMethod = null)
+        string? interestMethod = null,
+        DateTime? firstPaymentDate = null,
+        DateTime? maturityDate = null)
     {
         if (originalAmount is null || startDate is null)
             return new LoanDriftCheck();
@@ -306,7 +451,9 @@ public static class LoanAmortizationCalculator
             annualInterestRatePercent,
             paymentDay,
             startDate.Value,
-            interestMethod);
+            interestMethod,
+            firstPaymentDate,
+            maturityDate);
 
         if (!schedule.PaysOff)
             return new LoanDriftCheck();
@@ -314,19 +461,15 @@ public static class LoanAmortizationCalculator
         var asOfDate = asOf.Date;
         var elapsed = schedule.Payments.Where(p => p.PaymentDate.Date <= asOfDate).ToList();
         var expected = elapsed.Count == 0 ? RoundCents(originalAmount.Value) : elapsed[^1].RemainingBalance;
-        var threshold = DriftThreshold(expected);
         var stored = RoundCents(loanBalance);
         return new LoanDriftCheck
         {
             CanEvaluate = true,
             ExpectedBalance = expected,
-            Threshold = threshold,
-            IsDrift = Math.Abs(stored - expected) > threshold
+            Threshold = DriftTolerance,
+            IsDrift = Math.Abs(stored - expected) > DriftTolerance
         };
     }
-
-    public static decimal DriftThreshold(decimal expectedBalance) =>
-        Math.Max(DriftAbsoluteFloor, RoundCents(Math.Abs(expectedBalance) * DriftPercentOfExpected));
 
     public static (decimal? PrincipalPaid, decimal? PercentPaidOff) PaidOffProgress(
         decimal loanBalance,
@@ -369,7 +512,9 @@ public static class LoanAmortizationCalculator
         LoanAmortizationResult? remaining = null,
         string? interestMethod = null,
         decimal? accruedInterest = null,
-        DateTime? balanceAsOfDate = null)
+        DateTime? balanceAsOfDate = null,
+        DateTime? firstPaymentDate = null,
+        DateTime? maturityDate = null)
     {
         var warnings = new List<LoanWarning>();
         if (annualInterestRatePercent == 0m)
@@ -381,9 +526,13 @@ public static class LoanAmortizationCalculator
             });
         }
 
+        var effectiveFirst = EffectiveFirstPayment(startDate, firstPaymentDate, paymentDay).Date;
+        DateTime? futureFirst = effectiveFirst is DateTime firstDue && firstDue > asOf.Date ? firstDue : null;
         var schedule = remaining ?? Calculate(
             loanBalance, monthlyPayment, annualInterestRatePercent, paymentDay, asOf,
-            interestMethod: interestMethod, accruedInterest: accruedInterest, balanceAsOfDate: balanceAsOfDate);
+            interestMethod: interestMethod, accruedInterest: accruedInterest, balanceAsOfDate: balanceAsOfDate,
+            maturityDate: maturityDate, firstPaymentDate: futureFirst,
+            accrualStart: futureFirst is not null ? startDate : null);
 
         if (schedule.HitSafetyCap)
         {
@@ -400,13 +549,14 @@ public static class LoanAmortizationCalculator
                     Math.Max(0, schedule.BalanceAfterLumpSum),
                     daily: true,
                     monthlyRate: 0m,
-                    dailyRate: annualInterestRatePercent / 100m / 365m,
+                    annualPercent: annualInterestRatePercent,
                     asOf.Date,
                     schedule.NextPaymentDate ?? NextPaymentDate(asOf, paymentDay),
                     paymentDay,
                     accruedInterest,
                     balanceAsOfDate,
-                    previousPayment: null)
+                    previousPayment: null,
+                    accrualStart: futureFirst is not null ? startDate : null)
                 : RoundCents(Math.Max(0, schedule.BalanceAfterLumpSum) * (annualInterestRatePercent / 100m / 12m));
             warnings.Add(new LoanWarning
             {
@@ -424,13 +574,18 @@ public static class LoanAmortizationCalculator
             });
         }
 
-        var drift = Drift(loanBalance, originalAmount, startDate, monthlyPayment, annualInterestRatePercent, paymentDay, asOf, interestMethod);
-        if (drift.IsDrift && drift.ExpectedBalance is decimal expected && drift.Threshold is decimal threshold)
+        var drift = Drift(
+            loanBalance, originalAmount, startDate, monthlyPayment, annualInterestRatePercent, paymentDay, asOf,
+            interestMethod, firstPaymentDate, maturityDate);
+        if (drift.IsDrift && drift.ExpectedBalance is decimal expected)
         {
+            var stored = RoundCents(loanBalance);
+            var gap = RoundCents(Math.Abs(stored - expected));
+            var direction = stored > expected ? "higher" : "lower";
             warnings.Add(new LoanWarning
             {
                 Code = LoanWarningCodes.BalanceDrift,
-                Message = $"Stored loan balance {RoundCents(loanBalance):0.00} differs from the expected balance {expected:0.00} by more than {threshold:0.00} (the greater of {DriftAbsoluteFloor:0.00} and 2% of the expected balance)."
+                Message = $"Your actual principal is {Money(gap)} {direction} than the original schedule expects ({Money(stored)} vs {Money(expected)})."
             });
         }
 
@@ -468,7 +623,9 @@ public static class LoanAmortizationCalculator
         DateTime asOf,
         string? interestMethod,
         decimal? accruedInterest,
-        DateTime? balanceAsOfDate)
+        DateTime? balanceAsOfDate,
+        DateTime? startDate = null,
+        DateTime? firstPaymentDate = null)
     {
         var storedPrincipal = RoundCents(principal);
         var method = LoanInterestMethods.Canonical(interestMethod);
@@ -500,8 +657,9 @@ public static class LoanAmortizationCalculator
         }
 
         var asOfDate = asOf.Date;
-        var days = DaysBetween(LastPaymentDate(asOfDate, paymentDay), asOfDate);
-        var estimated = RoundCents(storedPrincipal * (annualInterestRatePercent / 100m / 365m) * days);
+        var anchor = AccrualAnchor(asOfDate, paymentDay, startDate, firstPaymentDate);
+        var fraction = ActualActualFraction(anchor, asOfDate);
+        var estimated = RoundCents(storedPrincipal * (annualInterestRatePercent / 100m) * fraction);
         return new LoanAccrual
         {
             Principal = storedPrincipal,
@@ -514,14 +672,17 @@ public static class LoanAmortizationCalculator
     }
 
     /// <summary>
-    /// Backs principal out of a payoff balance using simple daily interest since the last payment day.
+    /// Backs principal out of a payoff balance using actual/actual simple interest since the last payment day
+    /// (or the start date, when as-of is still before the first payment).
     /// APR 0 leaves principal equal to the payoff. Used for every interest method.
     /// </summary>
     public static (decimal Principal, decimal Accrued) PrincipalFromPayoff(
         decimal payoffBalance,
         decimal annualInterestRatePercent,
         int paymentDay,
-        DateTime asOf)
+        DateTime asOf,
+        DateTime? startDate = null,
+        DateTime? firstPaymentDate = null)
     {
         var payoff = RoundCents(payoffBalance);
         if (payoff < 0)
@@ -529,11 +690,24 @@ public static class LoanAmortizationCalculator
         if (annualInterestRatePercent <= 0m)
             return (payoff, 0m);
 
-        var days = DaysBetween(LastPaymentDate(asOf, paymentDay), asOf.Date);
-        var factor = 1m + (annualInterestRatePercent / 100m / 365m) * days;
+        var fraction = ActualActualFraction(AccrualAnchor(asOf, paymentDay, startDate, firstPaymentDate), asOf.Date);
+        var factor = 1m + (annualInterestRatePercent / 100m) * fraction;
         var principal = RoundCents(payoff / factor);
         var accrued = RoundCents(payoff - principal);
         return (principal, accrued);
+    }
+
+    /// <summary>
+    /// Date interest has been accruing toward as-of. Before the first payment that is the start date.
+    /// Afterward it is the most recent payment day on or before as-of.
+    /// </summary>
+    public static DateTime AccrualAnchor(DateTime asOf, int paymentDay, DateTime? startDate, DateTime? firstPaymentDate)
+    {
+        var asOfDate = asOf.Date;
+        var first = EffectiveFirstPayment(startDate, firstPaymentDate, paymentDay).Date;
+        if (first is DateTime firstDue && asOfDate < firstDue && startDate is DateTime started)
+            return started.Date;
+        return LastPaymentDate(asOfDate, paymentDay);
     }
 
     public static string FormatBalances(decimal principal, decimal accrued, bool estimated, decimal payoff) =>
@@ -564,9 +738,13 @@ public static class LoanAmortizationCalculator
         string? interestMethod = null,
         decimal? accruedInterest = null,
         DateTime? balanceAsOfDate = null,
-        bool includePast = true)
+        bool includePast = true,
+        DateTime? firstPaymentDate = null,
+        DateTime? maturityDate = null)
     {
         var asOfDate = asOf.Date;
+        var effectiveFirst = EffectiveFirstPayment(startDate, firstPaymentDate, paymentDay).Date;
+        DateTime? futureFirst = effectiveFirst is DateTime firstDue && firstDue > asOfDate ? firstDue : null;
         var remaining = Calculate(
             principal,
             monthlyPayment,
@@ -575,7 +753,10 @@ public static class LoanAmortizationCalculator
             asOfDate,
             interestMethod: interestMethod,
             accruedInterest: accruedInterest,
-            balanceAsOfDate: balanceAsOfDate);
+            balanceAsOfDate: balanceAsOfDate,
+            maturityDate: maturityDate,
+            firstPaymentDate: futureFirst,
+            accrualStart: futureFirst is not null ? startDate : null);
 
         var future = remaining.Payments.Select((payment, index) => CopyPayment(payment, isPast: false, isNext: index == 0)).ToList();
         remaining = new LoanAmortizationResult
@@ -608,16 +789,26 @@ public static class LoanAmortizationCalculator
             annualInterestRatePercent,
             paymentDay,
             startDate.Value,
-            interestMethod);
+            interestMethod,
+            firstPaymentDate,
+            maturityDate);
         var elapsed = original.Payments.Where(payment => payment.PaymentDate.Date <= asOfDate).ToList();
         var expected = elapsed.Count == 0
             ? RoundCents(originalAmount.Value)
             : elapsed[^1].RemainingBalance;
         var actual = RoundCents(principal);
         var difference = RoundCents(actual - expected);
+        decimal? adjustment = Math.Abs(difference) > AdjustmentTolerance ? difference : null;
         var past = includePast
             ? elapsed.Select(payment => CopyPayment(payment, isPast: true, isNext: false)).ToList()
             : new List<LoanPayment>();
+        if (adjustment is decimal applied && past.Count > 0)
+        {
+            var last = past[^1];
+            last.RemainingBalance = actual;
+            last.BalanceAdjustment = applied;
+        }
+
         var lifetime = elapsed.Count == 0 ? 0m : elapsed.Sum(payment => payment.InterestPortion);
 
         return new LoanHistorySchedule
@@ -627,7 +818,8 @@ public static class LoanAmortizationCalculator
             OriginalScheduleExpectedPrincipal = expected,
             ActualPrincipal = actual,
             Difference = difference,
-            Note = HistoryNote(expected, actual, difference),
+            AdjustmentApplied = adjustment,
+            Note = HistoryNote(expected, actual, difference, adjustment),
             LifetimeInterestPaidEstimate = lifetime,
             LifetimeInterestPaidNote = LifetimeInterestNote
         };
@@ -688,10 +880,12 @@ public static class LoanAmortizationCalculator
         decimal annualInterestRatePercent,
         int paymentDay,
         DateTime startDate,
-        string? interestMethod)
+        string? interestMethod,
+        DateTime? firstPaymentDate = null,
+        DateTime? maturityDate = null)
     {
         var start = startDate.Date;
-        var daily = LoanInterestMethods.IsDailySimple(interestMethod);
+        var effective = EffectiveFirstPayment(start, firstPaymentDate, paymentDay).Date;
         return Calculate(
             originalAmount,
             monthlyPayment,
@@ -699,39 +893,41 @@ public static class LoanAmortizationCalculator
             paymentDay,
             start,
             interestMethod: interestMethod,
-            accruedInterest: daily ? 0m : null,
-            balanceAsOfDate: daily ? start : null);
+            maturityDate: maturityDate,
+            firstPaymentDate: effective,
+            accrualStart: start);
     }
 
     private static decimal PeriodInterest(
         decimal principal,
         bool daily,
         decimal monthlyRate,
-        decimal dailyRate,
+        decimal annualPercent,
         DateTime asOf,
         DateTime paymentDate,
         int paymentDay,
         decimal? accrued,
         DateTime? accruedAsOf,
-        DateTime? previousPayment)
+        DateTime? previousPayment,
+        DateTime? accrualStart = null)
     {
         if (!daily)
             return RoundCents(principal * monthlyRate);
 
         if (previousPayment is DateTime previous)
-            return RoundCents(principal * dailyRate * DaysBetween(previous, paymentDate));
+            return InterestForSpan(principal, annualPercent, previous, paymentDate);
 
         if (accrued is decimal stored && accruedAsOf is DateTime from)
-            return RoundCents(stored + principal * dailyRate * DaysBetween(from, paymentDate));
+            return RoundCents(stored + principal * (annualPercent / 100m) * ActualActualFraction(from, paymentDate));
 
-        return RoundCents(principal * dailyRate * DaysBetween(LastPaymentDate(asOf, paymentDay), paymentDate));
+        if (accrualStart is DateTime started)
+            return InterestForSpan(principal, annualPercent, started, paymentDate);
+
+        return InterestForSpan(principal, annualPercent, LastPaymentDate(asOf, paymentDay), paymentDate);
     }
 
-    private static int DaysBetween(DateTime from, DateTime to)
-    {
-        var days = (to.Date - from.Date).Days;
-        return days < 0 ? 0 : days;
-    }
+    private static decimal InterestForSpan(decimal principal, decimal annualPercent, DateTime from, DateTime to) =>
+        RoundCents(principal * (annualPercent / 100m) * ActualActualFraction(from, to));
 
     private static LoanPayment CopyPayment(LoanPayment payment, bool isPast, bool isNext) => new()
     {
@@ -741,15 +937,17 @@ public static class LoanAmortizationCalculator
         InterestPortion = payment.InterestPortion,
         PrincipalPortion = payment.PrincipalPortion,
         RemainingBalance = payment.RemainingBalance,
+        BalanceAdjustment = payment.BalanceAdjustment,
         IsPast = isPast,
         IsNext = isNext
     };
 
-    private static string HistoryNote(decimal expected, decimal actual, decimal difference)
+    private static string HistoryNote(decimal expected, decimal actual, decimal difference, decimal? adjustment)
     {
-        var gap = Math.Abs(difference);
-        var direction = difference < 0 ? "less" : "more";
-        return $"Original schedule expected {Money(expected)} at this point; actual principal is {Money(actual)} ({Money(gap)} {direction}). {PastRowsAreEstimates}";
+        if (adjustment is null)
+            return $"The original terms reproduce the actual principal. {PastRowsAreEstimates}";
+
+        return $"Past rows are estimates from the original terms. An adjustment of {Money(Math.Abs(adjustment.Value))} was applied to match the actual principal of {Money(actual)} (the original schedule expected {Money(expected)}). Future rows use the actual principal.";
     }
 
     private static string Money(decimal value) =>
