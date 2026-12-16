@@ -1,0 +1,10 @@
+.terraform/
+.tflint.d/
+*.tfstate
+*.tfstate.*
+crash.log
+override.tf
+localstack.auto.tfvars
+backend.hcl
+*.tfvars
+!*.tfvars.example

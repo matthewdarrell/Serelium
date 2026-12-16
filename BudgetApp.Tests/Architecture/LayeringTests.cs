@@ -18,7 +18,8 @@ public class LayeringTests
                 "BudgetApp.Web",
                 "Microsoft.EntityFrameworkCore",
                 "Microsoft.AspNetCore.Identity",
-                "Going.Plaid")
+                "Going.Plaid",
+                "Stripe")
             .GetResult();
 
         Assert.True(result.IsSuccessful, Format(result));
@@ -34,10 +35,27 @@ public class LayeringTests
                 "BudgetApp.Web",
                 "Microsoft.EntityFrameworkCore",
                 "Microsoft.AspNetCore.Identity",
-                "Going.Plaid")
+                "Going.Plaid",
+                "Stripe")
             .GetResult();
 
         Assert.True(result.IsSuccessful, Format(result));
+    }
+
+    [Fact]
+    public void Web_ShouldNotReferenceStripeNet()
+    {
+        var referenced = typeof(BudgetApp.Web.Pages.BillingModel).Assembly.GetReferencedAssemblies();
+        Assert.DoesNotContain(referenced, assembly =>
+            assembly.Name != null && assembly.Name.StartsWith("Stripe", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Web_ShouldNotReferenceAwsSdk()
+    {
+        var referenced = typeof(BudgetApp.Web.Pages.BillingModel).Assembly.GetReferencedAssemblies();
+        Assert.DoesNotContain(referenced, assembly =>
+            assembly.Name != null && assembly.Name.StartsWith("AWSSDK", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -14,9 +14,11 @@
             <div class="page-header">
                 <h1>Loans</h1>
                 <div class="page-header-actions">
-                    <button class="btn btn-primary" @onclick="ShowAddLoanModal">
-                        <i class="bi bi-plus-circle"></i> Add Loan
-                    </button>
+                    <WriteGate>
+                        <button class="btn btn-primary" @onclick="ShowAddLoanModal">
+                            <i class="bi bi-plus-circle"></i> Add Loan
+                        </button>
+                    </WriteGate>
                 </div>
             </div>
 

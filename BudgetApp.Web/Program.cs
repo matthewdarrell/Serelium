@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Serialization;
 using BudgetApp.Application;
 using BudgetApp.Core.Configuration;
+using BudgetApp.Core.Interfaces;
 using BudgetApp.Infrastructure;
 using BudgetApp.Infrastructure.Data;
 using BudgetApp.Infrastructure.Identity;
@@ -11,9 +12,13 @@ using BudgetApp.Web.Api.V1;
 using BudgetApp.Web.Components;
 using BudgetApp.Web.Hosting;
 using BudgetApp.Web.Services;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.OpenApi.Models;
@@ -24,9 +29,17 @@ CultureInfo.DefaultThreadCurrentUICulture = culture;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var saas = builder.Configuration.GetSection(SaasOptions.SectionName).Get<SaasOptions>() ?? new SaasOptions();
+var allowInsecureLocalhost = SaasLocalHttp.UseInsecureCookies(saas, builder.Environment.EnvironmentName);
+builder.Services.Configure<SaasOptions>(builder.Configuration.GetSection(SaasOptions.SectionName));
+
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
-builder.Services.AddRazorPages();
+builder.Services.AddRazorPages(options =>
+{
+    if (!saas.Enabled)
+        options.Conventions.Add(new HideSaasPagesConvention());
+});
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddProblemDetails();
@@ -80,7 +93,12 @@ builder.Services.AddScoped<PlanSelectionService>();
 var dataProtection = builder.Services.AddDataProtection()
     .SetApplicationName("BudgetApp");
 var dataProtectionPath = builder.Configuration["DataProtection:KeysPath"];
-if (!useInMemory && !string.IsNullOrWhiteSpace(dataProtectionPath))
+if (saas.Enabled)
+{
+    // Hosted tasks share no disk. The file path is ignored so a volume is not required.
+    dataProtection.PersistKeysToDbContext<BudgetDbContext>();
+}
+else if (!useInMemory && !string.IsNullOrWhiteSpace(dataProtectionPath))
 {
     var keyDirectory = new DirectoryInfo(dataProtectionPath);
     keyDirectory.Create();
@@ -154,10 +172,70 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.Cookie.Name = "budget.auth";
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Lax;
-    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+    options.Cookie.SecurePolicy = saas.Enabled && !allowInsecureLocalhost
+        ? CookieSecurePolicy.Always
+        : CookieSecurePolicy.SameAsRequest;
 });
 
+if (saas.Enabled)
+{
+    var antiforgerySecure = allowInsecureLocalhost
+        ? CookieSecurePolicy.SameAsRequest
+        : CookieSecurePolicy.Always;
+    builder.Services.AddAntiforgery(options =>
+    {
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.Cookie.SecurePolicy = antiforgerySecure;
+    });
+
+    builder.Services.AddSingleton(sp =>
+    {
+        var rate = sp.GetRequiredService<IOptions<SaasOptions>>().Value.RateLimits ?? new SaasRateLimitOptions();
+        return new SaasAuthRateLimiters(rate);
+    });
+    builder.Services.AddRateLimiter(options =>
+    {
+        options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+        options.OnRejected = async (rejected, token) =>
+        {
+            var http = rejected.HttpContext;
+            http.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            if (rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retry))
+            {
+                var seconds = Math.Max(1, (int)Math.Ceiling(retry.TotalSeconds));
+                http.Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            if (http.Request.Path.StartsWithSegments("/api"))
+            {
+                await Results.Problem(
+                    title: "Too many requests",
+                    detail: "Rate limit exceeded. Try again later.",
+                    statusCode: StatusCodes.Status429TooManyRequests).ExecuteAsync(http);
+            }
+        };
+
+        options.AddPolicy("saas-api", httpContext =>
+        {
+            var rate = httpContext.RequestServices.GetRequiredService<IOptions<SaasOptions>>().Value.RateLimits
+                ?? new SaasRateLimitOptions();
+            return RateLimitPartition.GetFixedWindowLimiter(
+                SaasApiRateLimit.Partition(httpContext),
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = Math.Max(1, rate.ApiPermitLimit),
+                    Window = TimeSpan.FromMinutes(Math.Max(1, rate.ApiWindowMinutes)),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                });
+        });
+    });
+}
+
 var app = builder.Build();
+
+var migrateOnly = app.Configuration.GetValue<bool>("MigrateOnly");
 
 if (useInMemory)
 {
@@ -167,6 +245,8 @@ if (useInMemory)
 }
 else
 {
+    if (SaasStartup.ShouldMigrate(saas.Enabled, saas.MigrateOnStartup, migrateOnly))
+    {
     // Apply pending EF migrations. This is the ONLY way schema reaches a database — deploying is
     // `make staging-restart` / `make prod-restart`.
     //
@@ -199,9 +279,13 @@ else
 
         context.Database.Migrate();
     }
+    }
 
     await IdentityBootstrap.EnsureAdminAsync(app.Services, app.Configuration);
 }
+
+if (migrateOnly)
+    return;
 
 var forwardedHeaders = new ForwardedHeadersOptions
 {
@@ -232,10 +316,52 @@ if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
 }
 
-if (app.Configuration.GetValue<bool>("Security:EnableHttpsRedirect"))
+if (saas.Enabled)
 {
-    app.UseHsts();
-    app.UseHttpsRedirection();
+    if (!allowInsecureLocalhost)
+    {
+        app.UseWhen(
+            context => !context.Request.Path.StartsWithSegments("/healthz"),
+            branch =>
+            {
+                branch.UseHsts();
+                branch.UseHttpsRedirection();
+            });
+    }
+    app.Use(async (context, next) =>
+    {
+        var headers = context.Response.Headers;
+        headers["X-Content-Type-Options"] = "nosniff";
+        headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+        headers["X-Frame-Options"] = "DENY";
+        headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+        headers["Content-Security-Policy-Report-Only"] =
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src 'self' 'unsafe-inline'; connect-src 'self' wss: ws:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+        await next();
+    });
+    app.UseMiddleware<SaasAuthRateLimitMiddleware>();
+    app.UseRateLimiter();
+}
+else
+{
+    // The pages are unmapped. This still returns 404 if the Blazor fallback would
+    // otherwise render its own not-found page with a different status.
+    app.Use(async (context, next) =>
+    {
+        if (HideSaasPagesConvention.IsHiddenPath(context.Request.Path))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        await next();
+    });
+
+    if (app.Configuration.GetValue<bool>("Security:EnableHttpsRedirect"))
+    {
+        app.UseHsts();
+        app.UseHttpsRedirection();
+    }
 }
 
 app.UseAuthentication();
@@ -263,15 +389,53 @@ app.Use(async (context, next) =>
 
 app.UseAntiforgery();
 
+app.MapGet("/healthz", async (BudgetDbContext db, CancellationToken cancellationToken) =>
+{
+    var connected = await db.Database.CanConnectAsync(cancellationToken);
+    return connected
+        ? Results.Ok(new { status = "ok" })
+        : Results.Json(new { status = "unavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+}).AllowAnonymous();
+
 app.MapOpenApi("/api/v1/openapi.json");
 
 app.UseMiddleware<ApiWorkspaceMiddleware>();
+
+if (saas.Enabled)
+{
+    app.MapPost("/api/stripe/webhook", async (HttpRequest request, IStripeWebhookHandler handler, CancellationToken cancellationToken) =>
+    {
+        string payload;
+        using (var reader = new StreamReader(request.Body))
+            payload = await reader.ReadToEndAsync(cancellationToken);
+
+        var signature = request.Headers["Stripe-Signature"].ToString();
+        var result = await handler.HandleAsync(payload, string.IsNullOrWhiteSpace(signature) ? null : signature, cancellationToken);
+        return Results.StatusCode(result.StatusCode);
+    })
+    .AllowAnonymous()
+    .DisableAntiforgery();
+
+    if (saas.LocalSmoke)
+    {
+        app.MapPost("/api/local-smoke/api-key", LocalSmokeEndpoints.CreateApiKey)
+            .DisableAntiforgery();
+    }
+    else
+    {
+        app.Map("/api/local-smoke", () => Results.NotFound()).DisableAntiforgery();
+        app.Map("/api/local-smoke/{**rest}", () => Results.NotFound()).DisableAntiforgery();
+    }
+}
 
 var budgetApi = app.MapGroup("/api/v1")
     .RequireAuthorization(ApiKeyDefaults.Policy)
     .DisableAntiforgery()
     .AddEndpointFilter(ApiFilters.Exceptions)
+    .AddEndpointFilter(ApiFilters.Billing)
     .AddEndpointFilter(ApiFilters.Validate);
+if (saas.Enabled)
+    budgetApi.RequireRateLimiting("saas-api");
 BudgetApiEndpoints.Map(budgetApi);
 
 app.MapStaticAssets();

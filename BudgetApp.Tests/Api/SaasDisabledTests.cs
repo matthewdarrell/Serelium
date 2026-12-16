@@ -1,0 +1,133 @@
+using System.Net;
+using System.Net.Http.Json;
+using BudgetApp.Core.Entities;
+using BudgetApp.Infrastructure.Data;
+using BudgetApp.Infrastructure.Identity;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace BudgetApp.Tests.Api;
+
+public class SaasDisabledTests
+{
+    [Fact]
+    public async Task SaasPages_AreNotReachable_AndLoginStaysUsernameOnly()
+    {
+        using var factory = new BudgetApiFactory();
+        using var client = ApiTestUsers.Client(factory, null);
+
+        foreach (var path in new[] { "/signup", "/verify-email", "/forgot-password", "/reset-password", "/terms", "/privacy", "/billing", "/admin/tenants", "/api/stripe/webhook", "/api/local-smoke/api-key" })
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync(path, new FormUrlEncodedContent(new Dictionary<string, string>()))).StatusCode);
+        }
+
+        var login = await client.GetAsync("/login");
+        var html = await login.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.Contains(">Username<", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Email or username", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Forgot password", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Login_KeepsTodaysErrors_AndWritesNoAudit()
+    {
+        using var factory = new BudgetApiFactory();
+        using var client = ApiTestUsers.Client(factory, null);
+        var user = await ApiTestUsers.SeedAsync(factory, "personal-user");
+
+        var missing = await SaasForms.LoginAsync(client, "", "");
+        Assert.Contains("Username and password are required.", await missing.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        var wrong = await SaasForms.LoginAsync(client, user.UserName, "WrongPass1");
+        var wrongHtml = await wrong.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.OK, wrong.StatusCode);
+        Assert.Contains("Invalid username or password.", wrongHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("Verify your email", wrongHtml, StringComparison.Ordinal);
+
+        var ok = await SaasForms.LoginAsync(client, user.UserName, "Test-pass-1");
+        Assert.Equal(HttpStatusCode.Redirect, ok.StatusCode);
+        var cookie = SaasForms.AuthCookie(ok);
+        Assert.Contains("budget.auth", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("; secure", cookie, StringComparison.OrdinalIgnoreCase);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<BudgetDbContext>();
+        Assert.Equal(0, await db.AuditEvents.CountAsync());
+        Assert.Equal(0, await db.DataProtectionKeys.CountAsync());
+    }
+
+    [Fact]
+    public async Task HealthAndHeaders_DoNotChangePersonalBehaviour()
+    {
+        using var factory = new BudgetApiFactory();
+        using var client = ApiTestUsers.Client(factory, null);
+        await ApiTestUsers.SeedAsync(factory, "health-secret-name");
+
+        var health = await client.GetAsync("/healthz");
+        var body = await health.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+        Assert.Contains("\"status\":\"ok\"", body.Replace(" ", ""), StringComparison.Ordinal);
+        Assert.DoesNotContain("health-secret-name", body, StringComparison.Ordinal);
+        SaasForms.AssertHeaderAbsent(health, "Strict-Transport-Security");
+        SaasForms.AssertHeaderAbsent(health, "X-Frame-Options");
+
+        var login = await client.GetAsync("/login");
+        // Antiforgery already sends SAMEORIGIN on pages that render a form. SaaS mode replaces it with DENY.
+        if (login.Headers.TryGetValues("X-Frame-Options", out var frame))
+            Assert.Equal("SAMEORIGIN", frame.Single());
+        SaasForms.AssertHeaderAbsent(login, "Strict-Transport-Security");
+        SaasForms.AssertHeaderAbsent(login, "Content-Security-Policy-Report-Only");
+        SaasForms.AssertHeaderAbsent(login, "Content-Security-Policy");
+        SaasForms.AssertHeaderAbsent(login, "Referrer-Policy");
+        SaasForms.AssertHeaderAbsent(login, "Permissions-Policy");
+
+        for (var i = 0; i < 15; i++)
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/login")).StatusCode);
+    }
+
+    [Fact]
+    public async Task DuplicateEmails_AreStillAllowed()
+    {
+        using var factory = new BudgetApiFactory();
+        var seeded = await ApiTestUsers.SeedAsync(factory, "email-owner");
+        using var scope = factory.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var first = await users.CreateAsync(new ApplicationUser
+        {
+            UserName = "same-a",
+            Email = "same@example.com",
+            WorkspaceId = seeded.WorkspaceId
+        }, "Test-pass-1");
+        var second = await users.CreateAsync(new ApplicationUser
+        {
+            UserName = "same-b",
+            Email = "same@example.com",
+            WorkspaceId = seeded.WorkspaceId
+        }, "Test-pass-1");
+
+        Assert.True(first.Succeeded, string.Join("; ", first.Errors.Select(error => error.Description)));
+        Assert.True(second.Succeeded, string.Join("; ", second.Errors.Select(error => error.Description)));
+    }
+
+    [Fact]
+    public async Task Billing_IsInert_WhenSaasIsOff()
+    {
+        using var factory = new BudgetApiFactory();
+        var user = await ApiTestUsers.SeedAsync(factory, "personal-billing");
+        using var client = ApiTestUsers.Client(factory, user.ApiKey);
+
+        var me = await client.GetStringAsync("/api/v1/me");
+        Assert.DoesNotContain("subscriptionStatus", me, StringComparison.Ordinal);
+        Assert.DoesNotContain("writesAllowed", me, StringComparison.Ordinal);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/v1/billing")).StatusCode);
+
+        var gated = await client.PostAsJsonAsync("/api/v1/expenses", new { });
+        Assert.NotEqual(HttpStatusCode.PaymentRequired, gated.StatusCode);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/api/stripe/webhook", new StringContent("{}"))).StatusCode);
+    }
+}

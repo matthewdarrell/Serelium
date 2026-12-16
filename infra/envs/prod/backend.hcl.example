@@ -1,0 +1,7 @@
+# Copy to backend.hcl (gitignored) after bootstrap. Do not put an account id here.
+# bucket comes from the bootstrap output state_bucket_name.
+bucket         = "budget-saas-tfstate-CHANGE-ME"
+key            = "prod/terraform.tfstate"
+region         = "us-east-1"
+dynamodb_table = "budget-saas-tf-locks"
+encrypt        = true

@@ -3,12 +3,15 @@
 @using BudgetApp.Infrastructure.Identity
 @using BudgetApp.Web.Services
 @inject IWorkspaceContext WorkspaceContext
+@inject IEntitlementService Entitlements
 @inject AuthenticationStateProvider AuthState
 @inject PlanSelectionService PlanSelection
 
 @if (_ready)
 {
-    @ChildContent
+    <CascadingValue Value="_access">
+        @ChildContent
+    </CascadingValue>
 }
 
 @code {
@@ -16,6 +19,7 @@
     public RenderFragment? ChildContent { get; set; }
 
     private bool _ready;
+    private BillingAccess? _access;
 
     protected override async Task OnInitializedAsync()
     {
@@ -36,6 +40,7 @@
             }
         }
 
+        _access = await Entitlements.CurrentAsync();
         _ready = true;
     }
 }

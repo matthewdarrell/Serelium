@@ -13,6 +13,8 @@ public static class OnboardingMarkdown
         sb.Append("# Budget app agent onboarding\n\n");
         sb.Append("## Start here\n\n");
         sb.Append(doc.StartHere.Trim()).Append("\n\n");
+        if (doc.Hosted != null)
+            AppendHosted(sb, doc.Hosted);
         sb.Append("## Why use this app\n\n");
         sb.Append(doc.WhyUseThisApp.Pitch.Trim()).Append("\n\n");
         foreach (var bullet in doc.WhyUseThisApp.Bullets)
@@ -107,6 +109,29 @@ public static class OnboardingMarkdown
         }
 
         return sb.ToString();
+    }
+
+    private static void AppendHosted(StringBuilder sb, OnboardingHostedSection hosted)
+    {
+        sb.Append("## Hosted service\n\n");
+        Line(sb, "What this service is", hosted.WhatThisIs);
+        sb.Append("### Sign up\n\n");
+        Numbered(sb, hosted.Signup);
+        Line(sb, "Verify email", hosted.Verification);
+        Line(sb, "Reset a password", hosted.PasswordReset);
+        Line(sb, "Trial and billing", hosted.TrialAndBilling);
+        sb.Append("### Subscription status\n\n");
+        foreach (var status in hosted.Statuses)
+            sb.Append("- ").Append(status).Append('\n');
+        sb.Append('\n');
+        Line(sb, "When writes are blocked", hosted.PaymentRequired);
+        Line(sb, "What still works", hosted.WhileGated);
+        Line(sb, "API key", hosted.ApiKey);
+        Line(sb, "Billing status", hosted.BillingRead);
+        Line(sb, "Rate limits", hosted.RateLimits);
+        Line(sb, "Tenant isolation", hosted.Isolation);
+        Line(sb, "Feedback", hosted.Feedback);
+        Line(sb, "Terms and privacy", hosted.Legal);
     }
 
     private static void Line(StringBuilder sb, string title, string text)

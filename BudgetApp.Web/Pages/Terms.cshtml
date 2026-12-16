@@ -1,0 +1,30 @@
+@page "/terms"
+@model BudgetApp.Web.Pages.TermsModel
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <base href="@Url.Content("~/")" />
+    <title>DRAFT Terms of Service — Budget Manager</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/app.css" />
+</head>
+<body>
+    <div class="container px-3 py-4" style="max-width: 40rem;">
+        <div class="alert alert-warning">
+            <strong>DRAFT for Matthew's review.</strong>
+            This is placeholder text. It is not legal advice and it is not the terms of a live service.
+        </div>
+        <h1>Terms of Service</h1>
+        <p>This draft describes a hosted budget service that a person signs up for, pays for, and uses with their own agent. It is not in effect until Matthew replaces this page.</p>
+        <p>The service stores a household budget for the workspace created at signup. It is not a bank, it does not move money, and balances are projections plus what the user or their agent records.</p>
+        <p>API keys are created in the signed-in app by the workspace owner. A key can read and change that workspace only. The person who holds the key is responsible for keeping it secret.</p>
+        <p>A trial and a paid subscription may limit writes when the subscription is not in good standing. Export of the workspace's own budget data stays available. The price, trial length, and grace period are set by Matthew and are not stated in this draft.</p>
+        <p><a href="/privacy">DRAFT Privacy Policy</a> · <a href="/signup">Back to signup</a></p>
+    </div>
+</body>
+</html>

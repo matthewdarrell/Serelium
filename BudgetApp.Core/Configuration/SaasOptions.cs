@@ -1,0 +1,98 @@
+namespace BudgetApp.Core.Configuration;
+
+/// <summary>
+/// Hosted-product switches. <see cref="Enabled"/> defaults to false so Matthew's
+/// personal instance keeps today's behaviour when the section is absent.
+/// </summary>
+public class SaasOptions
+{
+    public const string SectionName = "Saas";
+
+    public bool Enabled { get; set; }
+
+    /// <summary>Placeholder until Matthew sets the trial. Read when signup creates a workspace.</summary>
+    public int TrialDays { get; set; } = 14;
+
+    /// <summary>Days of write access after the first transition into past_due. Placeholder until Matthew sets it.</summary>
+    public int GraceDays { get; set; } = 7;
+
+    /// <summary>
+    /// When SaaS mode is on, startup applies EF migrations only if this is true.
+    /// Personal mode ignores it and always migrates on startup.
+    /// </summary>
+    public bool MigrateOnStartup { get; set; } = true;
+
+    public string PublicBaseUrl { get; set; } = "";
+
+    /// <summary>
+    /// Plain HTTP on localhost only. Startup throws unless <see cref="PublicBaseUrl"/> is
+    /// http://localhost, http://127.0.0.1, or http://[::1]. Hosted deploys leave this false.
+    /// </summary>
+    public bool AllowInsecureLocalhost { get; set; }
+
+    /// <summary>
+    /// Registers POST /api/local-smoke/api-key for the local smoke script. Same localhost
+    /// rule as <see cref="AllowInsecureLocalhost"/>, and it also requires <see cref="Enabled"/>.
+    /// </summary>
+    public bool LocalSmoke { get; set; }
+
+    public SaasEmailOptions Email { get; set; } = new();
+
+    public SaasSmtpOptions Smtp { get; set; } = new();
+
+    public SaasRateLimitOptions RateLimits { get; set; } = new();
+
+    public SaasStripeOptions Stripe { get; set; } = new();
+}
+
+/// <summary>
+/// Stripe settings. Committed config leaves these empty. Tests and the local compose file
+/// use obvious fakes (<c>sk_test_fake_...</c>, <c>whsec_test_fake_...</c>). <see cref="ApiBase"/>
+/// points at stripe-mock; empty uses Stripe's own API host.
+/// </summary>
+public class SaasStripeOptions
+{
+    public string SecretKey { get; set; } = "";
+    public string WebhookSecret { get; set; } = "";
+    public string PriceId { get; set; } = "";
+    public string ApiBase { get; set; } = "";
+}
+
+/// <summary>
+/// Which <see cref="BudgetApp.Core.Interfaces.ITransactionalEmail"/> implementation to use.
+/// An empty <see cref="Provider"/> keeps the previous default: SMTP when <see cref="SaasSmtpOptions.Host"/>
+/// is set, otherwise the log sender. Hosted tasks set <see cref="Provider"/> to <c>Ses</c>.
+/// </summary>
+public class SaasEmailOptions
+{
+    public string Provider { get; set; } = "";
+
+    /// <summary>From address for SES. When set, SMTP uses it too; otherwise SMTP keeps <see cref="SaasSmtpOptions.From"/>.</summary>
+    public string From { get; set; } = "";
+
+    /// <summary>SES API region, for example <c>us-east-1</c>. The client uses the default AWS credential chain.</summary>
+    public string SesRegion { get; set; } = "";
+
+    /// <summary>Optional SES configuration set name. Empty means the request omits it.</summary>
+    public string ConfigurationSet { get; set; } = "";
+}
+
+public class SaasSmtpOptions
+{
+    public string Host { get; set; } = "";
+    public int Port { get; set; } = 1025;
+    public string From { get; set; } = "";
+    public string Username { get; set; } = "";
+    public string Password { get; set; } = "";
+    public bool UseSsl { get; set; }
+}
+
+public class SaasRateLimitOptions
+{
+    public int AuthPermitLimit { get; set; } = 10;
+    public int AuthWindowMinutes { get; set; } = 10;
+    public int AuthEmailPermitLimit { get; set; } = 5;
+    public int AuthEmailWindowMinutes { get; set; } = 60;
+    public int ApiPermitLimit { get; set; } = 600;
+    public int ApiWindowMinutes { get; set; } = 1;
+}

@@ -151,6 +151,16 @@ a, .btn-link {
     gap: 0.5rem;
 }
 
+.saas-write-gate {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    min-inline-size: 0;
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
 @media (min-width: 641px) {
     .page-header {
         flex-direction: row;
@@ -177,7 +187,18 @@ a, .btn-link {
     .page-header-actions > .btn,
     .page-header-actions > .btn-group,
     .page-header-actions > select,
-    .page-header-actions > .d-flex {
+    .page-header-actions > .d-flex,
+    .page-header-actions > .saas-write-gate {
+        width: 100%;
+    }
+
+    .page-header-actions > .saas-write-gate {
+        flex-direction: column;
+    }
+
+    .page-header-actions > .saas-write-gate > .btn,
+    .page-header-actions > .saas-write-gate > .btn-group,
+    .page-header-actions > .saas-write-gate > .d-flex {
         width: 100%;
     }
 

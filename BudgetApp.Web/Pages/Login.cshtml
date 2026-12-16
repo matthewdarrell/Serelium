@@ -27,7 +27,7 @@
                 <form method="post">
                     <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
                     <div class="mb-3">
-                        <label class="form-label" for="UserName">Username</label>
+                        <label class="form-label" for="UserName">@(Model.SaasEnabled ? "Email or username" : "Username")</label>
                         <input class="form-control" asp-for="UserName" autocomplete="username" autofocus />
                     </div>
                     <div class="mb-3">
@@ -50,6 +50,19 @@
                     </div>
                     <button type="submit" class="btn btn-primary w-100">Sign in</button>
                 </form>
+                @if (Model.SaasEnabled)
+                {
+                    <p class="mt-3 mb-0"><a href="/forgot-password">Forgot password</a></p>
+                    @if (Model.ShowResend)
+                    {
+                        <form method="post" action="@Url.Content("~/verify-email")" class="mt-3">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="Email" value="@Model.ResendEmail" />
+                            <p class="text-secondary">Verify your email before signing in.</p>
+                            <button type="submit" class="btn btn-outline-secondary w-100">Resend verification email</button>
+                        </form>
+                    }
+                }
             </div>
         </div>
     </div>

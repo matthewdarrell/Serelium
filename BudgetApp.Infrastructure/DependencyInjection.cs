@@ -1,10 +1,13 @@
+using BudgetApp.Core.Configuration;
 using BudgetApp.Core.Interfaces;
+using BudgetApp.Infrastructure.Billing;
 using BudgetApp.Infrastructure.Data;
 using BudgetApp.Infrastructure.Identity;
 using BudgetApp.Infrastructure.Plaid;
 using BudgetApp.Infrastructure.Repositories;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace BudgetApp.Infrastructure;
@@ -19,11 +22,15 @@ public static class DependencyInjection
     /// <summary>
     /// EF Core InMemory provider for the xUnit host only. Production and staging always use
     /// <see cref="AddInfrastructure(IServiceCollection, string)"/>. Honored only when the host
-    /// environment is Testing.
+    /// environment is Testing. InMemory throws <see cref="InMemoryEventId.TransactionIgnoredWarning"/>
+    /// when a transaction starts. The host ignores that warning so webhook and service code can
+    /// open a transaction; Npgsql still commits and rolls back for real.
     /// </summary>
     public static IServiceCollection AddInfrastructureInMemory(this IServiceCollection services, string databaseName)
     {
-        return AddInfrastructureCore(services, options => options.UseInMemoryDatabase(databaseName));
+        return AddInfrastructureCore(services, options => options
+            .UseInMemoryDatabase(databaseName)
+            .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
     }
 
     private static IServiceCollection AddInfrastructureCore(
@@ -47,6 +54,7 @@ public static class DependencyInjection
             .AddDefaultTokenProviders()
             .AddClaimsPrincipalFactory<AppClaimsPrincipalFactory>();
 
+        services.AddScoped<IUserValidator<ApplicationUser>, SaasUniqueEmailValidator>();
         services.AddScoped<IAccountRepository, AccountRepository>();
         services.AddScoped<IExpenseRepository, ExpenseRepository>();
         services.AddScoped<ITransactionRepository, TransactionRepository>();
@@ -55,6 +63,15 @@ public static class DependencyInjection
         services.AddScoped<IUserAdministrationService, UserAdministrationService>();
         services.AddScoped<IApiKeyUserLookup, ApiKeyUserLookup>();
         services.AddTransient<IPlaidService, PlaidService>();
+        services.AddOptions<SaasOptions>();
+        services.AddScoped<IAuditLog, AuditLog>();
+        services.AddScoped<ISaasAccountService, SaasAccountService>();
+        services.AddScoped<IEntitlementService, EntitlementService>();
+        services.AddScoped<IBillingGateway, StripeBillingGateway>();
+        services.AddScoped<IBillingService, BillingService>();
+        services.AddScoped<IStripeWebhookHandler, StripeWebhookHandler>();
+        services.AddScoped<ITenantAdminService, TenantAdminService>();
+        services.AddSingleton<ITransactionalEmail>(TransactionalEmailFactory.Create);
 
         return services;
     }

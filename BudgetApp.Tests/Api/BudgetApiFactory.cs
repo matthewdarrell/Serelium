@@ -40,7 +40,7 @@ public static class ApiTestUsers
         return client;
     }
 
-    public static async Task<ApiUser> SeedAsync(BudgetApiFactory factory, string userName, bool admin = false)
+    public static async Task<ApiUser> SeedAsync(WebApplicationFactory<Program> factory, string userName, bool admin = false)
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<BudgetDbContext>();

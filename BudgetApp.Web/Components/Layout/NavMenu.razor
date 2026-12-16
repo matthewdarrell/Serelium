@@ -78,6 +78,15 @@
             </div>
         }
 
+        @if (Saas.Value.Enabled && (Workspace.IsWorkspaceOwner || Workspace.IsSystemAdmin))
+        {
+            <div class="nav-item px-3">
+                <a class="nav-link" href="/billing" data-enhance="false">
+                    <span class="bi bi-credit-card" aria-hidden="true"></span> Billing
+                </a>
+            </div>
+        }
+
         @if (Workspace.IsSystemAdmin)
         {
             <div class="nav-item px-3">
@@ -90,6 +99,14 @@
                     <span class="bi bi-chat-left-text" aria-hidden="true"></span> Feedback
                 </NavLink>
             </div>
+            @if (Saas.Value.Enabled)
+            {
+                <div class="nav-item px-3">
+                    <a class="nav-link" href="/admin/tenants" data-enhance="false">
+                        <span class="bi bi-building" aria-hidden="true"></span> Tenants
+                    </a>
+                </div>
+            }
         }
 
         <hr class="my-2" />
@@ -145,6 +162,7 @@
     [Inject] private IBudgetPlanService PlanService { get; set; } = default!;
     [Inject] private IWorkspaceContext Workspace { get; set; } = default!;
     [Inject] private PlanSelectionService PlanSelection { get; set; } = default!;
+    [Inject] private IOptions<SaasOptions> Saas { get; set; } = default!;
 
     private List<BudgetPlan> plans = new();
     private bool showPlanDropdown = false;
@@ -198,6 +216,8 @@
 
 @using BudgetApp.Core.Interfaces
 @using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Configuration
 @using BudgetApp.Core.Entities
 @using BudgetApp.Web.Services
+@using Microsoft.Extensions.Options
 @implements IDisposable
