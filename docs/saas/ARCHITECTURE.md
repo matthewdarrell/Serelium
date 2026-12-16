@@ -205,7 +205,7 @@ Each handled change writes a `subscription_changed` audit row with the event id.
 
 **Cookies, SaaS mode only.** `SecurePolicy.Always`, except when `Saas:AllowInsecureLocalhost` is true. HttpOnly and SameSite Lax stay. Lax is what lets the browser send the session cookie on the top-level return from Stripe Checkout. The cookie name stays `budget.auth`. Personal mode does not change it.
 
-`Saas:AllowInsecureLocalhost` is the local compose switch for plain `http://localhost`. Startup throws unless `Saas:PublicBaseUrl` is `http://localhost`, `http://127.0.0.1`, or `http://[::1]`, with an optional port. When the switch is on, cookies use `SameAsRequest`, and HSTS and HTTPS redirection are skipped. Any other public URL, including an empty one, refuses to boot. Hosted tasks leave the switch false.
+`Saas:AllowInsecureLocalhost` is the local compose switch for plain `http://localhost`. Startup throws unless `Saas:PublicBaseUrl` is `http://localhost`, `http://127.0.0.1`, or `http://[::1]`, with an optional port. The same rule applies when `ASPNETCORE_ENVIRONMENT` is `Production`: the local compose file is allowed to set the switches because its public URL is loopback HTTP, and a Production task with any other public URL refuses to boot. When the switch is on, cookies use `SameAsRequest`, and HSTS and HTTPS redirection are skipped. Any other public URL, including an empty one, refuses to boot. Hosted tasks leave the switch false.
 
 **Rate limits, SaaS mode only.** ASP.NET rate limiter. Auth endpoints (signup, login, verify, resend, forgot, reset): 10 requests per 10 minutes per IP, and 5 per hour per normalized email on signup, resend, and reset. API: 600 requests per minute per API key. Over the limit is 429 ProblemDetails with `Retry-After`. These numbers live in `Saas:RateLimits` so they can change without a code edit. They are not registered when the flag is off, so today's clients and today's tests see no new 429s. Feedback's own caps are untouched.
 
@@ -266,10 +266,10 @@ ECS Fargate cluster per environment. Tasks in the private subnets, `assignPublic
 
 | Service | Image | Host port |
 |---|---|---|
-| App, `Saas:Enabled=true` | `Dockerfile.saas` (non-root, `HEALTHCHECK` on `/healthz`) | 8095 → 8080 |
+| App, `Saas:Enabled=true` | `Dockerfile.saas` (non-root, `HEALTHCHECK` on `/healthz`) | `127.0.0.1:8095` → 8080 |
 | Postgres 16 | `postgres:16` | not published |
-| Mailpit | `axllent/mailpit` | UI 8026 → 8025, SMTP only on the compose network |
-| stripe-mock | `stripe/stripe-mock` | 12111 → 12111 |
+| Mailpit | `axllent/mailpit` | UI `127.0.0.1:8026` → 8025, SMTP only on the compose network |
+| stripe-mock | `stripe/stripe-mock` | `127.0.0.1:12111` → 12111 |
 
 The app's Stripe API base points at `http://stripe-mock:12111`. SMTP points at Mailpit. Secrets in that file are the fake values above. `Saas:MigrateOnStartup=true` for this one-container stack. Data-protection keys use the database, so the compose file does not need a key volume. Webhook signature tests still run in xUnit. `scripts/saas/send-test-webhook.ps1` signs a fixture with the fake local webhook secret and POSTs it to a localhost URL. It refuses any other host. The compose file sets `Saas:AllowInsecureLocalhost` so the browser and the smoke script can keep a session on plain HTTP. It also sets `Saas:RateLimits:AuthPermitLimit` to 100 so the smoke script can sign up two tenants and be run again inside the 10-minute window. The product default stays 10 per 10 minutes per IP. `Saas:LocalSmoke` registers `POST /api/local-smoke/api-key` for that script only: the caller must already be signed in with the cookie, an API key is rejected, and the route is absent from `/api/v1` and from the onboarding document. Startup throws if either switch is on without the loopback HTTP URL above. Driving the Blazor circuit to click "Create key" is not required.
 

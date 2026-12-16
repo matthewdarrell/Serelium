@@ -1,7 +1,9 @@
 # Local SaaS stack. Project name budget-saas-local.
 # Does not attach to budget_proxy and does not use ports 8090 or 8091.
 # Saas:AllowInsecureLocalhost is safe here because PublicBaseUrl is http://localhost:8095.
-# The app refuses to start if that flag is paired with any other public URL.
+# The app refuses to start if that flag is paired with any other public URL,
+# including when ASPNETCORE_ENVIRONMENT is Production.
+# Published ports bind to 127.0.0.1 so the stack is not reachable on the LAN.
 # Values below are fake local credentials, not production secrets.
 
 name: budget-saas-local
@@ -27,7 +29,7 @@ services:
   mailpit:
     image: axllent/mailpit:latest
     ports:
-      - "8026:8025"
+      - "127.0.0.1:8026:8025"
     networks:
       - internal
     restart: unless-stopped
@@ -35,7 +37,7 @@ services:
   stripe-mock:
     image: stripe/stripe-mock:latest
     ports:
-      - "12111:12111"
+      - "127.0.0.1:12111:12111"
     networks:
       - internal
     restart: unless-stopped
@@ -67,7 +69,7 @@ services:
       Saas__Stripe__PriceId: price_fake_budget_saas
       Saas__Stripe__ApiBase: http://stripe-mock:12111
     ports:
-      - "8095:8080"
+      - "127.0.0.1:8095:8080"
     depends_on:
       db:
         condition: service_healthy

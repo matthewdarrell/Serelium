@@ -30,7 +30,7 @@ CultureInfo.DefaultThreadCurrentUICulture = culture;
 var builder = WebApplication.CreateBuilder(args);
 
 var saas = builder.Configuration.GetSection(SaasOptions.SectionName).Get<SaasOptions>() ?? new SaasOptions();
-var allowInsecureLocalhost = SaasLocalHttp.UseInsecureCookies(saas);
+var allowInsecureLocalhost = SaasLocalHttp.UseInsecureCookies(saas, builder.Environment.EnvironmentName);
 builder.Services.Configure<SaasOptions>(builder.Configuration.GetSection(SaasOptions.SectionName));
 
 builder.Services.AddRazorComponents()

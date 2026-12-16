@@ -59,4 +59,28 @@ public class SaasLocalHttpTests
     {
         Assert.False(SaasLocalHttp.UseInsecureCookies(new SaasOptions()));
     }
+
+    [Fact]
+    public void Production_AllowsTheSwitchesOnlyOnLoopbackHttp()
+    {
+        var hosted = new SaasOptions
+        {
+            Enabled = true,
+            PublicBaseUrl = "https://app.example.com",
+            AllowInsecureLocalhost = true,
+            LocalSmoke = true
+        };
+        var refused = Assert.Throws<InvalidOperationException>(() => SaasLocalHttp.UseInsecureCookies(hosted, "Production"));
+        Assert.Contains("Production", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("PublicBaseUrl", refused.Message, StringComparison.Ordinal);
+
+        var local = new SaasOptions
+        {
+            Enabled = true,
+            PublicBaseUrl = "http://127.0.0.1:8095",
+            AllowInsecureLocalhost = true,
+            LocalSmoke = true
+        };
+        Assert.True(SaasLocalHttp.UseInsecureCookies(local, "Production"));
+    }
 }

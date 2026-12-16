@@ -71,6 +71,8 @@ public sealed class SaasAppFactory : WebApplicationFactory<Program>
 
     public bool LocalSmoke { get; init; }
 
+    public string EnvironmentName { get; init; } = "Testing";
+
     public string PriceId { get; init; } = "price_fake_budget_saas";
 
     public string WebhookSecret { get; init; } = "whsec_test_fake_budget_saas";
@@ -79,7 +81,7 @@ public sealed class SaasAppFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseEnvironment("Testing");
+        builder.UseEnvironment(EnvironmentName);
         builder.UseSetting("Testing:UseInMemory", "true");
         builder.UseSetting("Testing:DatabaseName", _databaseName);
         builder.UseSetting("Saas:Enabled", Enabled ? "true" : "false");

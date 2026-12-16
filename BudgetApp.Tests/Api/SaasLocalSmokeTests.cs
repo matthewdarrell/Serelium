@@ -62,6 +62,21 @@ public class SaasLocalSmokeTests
     }
 
     [Fact]
+    public void Host_RefusesProductionSwitchesUnlessThePublicUrlIsLoopback()
+    {
+        using var refused = new SaasAppFactory
+        {
+            EnvironmentName = "Production",
+            AllowInsecureLocalhost = true,
+            LocalSmoke = true,
+            PublicBaseUrl = "https://app.example.com"
+        };
+        var error = Assert.ThrowsAny<Exception>(() => refused.CreateClient());
+        Assert.Contains("Production", Flatten(error), StringComparison.Ordinal);
+        Assert.Contains("PublicBaseUrl", Flatten(error), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Host_RefusesTheSwitchesOutsideLoopbackHttp()
     {
         using var factory = new SaasAppFactory

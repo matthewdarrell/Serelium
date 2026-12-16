@@ -10,7 +10,7 @@ namespace BudgetApp.Web.Hosting;
 /// </summary>
 public static class SaasLocalHttp
 {
-    public static bool UseInsecureCookies(SaasOptions options)
+    public static bool UseInsecureCookies(SaasOptions options, string? environmentName = null)
     {
         if (!options.AllowInsecureLocalhost && !options.LocalSmoke)
             return false;
@@ -23,9 +23,13 @@ public static class SaasLocalHttp
 
         if (!IsLoopbackHttp(options.PublicBaseUrl))
         {
+            var production = string.Equals(environmentName, "Production", StringComparison.OrdinalIgnoreCase);
             throw new InvalidOperationException(
-                "Saas:AllowInsecureLocalhost and Saas:LocalSmoke are only allowed when " +
-                "Saas:PublicBaseUrl is http://localhost, http://127.0.0.1, or http://[::1], with an optional port.");
+                production
+                    ? "Saas:AllowInsecureLocalhost and Saas:LocalSmoke cannot be set when ASPNETCORE_ENVIRONMENT is Production unless " +
+                      "Saas:PublicBaseUrl is http://localhost, http://127.0.0.1, or http://[::1], with an optional port."
+                    : "Saas:AllowInsecureLocalhost and Saas:LocalSmoke are only allowed when " +
+                      "Saas:PublicBaseUrl is http://localhost, http://127.0.0.1, or http://[::1], with an optional port.");
         }
 
         return options.AllowInsecureLocalhost;
