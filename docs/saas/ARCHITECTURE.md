@@ -1,4 +1,4 @@
-﻿# Hosted Budget SaaS — architecture
+# Hosted Budget SaaS — architecture
 
 Slice 0 design. No application code is in this change. Phase 1 builds and tests this locally at zero cloud cost. Matthew's personal stacks (`budget-prod` on port 8090, `budget-staging` on 8091) stay as they are. The hosted product is a separate instance. Personal data is never migrated to AWS.
 
