@@ -204,15 +204,15 @@ public class LoanProjectionTests : IDisposable
         var checking = await AddChecking("Bills", 50000m);
         var loan = new LoanAccount
         {
-            Name = "SoFi",
-            LoanBalance = 43001.19m,
-            Balance = -43001.19m,
-            MonthlyPayment = 1291.99m,
-            InterestRate = 13.58m,
+            Name = "Personal Loan",
+            LoanBalance = 27682.06m,
+            Balance = -27682.06m,
+            MonthlyPayment = 1078.33m,
+            InterestRate = 12.40m,
             PaymentDay = 5,
             PaymentAccountId = checking.Id,
             InterestMethod = LoanInterestMethods.DailySimple,
-            AccruedInterest = 159.99m,
+            AccruedInterest = 94.04m,
             BalanceAsOfDate = new DateTime(2026, 12, 15),
             IsActive = true
         };
@@ -235,7 +235,7 @@ public class LoanProjectionTests : IDisposable
             .Where(payment => payment.PaymentDate.Date >= windowStart && payment.PaymentDate.Date <= windowEnd)
             .ToList();
         Assert.NotEmpty(expected);
-        Assert.Equal(1291.99m, expected[0].PaymentAmount);
+        Assert.Equal(1078.33m, expected[0].PaymentAmount);
 
         var checkingRows = LoanRows(await _projection.GetAccountProjectionAsync(checking.Id, 100));
         var loanRows = LoanRows(await _projection.GetAccountProjectionAsync(loan.Id, 100));
@@ -245,8 +245,8 @@ public class LoanProjectionTests : IDisposable
         Assert.Equal(expected.Select(payment => -payment.PaymentAmount), checkingRows.Select(row => row.Amount));
         Assert.Equal(loanRows.Select(row => row.Date), checkingRows.Select(row => row.Date));
 
-        var monthlyInterest = Math.Round(43001.19m * 13.58m / 100m / 12m, 2, MidpointRounding.AwayFromZero);
-        Assert.NotEqual(1291.99m - monthlyInterest, loanRows[0].Amount);
+        var monthlyInterest = Math.Round(27682.06m * 12.40m / 100m / 12m, 2, MidpointRounding.AwayFromZero);
+        Assert.NotEqual(1078.33m - monthlyInterest, loanRows[0].Amount);
     }
 
     private static List<ProjectionItem> LoanRows(IEnumerable<ProjectionItem> rows) =>

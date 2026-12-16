@@ -113,7 +113,19 @@ $RECYCLE.BIN/
 node_modules/
 
 # Environment files with secrets (keep .env.example committed)
-.env
-.env.prod
-.env.staging
-.env.local
+.env*
+!.env.example
+
+# Keys, certificates, dumps, logs
+*.pem
+*.key
+*.pfx
+*.p12
+*.dump
+*.sql.gz
+*.log
+
+# Local, machine-specific files that are not part of the repo
+notes.txt
+seerr-path.conf
+.claude/settings.local.json

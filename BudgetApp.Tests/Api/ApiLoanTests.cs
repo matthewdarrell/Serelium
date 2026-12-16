@@ -409,44 +409,44 @@ public class ApiLoanTests
         var created = await ApiTestUsers.PostAsync<AccountResponse>(client, "/api/v1/accounts", new
         {
             type = "Loan",
-            name = "SoFi",
-            loanBalance = 56000,
-            monthlyPayment = 1291.99,
-            interestRate = 13.58,
+            name = "Personal Loan",
+            loanBalance = 48000,
+            monthlyPayment = 1078.33,
+            interestRate = 12.40,
             loanPaymentDay = 5,
             paymentAccountId = checking.Id,
-            originalAmount = 56000,
-            startDate = "2025-06-03",
+            originalAmount = 48000,
+            startDate = "2024-06-03",
             interestMethod = "DailySimple"
         });
         Assert.Equal("DailySimple", created.InterestMethod);
 
         var payoff = await client.PutAsJsonAsync($"/api/v1/accounts/{created.Id}/balance", new
         {
-            payoffBalance = 43161.18m,
+            payoffBalance = 27776.10m,
             asOf = "2026-12-15"
         });
         Assert.Equal(HttpStatusCode.OK, payoff.StatusCode);
         var after = await payoff.Content.ReadFromJsonAsync<AccountResponse>(ApiTestUsers.Json);
-        Assert.Equal(43001.19m, after!.LoanBalance);
-        Assert.Equal(159.99m, after.AccruedInterest);
-        Assert.Equal(-43001.19m, after.Balance);
+        Assert.Equal(27682.06m, after!.LoanBalance);
+        Assert.Equal(94.04m, after.AccruedInterest);
+        Assert.Equal(-27682.06m, after.Balance);
         Assert.Equal(2026, after.BalanceAsOfDate!.Value.Year);
         Assert.Equal(12, after.BalanceAsOfDate.Value.Month);
         Assert.Equal(15, after.BalanceAsOfDate.Value.Day);
         Assert.Equal("DailySimple", after.InterestMethod);
 
         var summary = await client.GetFromJsonAsync<LoanSummaryResponse>($"/api/v1/loans/{created.Id}/summary", ApiTestUsers.Json);
-        Assert.Equal(43001.19m, summary!.Principal);
-        Assert.Equal(43001.19m, summary.LoanBalance);
-        Assert.Equal(159.99m, summary.AccruedInterest);
+        Assert.Equal(27682.06m, summary!.Principal);
+        Assert.Equal(27682.06m, summary.LoanBalance);
+        Assert.Equal(94.04m, summary.AccruedInterest);
         Assert.False(summary.AccruedInterestEstimated);
-        Assert.Equal(43161.18m, summary.PayoffBalance);
+        Assert.Equal(27776.10m, summary.PayoffBalance);
         Assert.Equal("DailySimple", summary.InterestMethod);
         var expectedNext = LoanAmortizationCalculator.Calculate(
-            43001.19m, 1291.99m, 13.58m, 5, DateTime.UtcNow.Date,
+            27682.06m, 1078.33m, 12.40m, 5, DateTime.UtcNow.Date,
             interestMethod: LoanInterestMethods.DailySimple,
-            accruedInterest: 159.99m,
+            accruedInterest: 94.04m,
             balanceAsOfDate: new DateTime(2026, 12, 15)).Payments[0];
         Assert.NotNull(summary.NextPayment);
         Assert.Equal(expectedNext.PaymentDate, summary.NextPayment!.Date.Date);
@@ -494,8 +494,8 @@ public class ApiLoanTests
             await planPayoff.Content.ReadAsStringAsync());
 
         var unchanged = await client.GetFromJsonAsync<AccountResponse>($"/api/v1/accounts/{created.Id}", ApiTestUsers.Json);
-        Assert.Equal(43001.19m, unchanged!.LoanBalance);
-        Assert.Equal(159.99m, unchanged.AccruedInterest);
+        Assert.Equal(27682.06m, unchanged!.LoanBalance);
+        Assert.Equal(94.04m, unchanged.AccruedInterest);
 
         var principalOnly = await client.PutAsJsonAsync($"/api/v1/accounts/{created.Id}/balance", new
         {
@@ -540,10 +540,10 @@ public class ApiLoanTests
 
         var set = await client.PatchAsync(
             $"/api/v1/accounts/{loan.Id}",
-            Json("{\"accruedInterest\":159.99,\"balanceAsOfDate\":\"2026-12-15\",\"interestMethod\":\"DailySimple\"}"));
+            Json("{\"accruedInterest\":94.04,\"balanceAsOfDate\":\"2026-12-15\",\"interestMethod\":\"DailySimple\"}"));
         Assert.Equal(HttpStatusCode.OK, set.StatusCode);
         var afterSet = await client.GetFromJsonAsync<AccountResponse>($"/api/v1/accounts/{loan.Id}", ApiTestUsers.Json);
-        Assert.Equal(159.99m, afterSet!.AccruedInterest);
+        Assert.Equal(94.04m, afterSet!.AccruedInterest);
         Assert.Equal(2026, afterSet.BalanceAsOfDate!.Value.Year);
         Assert.Equal(12, afterSet.BalanceAsOfDate.Value.Month);
         Assert.Equal(15, afterSet.BalanceAsOfDate.Value.Day);
@@ -554,7 +554,7 @@ public class ApiLoanTests
         Assert.Equal(HttpStatusCode.OK, absent.StatusCode);
         var afterAbsent = await client.GetFromJsonAsync<AccountResponse>($"/api/v1/accounts/{loan.Id}", ApiTestUsers.Json);
         Assert.Equal("Auto renamed", afterAbsent!.Name);
-        Assert.Equal(159.99m, afterAbsent.AccruedInterest);
+        Assert.Equal(94.04m, afterAbsent.AccruedInterest);
         Assert.Equal(15, afterAbsent.BalanceAsOfDate!.Value.Day);
         Assert.Equal("DailySimple", afterAbsent.InterestMethod);
 
@@ -602,36 +602,36 @@ public class ApiLoanTests
 
         var set = await client.PatchAsync(
             $"/api/v1/accounts/{loan.Id}",
-            Json("{\"startDate\":\"2025-06-03\",\"firstPaymentDate\":\"2025-07-05\",\"maturityDate\":\"2030-06-05\"}"));
+            Json("{\"startDate\":\"2024-06-03\",\"firstPaymentDate\":\"2024-07-05\",\"maturityDate\":\"2029-06-05\"}"));
         Assert.Equal(HttpStatusCode.OK, set.StatusCode);
         var afterSet = await client.GetFromJsonAsync<AccountResponse>($"/api/v1/accounts/{loan.Id}", ApiTestUsers.Json);
-        Assert.Equal(new DateTime(2025, 6, 3), afterSet!.StartDate!.Value.Date);
-        Assert.Equal(new DateTime(2025, 7, 5), afterSet.FirstPaymentDate!.Value.Date);
-        Assert.Equal(new DateTime(2030, 6, 5), afterSet.MaturityDate!.Value.Date);
+        Assert.Equal(new DateTime(2024, 6, 3), afterSet!.StartDate!.Value.Date);
+        Assert.Equal(new DateTime(2024, 7, 5), afterSet.FirstPaymentDate!.Value.Date);
+        Assert.Equal(new DateTime(2029, 6, 5), afterSet.MaturityDate!.Value.Date);
 
         var absent = await client.PatchAsync($"/api/v1/accounts/{loan.Id}", Json("{\"name\":\"Auto kept\"}"));
         Assert.Equal(HttpStatusCode.OK, absent.StatusCode);
         var afterAbsent = await client.GetFromJsonAsync<AccountResponse>($"/api/v1/accounts/{loan.Id}", ApiTestUsers.Json);
         Assert.Equal("Auto kept", afterAbsent!.Name);
-        Assert.Equal(new DateTime(2025, 7, 5), afterAbsent.FirstPaymentDate!.Value.Date);
-        Assert.Equal(new DateTime(2030, 6, 5), afterAbsent.MaturityDate!.Value.Date);
+        Assert.Equal(new DateTime(2024, 7, 5), afterAbsent.FirstPaymentDate!.Value.Date);
+        Assert.Equal(new DateTime(2029, 6, 5), afterAbsent.MaturityDate!.Value.Date);
 
         var summary = await client.GetFromJsonAsync<LoanSummaryResponse>($"/api/v1/loans/{loan.Id}/summary", ApiTestUsers.Json);
-        Assert.Equal(new DateTime(2025, 7, 5), summary!.FirstPaymentDate!.Value.Date);
+        Assert.Equal(new DateTime(2024, 7, 5), summary!.FirstPaymentDate!.Value.Date);
         Assert.True(summary.FirstPaymentDateStored);
-        Assert.Equal(new DateTime(2030, 6, 5), summary.MaturityDate!.Value.Date);
+        Assert.Equal(new DateTime(2029, 6, 5), summary.MaturityDate!.Value.Date);
         Assert.NotNull(summary.FinalPayment);
         Assert.True(summary.FinalPayment!.Date <= summary.MaturityDate);
 
         var tooEarly = await client.PatchAsync(
             $"/api/v1/accounts/{loan.Id}",
-            Json("{\"firstPaymentDate\":\"2025-06-03\"}"));
+            Json("{\"firstPaymentDate\":\"2024-06-03\"}"));
         Assert.Equal(HttpStatusCode.BadRequest, tooEarly.StatusCode);
         Assert.Contains("after the start", await tooEarly.Content.ReadAsStringAsync());
 
         var beforeFirst = await client.PatchAsync(
             $"/api/v1/accounts/{loan.Id}",
-            Json("{\"maturityDate\":\"2025-06-01\"}"));
+            Json("{\"maturityDate\":\"2024-06-01\"}"));
         Assert.Equal(HttpStatusCode.BadRequest, beforeFirst.StatusCode);
         Assert.Contains("on or after the first", await beforeFirst.Content.ReadAsStringAsync());
 
@@ -649,13 +649,13 @@ public class ApiLoanTests
             interestRate = 0,
             loanPaymentDay = 15,
             isActive = true,
-            startDate = "2025-06-03",
-            firstPaymentDate = "2025-08-05",
+            startDate = "2024-06-03",
+            firstPaymentDate = "2024-08-05",
             maturityDate = "2028-08-05"
         });
         Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
         var afterPut = await client.GetFromJsonAsync<AccountResponse>($"/api/v1/accounts/{loan.Id}", ApiTestUsers.Json);
-        Assert.Equal(new DateTime(2025, 8, 5), afterPut!.FirstPaymentDate!.Value.Date);
+        Assert.Equal(new DateTime(2024, 8, 5), afterPut!.FirstPaymentDate!.Value.Date);
         Assert.Equal(new DateTime(2028, 8, 5), afterPut.MaturityDate!.Value.Date);
 
         var cleared = await client.PatchAsync(
@@ -665,11 +665,11 @@ public class ApiLoanTests
         var afterClear = await client.GetFromJsonAsync<AccountResponse>($"/api/v1/accounts/{loan.Id}", ApiTestUsers.Json);
         Assert.Null(afterClear!.FirstPaymentDate);
         Assert.Null(afterClear.MaturityDate);
-        Assert.Equal(new DateTime(2025, 6, 3), afterClear.StartDate!.Value.Date);
+        Assert.Equal(new DateTime(2024, 6, 3), afterClear.StartDate!.Value.Date);
 
         var derived = await client.GetFromJsonAsync<LoanSummaryResponse>($"/api/v1/loans/{loan.Id}/summary", ApiTestUsers.Json);
         Assert.False(derived!.FirstPaymentDateStored);
-        Assert.Equal(new DateTime(2025, 7, 15), derived.FirstPaymentDate!.Value.Date);
+        Assert.Equal(new DateTime(2024, 7, 15), derived.FirstPaymentDate!.Value.Date);
         Assert.Null(derived.MaturityDate);
 
         var plan = await ApiTestUsers.PostAsync<PlanResponse>(client, "/api/v1/plans", new { name = "What if" });
@@ -679,7 +679,7 @@ public class ApiLoanTests
             "firstPaymentDate and maturityDate are set on the real loan; send this request without X-Budget-Plan";
         var rejected = await planClient.PatchAsync(
             $"/api/v1/accounts/{loan.Id}",
-            Json("{\"firstPaymentDate\":\"2025-09-05\",\"maturityDate\":\"2031-01-05\"}"));
+            Json("{\"firstPaymentDate\":\"2024-09-05\",\"maturityDate\":\"2031-01-05\"}"));
         Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
         Assert.Contains(message, await rejected.Content.ReadAsStringAsync());
 
