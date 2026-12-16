@@ -321,9 +321,28 @@
                                     </div>
                                 </div>
                             </div>
-                            <div class="mb-3">
-                                <label class="form-label">Start Date</label>
-                                <InputDate class="form-control" @bind-Value="loanEdit.StartDate" />
+                            <div class="row">
+                                <div class="col-md-4">
+                                    <div class="mb-3">
+                                        <label class="form-label">Start Date</label>
+                                        <InputDate class="form-control" @bind-Value="loanEdit.StartDate" />
+                                        <div class="form-text">Optional. When first payment is blank, the first payment is the payment day at least one full month later.</div>
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="mb-3">
+                                        <label class="form-label">First Payment Date</label>
+                                        <InputDate class="form-control" @bind-Value="loanEdit.FirstPaymentDate" />
+                                        <div class="form-text">Optional. Leave blank to derive it from the start date.</div>
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="mb-3">
+                                        <label class="form-label">Maturity Date</label>
+                                        <InputDate class="form-control" @bind-Value="loanEdit.MaturityDate" />
+                                        <div class="form-text">Optional. The payment on this date is the last one and pays the remaining principal plus that period's interest.</div>
+                                    </div>
+                                </div>
                             </div>
                         }
 
@@ -1194,6 +1213,10 @@
             {
                 if (loanToSave.StartDate.HasValue)
                     loanToSave.StartDate = DateTime.SpecifyKind(loanToSave.StartDate.Value, DateTimeKind.Utc);
+                if (loanToSave.FirstPaymentDate.HasValue)
+                    loanToSave.FirstPaymentDate = DateTime.SpecifyKind(loanToSave.FirstPaymentDate.Value, DateTimeKind.Utc);
+                if (loanToSave.MaturityDate.HasValue)
+                    loanToSave.MaturityDate = DateTime.SpecifyKind(loanToSave.MaturityDate.Value, DateTimeKind.Utc);
                 if (loanToSave.BalanceAsOfDate.HasValue)
                     loanToSave.BalanceAsOfDate = DateTime.SpecifyKind(loanToSave.BalanceAsOfDate.Value, DateTimeKind.Utc);
                 loanToSave.InterestMethod = LoanInterestMethods.Canonical(loanToSave.InterestMethod);
@@ -1207,6 +1230,8 @@
                     loanToSave.Id);
                 accountFormError ??= LoanAmortizationCalculator.ValidateAccrual(
                     loanToSave.AccruedInterest, loanToSave.InterestMethod, loanToSave.BalanceAsOfDate);
+                accountFormError ??= LoanAmortizationCalculator.ValidateScheduleDates(
+                    loanToSave.StartDate, loanToSave.FirstPaymentDate, loanToSave.MaturityDate, loanToSave.PaymentDay);
                 if (accountFormError != null)
                     return;
                 AccountBalanceRules.ApplyLoanBalanceSemantics(loanToSave);
@@ -1242,6 +1267,8 @@
                     newLoan.PaymentAccountId = editLoan.PaymentAccountId;
                     newLoan.OriginalAmount = editLoan.OriginalAmount;
                     newLoan.StartDate = editLoan.StartDate;
+                    newLoan.FirstPaymentDate = editLoan.FirstPaymentDate;
+                    newLoan.MaturityDate = editLoan.MaturityDate;
                     newLoan.AccruedInterest = editLoan.AccruedInterest;
                     newLoan.BalanceAsOfDate = editLoan.BalanceAsOfDate;
                     newLoan.InterestMethod = editLoan.InterestMethod;

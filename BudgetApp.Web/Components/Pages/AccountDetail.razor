@@ -260,6 +260,10 @@
                                 <div class="col-md-3"><h6 class="text-muted mb-1">Payment</h6><h5 class="mb-0">@loanSummary.MonthlyPayment.ToString("C")</h5><small class="text-muted">Day @loanSummary.PaymentDay</small></div>
                                 <div class="col-md-3"><h6 class="text-muted mb-1">Paying account</h6><h5 class="mb-0">@(loanSummary.PaymentAccountName ?? "None")</h5></div>
                             </div>
+                            @if (loanSummary.FinalPayment is { } accountFinal)
+                            {
+                                <div class="alert alert-success">Final payment @accountFinal.Amount.ToString("C") on @accountFinal.Date.ToString("MMMM d, yyyy")</div>
+                            }
                             <div class="row mb-3">
                                 <div class="col-md-3"><h6 class="text-muted mb-1">Next payment</h6><h5 class="mb-0">@(loanSummary.NextPaymentDate?.ToString("MM/dd/yyyy") ?? "—")</h5></div>
                                 <div class="col-md-3"><h6 class="text-muted mb-1">Payoff</h6><h5 class="mb-0">@(loanSummary.PayoffDate?.ToString("MMMM dd, yyyy") ?? "Does not pay off")</h5></div>
@@ -344,7 +348,13 @@
                                                     <td>@payment.PaymentAmount.ToString("C")</td>
                                                     <td>@payment.PrincipalPortion.ToString("C")</td>
                                                     <td>@payment.InterestPortion.ToString("C")</td>
-                                                    <td>@payment.RemainingBalance.ToString("C")</td>
+                                                    <td>
+                                                        @payment.RemainingBalance.ToString("C")
+                                                        @if (payment.BalanceAdjustment is decimal adjustment)
+                                                        {
+                                                            <div class="small">Adjustment @adjustment.ToString("C")</div>
+                                                        }
+                                                    </td>
                                                 </tr>
                                             }
                                             @if (loanSchedule.PastPayments.Count > 0)
@@ -780,13 +790,29 @@
                                 <div class="mb-3">
                                     <label class="form-label">Start Date</label>
                                     <input type="date" class="form-control" @bind="editStartDate" />
-                                    <div class="form-text">Optional. First payment is the payment day after this date.</div>
+                                    <div class="form-text">Optional. When first payment is blank, the first payment is the payment day at least one full month later.</div>
                                 </div>
                             </div>
                             <div class="col-md-6">
                                 <div class="form-check mb-3 mt-4">
                                     <input class="form-check-input" type="checkbox" @bind="editIsActive" />
                                     <label class="form-check-label">Active Account</label>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">First Payment Date</label>
+                                    <input type="date" class="form-control" @bind="editFirstPaymentDate" />
+                                    <div class="form-text">Optional. Leave blank to derive it from the start date.</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Maturity Date</label>
+                                    <input type="date" class="form-control" @bind="editMaturityDate" />
+                                    <div class="form-text">Optional. The payment on this date is the last one and pays the remaining principal plus that period's interest.</div>
                                 </div>
                             </div>
                         </div>
@@ -933,6 +959,8 @@
     private decimal whatIfLump;
     private decimal? editOriginalAmount;
     private DateTime? editStartDate;
+    private DateTime? editFirstPaymentDate;
+    private DateTime? editMaturityDate;
     private decimal editLoanBalance;
     private decimal editMonthlyPayment;
     private decimal editInterestRate;
@@ -1248,6 +1276,8 @@
             editPayoffBalance = null;
             editOriginalAmount = loanEdit.OriginalAmount;
             editStartDate = loanEdit.StartDate;
+            editFirstPaymentDate = loanEdit.FirstPaymentDate;
+            editMaturityDate = loanEdit.MaturityDate;
             loanEditError = null;
             await LoadPaymentAccountChoices(loanEdit);
         }
@@ -1261,7 +1291,8 @@
         if (editPayoffBalance is not decimal payoff)
             return;
         var asOf = editBalanceAsOf ?? DateTime.Today;
-        var split = LoanAmortizationCalculator.PrincipalFromPayoff(payoff, editInterestRate, editPaymentDay, asOf);
+        var split = LoanAmortizationCalculator.PrincipalFromPayoff(
+            payoff, editInterestRate, editPaymentDay, asOf, editStartDate, editFirstPaymentDate);
         editLoanBalance = split.Principal;
         editAccruedInterest = split.Accrued;
         editBalanceAsOf = asOf;
@@ -1271,7 +1302,8 @@
     {
         var accrual = LoanAmortizationCalculator.DescribeAccrual(
             loan.LoanBalance, loan.InterestRate, loan.PaymentDay, DateTime.UtcNow,
-            loan.InterestMethod, loan.AccruedInterest, loan.BalanceAsOfDate);
+            loan.InterestMethod, loan.AccruedInterest, loan.BalanceAsOfDate,
+            loan.StartDate, loan.FirstPaymentDate);
         return LoanAmortizationCalculator.FormatBalances(accrual);
     }
 
@@ -1332,6 +1364,8 @@
                     loanEdit.Id);
                 loanEditError ??= LoanAmortizationCalculator.ValidateAccrual(
                     editAccruedInterest, editInterestMethod, editBalanceAsOf);
+                loanEditError ??= LoanAmortizationCalculator.ValidateScheduleDates(
+                    editStartDate, editFirstPaymentDate, editMaturityDate, editPaymentDay);
                 if (loanEditError != null)
                     return;
 
@@ -1348,6 +1382,12 @@
                 loanEdit.OriginalAmount = editOriginalAmount;
                 loanEdit.StartDate = editStartDate.HasValue
                     ? DateTime.SpecifyKind(editStartDate.Value, DateTimeKind.Utc)
+                    : null;
+                loanEdit.FirstPaymentDate = editFirstPaymentDate.HasValue
+                    ? DateTime.SpecifyKind(editFirstPaymentDate.Value, DateTimeKind.Utc)
+                    : null;
+                loanEdit.MaturityDate = editMaturityDate.HasValue
+                    ? DateTime.SpecifyKind(editMaturityDate.Value, DateTimeKind.Utc)
                     : null;
                 AccountBalanceRules.ApplyLoanBalanceSemantics(loanEdit);
             }
