@@ -1,0 +1,11 @@
+# Copy to terraform.tfvars (gitignored) and replace every value.
+# These lines are comments so this file cannot be applied by mistake.
+# domain                  = "example.com"
+# alert_email             = "alerts@example.com"
+# image_tag               = "unreleased"
+# operator_principal_arns = ["arn:aws:iam::000000000000:user/budget-operator"]
+# db_instance_class       = "db.t4g.small"
+# task_cpu                = 512
+# task_memory             = 1024
+# desired_count           = 2
+# stripe_price_id         = ""
