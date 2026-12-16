@@ -8,6 +8,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.Net.Http
 
 function Test-LoopbackHttp([string]$Candidate) {
     if ([string]::IsNullOrWhiteSpace($Candidate)) { return $false }
@@ -64,7 +65,8 @@ function New-Form([hashtable]$Fields) {
     foreach ($key in $Fields.Keys) {
         $pairs.Add((New-Object 'System.Collections.Generic.KeyValuePair[string,string]'($key, [string]$Fields[$key])))
     }
-    return New-Object System.Net.Http.FormUrlEncodedContent($pairs)
+    # New-Object unrolls the list into one argument per field.
+    return [System.Net.Http.FormUrlEncodedContent]::new($pairs)
 }
 
 function Assert-Status($Result, [int]$Expected, [string]$Step) {

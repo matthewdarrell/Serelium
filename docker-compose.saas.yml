@@ -56,6 +56,8 @@ services:
       Saas__PublicBaseUrl: http://localhost:8095
       Saas__AllowInsecureLocalhost: "true"
       Saas__LocalSmoke: "true"
+      # Product default is 10 auth requests per 10 minutes per IP. Two smoke tenants use that budget exactly.
+      Saas__RateLimits__AuthPermitLimit: "100"
       Saas__Smtp__Host: mailpit
       Saas__Smtp__Port: "1025"
       Saas__Smtp__From: noreply@localhost
