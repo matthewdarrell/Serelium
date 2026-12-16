@@ -63,6 +63,8 @@ public class LoanService : ILoanService
         existing.PaymentAccountId = loan.PaymentAccountId;
         existing.OriginalAmount = loan.OriginalAmount;
         existing.StartDate = loan.StartDate;
+        existing.FirstPaymentDate = loan.FirstPaymentDate;
+        existing.MaturityDate = loan.MaturityDate;
         existing.AccruedInterest = loan.AccruedInterest;
         existing.BalanceAsOfDate = loan.BalanceAsOfDate;
         existing.InterestMethod = LoanInterestMethods.Canonical(loan.InterestMethod);
@@ -162,7 +164,9 @@ public class LoanService : ILoanService
             date,
             loan.InterestMethod,
             loan.AccruedInterest,
-            loan.BalanceAsOfDate);
+            loan.BalanceAsOfDate,
+            loan.StartDate,
+            loan.FirstPaymentDate);
         var progress = LoanAmortizationCalculator.PaidOffProgress(loan.LoanBalance, loan.OriginalAmount);
         var estimate = LoanAmortizationCalculator.EstimateInterestPaidThisYear(
             loan.OriginalAmount,
@@ -171,7 +175,9 @@ public class LoanService : ILoanService
             loan.InterestRate,
             loan.PaymentDay,
             date,
-            loan.InterestMethod);
+            loan.InterestMethod,
+            loan.FirstPaymentDate,
+            loan.MaturityDate);
         LoanNextPayment? nextPayment = null;
         if (schedule.Payments.Count > 0)
         {
@@ -184,6 +190,20 @@ public class LoanService : ILoanService
                 Principal = next.PrincipalPortion
             };
         }
+
+        LoanFinalPayment? finalPayment = null;
+        if (schedule.PaysOff && !schedule.PaidOffImmediately && schedule.Payments.Count > 0)
+        {
+            var last = schedule.Payments[^1];
+            finalPayment = new LoanFinalPayment
+            {
+                Date = last.PaymentDate,
+                Amount = last.PaymentAmount
+            };
+        }
+
+        var firstPayment = LoanAmortizationCalculator.EffectiveFirstPayment(
+            loan.StartDate, loan.FirstPaymentDate, loan.PaymentDay);
 
         string? paymentAccountName = null;
         if (loan.PaymentAccountId is int paymentAccountId)
@@ -205,6 +225,10 @@ public class LoanService : ILoanService
             PayoffBalance = accrual.PayoffBalance,
             InterestMethod = accrual.InterestMethod,
             NextPayment = nextPayment,
+            FinalPayment = finalPayment,
+            FirstPaymentDate = firstPayment.Date,
+            FirstPaymentDateStored = firstPayment.Stored,
+            MaturityDate = loan.MaturityDate,
             InterestRate = loan.InterestRate,
             MonthlyPayment = loan.MonthlyPayment,
             PaymentDay = loan.PaymentDay,
@@ -235,7 +259,9 @@ public class LoanService : ILoanService
                 schedule,
                 loan.InterestMethod,
                 loan.AccruedInterest,
-                loan.BalanceAsOfDate),
+                loan.BalanceAsOfDate,
+                loan.FirstPaymentDate,
+                loan.MaturityDate),
             AsOf = date
         };
     }
@@ -255,17 +281,22 @@ public class LoanService : ILoanService
         if (loan == null)
             return null;
 
+        var date = (asOf ?? DateTime.UtcNow).Date;
+        var anchors = AnchorsFor(loan, date);
         return LoanAmortizationCalculator.Compare(
             loan.LoanBalance,
             loan.MonthlyPayment,
             loan.InterestRate,
             loan.PaymentDay,
-            (asOf ?? DateTime.UtcNow).Date,
+            date,
             extraMonthly,
             lumpSum,
             loan.InterestMethod,
             loan.AccruedInterest,
-            loan.BalanceAsOfDate);
+            loan.BalanceAsOfDate,
+            loan.MaturityDate,
+            anchors.FirstPayment,
+            anchors.AccrualStart);
     }
 
     public Task<LoanHistorySchedule?> GetLoanHistoryAsync(int loanId, DateTime? asOf = null, bool includePast = true)
@@ -290,14 +321,18 @@ public class LoanService : ILoanService
             loan.InterestMethod,
             loan.AccruedInterest,
             loan.BalanceAsOfDate,
-            includePast);
+            includePast,
+            loan.FirstPaymentDate,
+            loan.MaturityDate);
     }
 
     private static LoanAmortizationResult FullTerm(LoanAccount loan) =>
         Calculate(loan, DateTime.UtcNow.Date);
 
-    private static LoanAmortizationResult Calculate(LoanAccount loan, DateTime asOf, int? maxPayments = null) =>
-        LoanAmortizationCalculator.Calculate(
+    private static LoanAmortizationResult Calculate(LoanAccount loan, DateTime asOf, int? maxPayments = null)
+    {
+        var anchors = AnchorsFor(loan, asOf);
+        return LoanAmortizationCalculator.Calculate(
             loan.LoanBalance,
             loan.MonthlyPayment,
             loan.InterestRate,
@@ -306,14 +341,36 @@ public class LoanService : ILoanService
             maxPayments: maxPayments,
             interestMethod: loan.InterestMethod,
             accruedInterest: loan.AccruedInterest,
-            balanceAsOfDate: loan.BalanceAsOfDate);
+            balanceAsOfDate: loan.BalanceAsOfDate,
+            maturityDate: loan.MaturityDate,
+            firstPaymentDate: anchors.FirstPayment,
+            accrualStart: anchors.AccrualStart);
+    }
+
+    /// <summary>
+    /// Remaining schedules use the contractual first payment only while it is still ahead of as-of.
+    /// Interest before that date accrues from the start date unless a stored accrual pair is set.
+    /// </summary>
+    private readonly record struct ScheduleAnchors(DateTime? FirstPayment, DateTime? AccrualStart);
+
+    private static ScheduleAnchors AnchorsFor(LoanAccount loan, DateTime asOf)
+    {
+        var first = LoanAmortizationCalculator.EffectiveFirstPayment(
+            loan.StartDate, loan.FirstPaymentDate, loan.PaymentDay).Date;
+        if (first is DateTime due && due > asOf.Date)
+            return new ScheduleAnchors(due, loan.StartDate);
+        return new ScheduleAnchors(null, null);
+    }
 
     private static void NormalizeDates(LoanAccount loan)
     {
-        if (loan.StartDate.HasValue)
-            loan.StartDate = DateTime.SpecifyKind(loan.StartDate.Value, DateTimeKind.Utc);
-        if (loan.BalanceAsOfDate.HasValue)
-            loan.BalanceAsOfDate = DateTime.SpecifyKind(loan.BalanceAsOfDate.Value, DateTimeKind.Utc);
+        loan.StartDate = ToUtc(loan.StartDate);
+        loan.FirstPaymentDate = ToUtc(loan.FirstPaymentDate);
+        loan.MaturityDate = ToUtc(loan.MaturityDate);
+        loan.BalanceAsOfDate = ToUtc(loan.BalanceAsOfDate);
         loan.InterestMethod = LoanInterestMethods.Canonical(loan.InterestMethod);
     }
+
+    private static DateTime? ToUtc(DateTime? value) =>
+        value.HasValue ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc) : null;
 }

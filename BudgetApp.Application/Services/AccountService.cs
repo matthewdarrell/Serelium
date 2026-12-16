@@ -137,7 +137,7 @@ public class AccountService : IAccountService
             throw new InvalidOperationException("Account is not a loan.");
 
         var (principal, accrued) = LoanAmortizationCalculator.PrincipalFromPayoff(
-            payoffBalance, loan.InterestRate, loan.PaymentDay, asOf);
+            payoffBalance, loan.InterestRate, loan.PaymentDay, asOf, loan.StartDate, loan.FirstPaymentDate);
         loan.LoanBalance = principal;
         loan.AccruedInterest = accrued;
         loan.BalanceAsOfDate = DateTime.SpecifyKind(asOf.Date, DateTimeKind.Utc);
@@ -301,6 +301,12 @@ public class AccountService : IAccountService
             existingLoan.OriginalAmount = incomingLoan.OriginalAmount;
             existingLoan.StartDate = incomingLoan.StartDate.HasValue
                 ? DateTime.SpecifyKind(incomingLoan.StartDate.Value, DateTimeKind.Utc)
+                : null;
+            existingLoan.FirstPaymentDate = incomingLoan.FirstPaymentDate.HasValue
+                ? DateTime.SpecifyKind(incomingLoan.FirstPaymentDate.Value, DateTimeKind.Utc)
+                : null;
+            existingLoan.MaturityDate = incomingLoan.MaturityDate.HasValue
+                ? DateTime.SpecifyKind(incomingLoan.MaturityDate.Value, DateTimeKind.Utc)
                 : null;
             existingLoan.AccruedInterest = incomingLoan.AccruedInterest;
             existingLoan.BalanceAsOfDate = incomingLoan.BalanceAsOfDate.HasValue

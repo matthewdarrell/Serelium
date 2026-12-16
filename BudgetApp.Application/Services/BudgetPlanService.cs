@@ -273,6 +273,7 @@ public class BudgetPlanService : IBudgetPlanService
                     LoanBalance = loan.LoanBalance, MonthlyPayment = loan.MonthlyPayment,
                     InterestRate = loan.InterestRate, PaymentDay = loan.PaymentDay,
                     OriginalAmount = loan.OriginalAmount, StartDate = loan.StartDate,
+                    FirstPaymentDate = loan.FirstPaymentDate, MaturityDate = loan.MaturityDate,
                     AccruedInterest = loan.AccruedInterest, BalanceAsOfDate = loan.BalanceAsOfDate,
                     InterestMethod = loan.InterestMethod
                     // PaymentAccountId remapped in a second pass below

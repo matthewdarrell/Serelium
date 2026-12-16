@@ -189,6 +189,11 @@ public static class BudgetApiEndpoints
                 return ApiProblems.BadRequest(
                     "accruedInterest, balanceAsOfDate, and interestMethod are set on the real loan; send this request without X-Budget-Plan");
             }
+            if (plans.IsViewingPlan && (JsonPatch.Has(body, "firstPaymentDate") || JsonPatch.Has(body, "maturityDate")))
+            {
+                return ApiProblems.BadRequest(
+                    "firstPaymentDate and maturityDate are set on the real loan; send this request without X-Budget-Plan");
+            }
 
             var nullProblem = RejectExplicitNulls(body, AccountNonNullable);
             if (nullProblem != null)
@@ -220,7 +225,7 @@ public static class BudgetApiEndpoints
             return Results.Ok(ApiMapping.Account(updated));
         })
             .WithName("PatchAccount")
-            .WithSummary("Partial update. Only properties present in the JSON body change. Explicit null clears a nullable field. Type cannot change. In a plan, originalAmount, startDate, accruedInterest, balanceAsOfDate, and interestMethod are rejected: set them on the real loan.");
+            .WithSummary("Partial update. Only properties present in the JSON body change. Explicit null clears a nullable field. Type cannot change. In a plan, originalAmount, startDate, accruedInterest, balanceAsOfDate, interestMethod, firstPaymentDate, and maturityDate are rejected: set them on the real loan.");
     }
 
     private static void MapLoans(RouteGroupBuilder api)

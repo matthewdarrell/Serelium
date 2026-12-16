@@ -17,10 +17,22 @@ public class LoanAccount : Account
     public decimal? OriginalAmount { get; set; }
 
     /// <summary>
-    /// When the loan started. The first payment of the original schedule is the
-    /// payment day strictly after this date. Nullable. Not a plan-overlay field.
+    /// When the loan started. Nullable. Not a plan-overlay field.
     /// </summary>
     public DateTime? StartDate { get; set; }
+
+    /// <summary>
+    /// Contractual first payment. When null, the original schedule uses the first
+    /// payment day at least one full month after <see cref="StartDate"/>.
+    /// Nullable. Not a plan-overlay field.
+    /// </summary>
+    public DateTime? FirstPaymentDate { get; set; }
+
+    /// <summary>
+    /// No scheduled payment after this date. The payment on this date is the final
+    /// payment (remaining principal plus that period's interest). Nullable. Not a plan-overlay field.
+    /// </summary>
+    public DateTime? MaturityDate { get; set; }
 
     /// <summary>
     /// Accrued interest on <see cref="LoanBalance"/> as of <see cref="BalanceAsOfDate"/>.
@@ -34,7 +46,8 @@ public class LoanAccount : Account
     public DateTime? BalanceAsOfDate { get; set; }
 
     /// <summary>
-    /// Null or "Monthly" uses APR/12 each period. "DailySimple" uses actual-day simple interest (APR/365).
+    /// Null or "Monthly" uses APR/12 each period. "DailySimple" uses actual/actual simple interest
+    /// (each day counts as 1/365 or 1/366 of the calendar year it falls in).
     /// Not a plan-overlay field.
     /// </summary>
     public string? InterestMethod { get; set; }

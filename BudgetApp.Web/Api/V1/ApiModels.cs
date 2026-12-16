@@ -65,6 +65,8 @@ public sealed class AccountWriteRequest : IValidatableObject
 
     public decimal? OriginalAmount { get; set; }
     public DateTime? StartDate { get; set; }
+    public DateTime? FirstPaymentDate { get; set; }
+    public DateTime? MaturityDate { get; set; }
 
     public decimal? AccruedInterest { get; set; }
     public DateTime? BalanceAsOfDate { get; set; }
@@ -80,8 +82,10 @@ public sealed class AccountWriteRequest : IValidatableObject
             yield return new ValidationResult("Credit limit cannot be negative.", [nameof(CreditLimit)]);
         if (OriginalAmount is < 0)
             yield return new ValidationResult("Original amount cannot be negative.", [nameof(OriginalAmount)]);
-        if (StartDate is DateTime start && (start.Year < 1970 || start.Year > 2200))
-            yield return new ValidationResult("Start date must be between 1970 and 2200.", [nameof(StartDate)]);
+        var scheduleError = BudgetApp.Application.Services.LoanAmortizationCalculator.ValidateScheduleDates(
+            StartDate, FirstPaymentDate, MaturityDate, LoanPaymentDay);
+        if (scheduleError != null)
+            yield return new ValidationResult(scheduleError, [nameof(StartDate), nameof(FirstPaymentDate), nameof(MaturityDate)]);
         if (AccruedInterest is < 0)
             yield return new ValidationResult("Accrued interest cannot be negative.", [nameof(AccruedInterest)]);
         if (!BudgetApp.Application.Interfaces.LoanInterestMethods.IsAllowed(InterestMethod))
@@ -144,6 +148,8 @@ public sealed class AccountResponse
     public int? PaymentAccountId { get; set; }
     public decimal? OriginalAmount { get; set; }
     public DateTime? StartDate { get; set; }
+    public DateTime? FirstPaymentDate { get; set; }
+    public DateTime? MaturityDate { get; set; }
     public decimal? AccruedInterest { get; set; }
     public DateTime? BalanceAsOfDate { get; set; }
     public string? InterestMethod { get; set; }
@@ -168,6 +174,12 @@ public sealed class LoanSummaryResponse
     public decimal PayoffBalance { get; set; }
     public string? InterestMethod { get; set; }
     public LoanNextPaymentResponse? NextPayment { get; set; }
+    public LoanFinalPaymentResponse? FinalPayment { get; set; }
+
+    /// <summary>Effective first payment: stored, or derived from the start date.</summary>
+    public DateTime? FirstPaymentDate { get; set; }
+    public bool FirstPaymentDateStored { get; set; }
+    public DateTime? MaturityDate { get; set; }
     public decimal InterestRate { get; set; }
     public decimal MonthlyPayment { get; set; }
     public int PaymentDay { get; set; }
@@ -198,6 +210,12 @@ public sealed class LoanNextPaymentResponse
     public decimal Principal { get; set; }
 }
 
+public sealed class LoanFinalPaymentResponse
+{
+    public DateTime Date { get; set; }
+    public decimal Amount { get; set; }
+}
+
 public sealed class LoanSchedulePaymentResponse
 {
     public int PaymentNumber { get; set; }
@@ -206,6 +224,7 @@ public sealed class LoanSchedulePaymentResponse
     public decimal InterestPortion { get; set; }
     public decimal PrincipalPortion { get; set; }
     public decimal RemainingBalance { get; set; }
+    public decimal? BalanceAdjustment { get; set; }
     public bool IsPast { get; set; }
     public bool IsNext { get; set; }
 }
@@ -215,6 +234,7 @@ public sealed class LoanScheduleHistoryResponse
     public decimal? OriginalScheduleExpectedPrincipal { get; set; }
     public decimal? ActualPrincipal { get; set; }
     public decimal? Difference { get; set; }
+    public decimal? AdjustmentApplied { get; set; }
     public string Note { get; set; } = "";
 }
 
