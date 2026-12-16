@@ -36,6 +36,8 @@ public class SaasOptions
     /// </summary>
     public bool LocalSmoke { get; set; }
 
+    public SaasEmailOptions Email { get; set; } = new();
+
     public SaasSmtpOptions Smtp { get; set; } = new();
 
     public SaasRateLimitOptions RateLimits { get; set; } = new();
@@ -54,6 +56,25 @@ public class SaasStripeOptions
     public string WebhookSecret { get; set; } = "";
     public string PriceId { get; set; } = "";
     public string ApiBase { get; set; } = "";
+}
+
+/// <summary>
+/// Which <see cref="BudgetApp.Core.Interfaces.ITransactionalEmail"/> implementation to use.
+/// An empty <see cref="Provider"/> keeps the previous default: SMTP when <see cref="SaasSmtpOptions.Host"/>
+/// is set, otherwise the log sender. Hosted tasks set <see cref="Provider"/> to <c>Ses</c>.
+/// </summary>
+public class SaasEmailOptions
+{
+    public string Provider { get; set; } = "";
+
+    /// <summary>From address for SES. When set, SMTP uses it too; otherwise SMTP keeps <see cref="SaasSmtpOptions.From"/>.</summary>
+    public string From { get; set; } = "";
+
+    /// <summary>SES API region, for example <c>us-east-1</c>. The client uses the default AWS credential chain.</summary>
+    public string SesRegion { get; set; } = "";
+
+    /// <summary>Optional SES configuration set name. Empty means the request omits it.</summary>
+    public string ConfigurationSet { get; set; } = "";
 }
 
 public class SaasSmtpOptions

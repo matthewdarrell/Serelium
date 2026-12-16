@@ -51,6 +51,14 @@ public class LayeringTests
     }
 
     [Fact]
+    public void Web_ShouldNotReferenceAwsSdk()
+    {
+        var referenced = typeof(BudgetApp.Web.Pages.BillingModel).Assembly.GetReferencedAssemblies();
+        Assert.DoesNotContain(referenced, assembly =>
+            assembly.Name != null && assembly.Name.StartsWith("AWSSDK", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Infrastructure_ShouldNotDependOnApplicationOrWeb()
     {
         var result = Types.InAssembly(typeof(BudgetDbContext).Assembly)

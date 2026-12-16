@@ -5,8 +5,8 @@ namespace BudgetApp.Infrastructure.Identity;
 
 /// <summary>
 /// Used when SaaS mode is off (the body is not logged) and when SaaS mode is on
-/// but no SMTP host is configured (the body is logged so a local developer can
-/// open the link). Hosted environments set an SMTP host and use <see cref="SmtpEmailSender"/>.
+/// but neither SMTP nor SES is selected (the body is logged so a local developer can
+/// open the link). <see cref="SesEmailSender"/> never logs the body.
 /// </summary>
 public class LoggingEmailSender : ITransactionalEmail
 {

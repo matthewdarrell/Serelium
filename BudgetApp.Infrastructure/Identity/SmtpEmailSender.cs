@@ -5,8 +5,8 @@ using BudgetApp.Core.Interfaces;
 namespace BudgetApp.Infrastructure.Identity;
 
 /// <summary>
-/// SMTP delivery for Mailpit (local) and SES SMTP (hosted, once credentials are configured).
-/// The SES API adapter can replace this later without changing callers.
+/// SMTP delivery for Mailpit and any other configured host. Hosted SES uses <see cref="SesEmailSender"/>
+/// and does not use an SMTP password.
 /// </summary>
 public class SmtpEmailSender : ITransactionalEmail
 {

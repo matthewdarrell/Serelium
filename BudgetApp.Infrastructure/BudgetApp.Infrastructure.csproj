@@ -25,6 +25,10 @@
       <!-- Runtime copies to Web and the tests. Compile stays here so Web cannot call Stripe. -->
       <PrivateAssets>compile;build;native;contentfiles;analyzers;buildtransitive</PrivateAssets>
     </PackageReference>
+    <PackageReference Include="AWSSDK.SimpleEmailV2" Version="3.7.509.10">
+      <!-- Runtime copies to Web. Compile stays here so Web cannot call SES. Tests reference the package themselves. -->
+      <PrivateAssets>compile;build;native;contentfiles;analyzers;buildtransitive</PrivateAssets>
+    </PackageReference>
   </ItemGroup>
 
   <ItemGroup>

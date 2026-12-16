@@ -9,8 +9,6 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace BudgetApp.Infrastructure;
 
@@ -73,20 +71,7 @@ public static class DependencyInjection
         services.AddScoped<IBillingService, BillingService>();
         services.AddScoped<IStripeWebhookHandler, StripeWebhookHandler>();
         services.AddScoped<ITenantAdminService, TenantAdminService>();
-        services.AddSingleton<ITransactionalEmail>(sp =>
-        {
-            var options = sp.GetRequiredService<IOptions<SaasOptions>>().Value;
-            if (!options.Enabled || string.IsNullOrWhiteSpace(options.Smtp.Host))
-            {
-                return new LoggingEmailSender(
-                    sp.GetRequiredService<ILogger<LoggingEmailSender>>(),
-                    suppressed: !options.Enabled);
-            }
-
-            var smtp = options.Smtp;
-            var from = string.IsNullOrWhiteSpace(smtp.From) ? "noreply@example.com" : smtp.From;
-            return new SmtpEmailSender(smtp.Host, smtp.Port, from, smtp.Username ?? "", smtp.Password ?? "", smtp.UseSsl);
-        });
+        services.AddSingleton<ITransactionalEmail>(TransactionalEmailFactory.Create);
 
         return services;
     }
