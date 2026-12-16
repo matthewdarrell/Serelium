@@ -92,8 +92,8 @@ Every slice keeps `Saas:Enabled` false by default. The full xUnit suite is run b
 - `infra/bootstrap`, `infra/modules/*`, `infra/envs/staging`, `infra/envs/prod`, as specified. Backend blocks point at the bootstrap bucket. `terraform validate` is run with `-backend=false` so it does not need that bucket.
 - Variables for domain, price id, and secret ARNs. No default that is a real key, account id, or Matthew's email. Examples use `example.com` and `sk_test_fake_budget_saas` only as comments, not as values that would be applied.
 - IAM policies match the three roles in the architecture doc. Resource ARNs are scoped to the environment prefix.
-- RDS, ALB stickiness, idle timeout 4000, private tasks, single NAT, S3 and DynamoDB gateway endpoints, budget alarms, SES identity and DNS records.
-- Staging-only variable for the no-NAT public-subnet variant in the architecture cost section. Default off, so the baseline is still private subnets plus one NAT. Production does not expose the variable. HTTPS redirection in the app skips `/healthz`.
+- RDS, ALB stickiness, idle timeout 4000, S3 and DynamoDB gateway endpoints, budget alarms, SES identity and DNS records. `cost_profile` defaults to `lean` (no NAT, public tasks, one JSON app secret, `db.t4g.micro`, no DNSSEC, no Performance Insights key). `full` keeps one NAT, private tasks, four secret containers, and the prod DNSSEC key.
+- Staging is defined and off by default (`enabled` false). Create it with `-var enabled=true`, then destroy it or park it. HTTPS redirection in the app skips `/healthz`.
 - `scripts/check-all.ps1` runs, in order: the xUnit suite, `terraform fmt -check -recursive`, `terraform validate -backend=false` in bootstrap and both envs, tflint, checkov, and (after slice e) pytest. Tools that are not already on the machine run as `docker run --rm` with a `budget-saas-` name if a container name is required. The script does not start the personal stacks.
 
 **LocalStack.** Free LocalStack is used for the bootstrap module only: S3 bucket and DynamoDB lock table, and a Secrets Manager put/get round trip that proves the secret name prefix. It is not used for ECS, Fargate, ALB, ACM, Route 53, RDS, or SES. Those resources are checked with `terraform validate`, tflint, and checkov. The plan does not pretend a LocalStack apply is a staging environment.
@@ -101,7 +101,7 @@ Every slice keeps `Saas:Enabled` false by default. The full xUnit suite is run b
 **Tests and checks.**
 
 - `terraform fmt -check` is clean.
-- `validate -backend=false` succeeds for bootstrap, staging, and prod.
+- `validate -backend=false` succeeds for bootstrap, staging, and prod. Terraform 1.9 `validate` does not accept `-var`. The default is lean. `terraform.tfvars.example` has a commented `cost_profile = "full"`.
 - tflint and checkov pass, or each failure is fixed. A suppression needs a one-line reason in the same change. Do not suppress encryption, public-bucket, or open-security-group findings.
 - LocalStack bootstrap apply runs against a `budget-saas-localstack` container on a host port that is not 8090, 8091, 8095, 8026, or 12111 (use 4566). Destroy that container at the end. Do not remove unrelated volumes.
 
@@ -123,7 +123,7 @@ Every slice keeps `Saas:Enabled` false by default. The full xUnit suite is run b
 - `rollback` updates the service to the previous revision and does not call a migration API.
 - `secrets set` reads stdin, calls `PutSecretValue`, and the captured stdout and logs do not contain the value.
 - `scale 0` fails without `--yes`.
-- `park` on prod exits non-zero and does not call stop or scale. `park` on staging scales to 0 and stops RDS. `unpark` starts RDS and then scales to 1.
+- `park` on prod exits non-zero and does not call AWS. `park` on staging sets the scalable target to min 0 / max 0, sets desired count to 0, then stops RDS. `unpark` starts RDS, then sets min 1 / max 2 and desired count to 1.
 - `cost` calls Cost Explorer and prints the unblended total.
 - A command whose cluster name does not match `--env` exits non-zero before any mutating call.
 - `status`, `logs`, `db-snapshot`, and `list-snapshots` have one moto test each that asserts the right API and the right name prefix.
@@ -165,7 +165,7 @@ Phase 1 does not do any of these. The runbook should name them so the first real
 | Support email | From address, MAIL FROM domain, and the address that receives budget alarms. |
 | SES production access | The account starts in the sandbox and can only mail verified recipients. Production access is an AWS request. |
 | Bootstrap password | `ADMIN_BOOTSTRAP_PASSWORD` for the hosted `TheMallard` admin, delivered through Secrets Manager, not through git. |
-| Budget caps | Staging $150 and prod $250 are estimates. Matthew sets the numbers he wants paged on. |
+| Budget caps | Lean defaults are prod $100 and staging $80. Full defaults are prod $250 and staging $150. Matthew sets the numbers he wants paged on. The budget does not stop resources. |
 | Engine choice confirmation | Re-check RDS PostgreSQL 16 (or whichever major the compatibility tests pass) and the price list before apply. |
 
 Personal stacks do not need any of the above.
@@ -192,7 +192,7 @@ Personal stacks do not need any of the above.
 
 **LocalStack scope.** Applying the whole env to LocalStack free would fail or, worse, pass while skipping RDS and ECS. The plan limits LocalStack to bootstrap. A green LocalStack run is not a staging deploy.
 
-**Cost drift.** The NAT hourly charge and the ALB are most of the bill even at zero users. A second NAT, Multi-AZ RDS, or interface endpoints can double an environment. The budgets at $150 and $250 are the alarm. They are not a spending cap that stops resources.
+**Cost drift.** Lean prod is about $64 a month because there is no NAT. The ALB and its two public IPv4 addresses are still about $25 of that with almost no traffic. A second task held by autoscaling is about $22 more. Full, with both environments up, is about $236. A second NAT, Multi-AZ RDS, or interface endpoints move it further. The budget pages. It does not stop resources. The line items are below and in `docs/saas/ARCHITECTURE.md`. Check the AWS pricing calculator before apply.
 
 **SES sandbox.** Signup will look broken in a real account until production access is granted, because verification mail to a new customer will be rejected. The runbook says to verify Matthew's own address and complete one signup before asking anyone else to.
 
@@ -200,4 +200,51 @@ Personal stacks do not need any of the above.
 
 **Personal database migrate needs a go-ahead.** Slices (a) and (b) migrations are additive: new tables, and new columns that are nullable or defaulted. They do not backfill, rename, or tighten an existing constraint, and flag-off behaviour does not change. They still run on Matthew's personal database the next time he deploys personal staging or prod (`make staging-restart` / `make prod-restart`), because those stacks call `Migrate()` on startup. Do not deploy the personal stacks as part of this work. A personal deploy needs Matthew's go-ahead even though the migration is additive. Review each `Up` method for that rule before merging.
 
-**Secrets in logs and state.** `budgetops secrets set` and the webhook middleware are the two places a secret is in process memory. Tests assert stdout. Terraform state will still contain secret versions. The state bucket is the control. Do not commit `*.tfvars` with values, and do not read `.env.prod` or `.env.staging` into the SaaS compose file.
+**Secrets in logs and state.** `budgetops secrets set` and the webhook middleware are the two places a secret is in process memory. Tests assert stdout. Terraform does not write a secret version, so state does not hold the database password, the Stripe keys, or the bootstrap password. The state bucket is still private and versioned. Do not commit `*.tfvars` with values, and do not read `.env.prod` or `.env.staging` into the SaaS compose file. Lean `secrets set app` replaces the whole JSON document. It cannot merge, because the operator cannot read the current value.
+
+## Launch cost
+
+Same assumptions as the architecture cost section: 730-hour month, us-east-1 on-demand, prices listed there. Estimates, not a bill. Lean is the default and the number to quote. Staging is off until someone creates it.
+
+### Lean prod, about $64
+
+| Line | Monthly |
+|---|---:|
+| ALB hours | $16.43 |
+| ALB LCU (0.25) | $1.46 |
+| ALB public IPv4 ×2 | $7.30 |
+| Fargate 0.5 vCPU / 1 GB ×1 | $18.02 |
+| Task public IPv4 ×1 | $3.65 |
+| RDS `db.t4g.micro` | $11.68 |
+| gp3 20 GB | $2.30 |
+| Secrets (JSON app + RDS master) | $0.80 |
+| Logs, 1 GB, 14 days | $0.50 |
+| Route 53 zone | $0.50 |
+| ECR ~1 GB | $0.10 |
+| S3 state and ALB logs | $0.50 |
+| DynamoDB lock | $0.25 |
+| SES ~200 messages | $0.02 |
+| Budgets, 6 alarms, KMS | $0.00 |
+| **Total** | **$63.51** |
+
+A second steady task is +$21.67 (not in the total). A rolling deploy runs two tasks for a few minutes (about $0.02). `multi_az` on micro is +$11.68. No interface endpoints: one in two zones is about $14.60 and does not replace Stripe or SES. 0.5 GB tasks are a valid Fargate size and are not used; Blazor Server on 512 MiB is likely to OOM.
+
+### Lean staging while it is up
+
+Not in the launch total. Running: about **$62.16 per month**, **$0.085 per hour**, **$2.04 per day** (own ALB, one task and its IPv4, micro RDS, JSON secret, 1 GB of logs; shared zone and ECR already paid). Parked, no NAT, RDS stopped: about **$26.83 per month**, **$0.037 per hour**, **$0.88 per day** (ALB hours and two IPv4 addresses, gp3, two secrets). Destroyed: $0, plus any manual snapshot you keep. A stopped RDS starts itself after 7 days.
+
+### Full, both environments, about $236
+
+| Line | Staging | Prod |
+|---|---:|---:|
+| NAT hours + IPv4 + data | $36.73 | $37.40 |
+| ALB hours + LCU + 2 IPv4 | $26.65 | $29.57 |
+| Fargate 0.5 vCPU / 1 GB | $18.02 (1) | $36.04 (2) |
+| RDS + gp3 20 GB | $13.98 (micro) | $25.66 (small) |
+| Secrets (4 + RDS master) | $2.00 | $2.00 |
+| Logs | $0.50 | $2.65 |
+| SES | $0.02 | $0.20 |
+| Performance Insights CMK | $1.00 | $1.00 |
+| **Environment** | **$98.90** | **$134.52** |
+
+Shared: Route 53 $0.50, ECR $0.10, S3 $0.50, DynamoDB $0.25, DNSSEC key $1.00. **$2.35.** 98.90 + 134.52 + 2.35 = 235.77. The old $232 figure omitted the RDS-managed secret, the two Performance Insights keys, and the DNSSEC key. Query logs are full-prod only and are not in that shared total.

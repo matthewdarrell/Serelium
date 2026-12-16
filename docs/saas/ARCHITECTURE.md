@@ -1,4 +1,4 @@
-# Hosted Budget SaaS — architecture
+﻿# Hosted Budget SaaS — architecture
 
 Slice 0 design. No application code is in this change. Phase 1 builds and tests this locally at zero cloud cost. Matthew's personal stacks (`budget-prod` on port 8090, `budget-staging` on 8091) stay as they are. The hosted product is a separate instance. Personal data is never migrated to AWS.
 
@@ -36,7 +36,9 @@ Browser (Blazor Server circuit, WebSocket)
 Route 53 alias
         |
         v
-ALB :443 (ACM)  --sticky cookie-->  ECS Fargate task(s), private subnet, :8080
+ALB :443 (ACM)  --sticky cookie-->  ECS Fargate task(s), :8080
+                                          lean: public subnet, public IP, no NAT
+                                          full: private subnet, one NAT
         |                                  |
         |                                  +--> RDS PostgreSQL (private)
         |                                  +--> SES (transactional mail)
@@ -209,12 +211,12 @@ Each handled change writes a `subscription_changed` audit row with the event id.
 
 **Rate limits, SaaS mode only.** ASP.NET rate limiter. Auth endpoints (signup, login, verify, resend, forgot, reset): 10 requests per 10 minutes per IP, and 5 per hour per normalized email on signup, resend, and reset. API: 600 requests per minute per API key. Over the limit is 429 ProblemDetails with `Retry-After`. These numbers live in `Saas:RateLimits` so they can change without a code edit. They are not registered when the flag is off, so today's clients and today's tests see no new 429s. Feedback's own caps are untouched.
 
-**Secrets.** The task reads database credentials, the Stripe secret key, the webhook secret, and the bootstrap admin password from environment variables that ECS injects from Secrets Manager. The app does not call Secrets Manager on each request. Terraform does not contain secret string literals. Values arrive from the operator's environment or from `budgetops secrets set`, which reads stdin or a file and does not write the value to logs, argv, or stdout. The state bucket is versioned, private, and encrypted. State still holds secret versions, so the bucket policy is limited to the operator role and the Terraform lock table.
+**Secrets.** The task reads database credentials, the Stripe secret key, the webhook secret, and the bootstrap admin password from environment variables that ECS injects from Secrets Manager. The app does not call Secrets Manager on each request. Terraform does not contain secret string literals and does not write a secret version, so state does not hold those values. `budgetops secrets set` reads stdin or a file and does not write the value to logs, argv, or stdout. Lean stores the four values in one JSON secret, `budget-{env}/app`. `secrets set app` replaces the whole document. It cannot merge, because the operator role cannot call `GetSecretValue`. Full keeps four containers so one name can be replaced on its own. The RDS master password is a separate secret that RDS creates. The state bucket is versioned, private, and encrypted.
 
 **IAM.** Separate roles. No shared admin key on the task.
 
 - **Task execution role.** Pull from the app's ECR repository, write to the app's log group, and `secretsmanager:GetSecretValue` on that environment's secret ARNs only.
-- **Task role.** `ses:SendEmail` and `ses:SendRawEmail` for the verified identity only. No S3, no Secrets Manager, no RDS API.
+- **Task role.** `ses:SendEmail` and `ses:SendRawEmail` on the domain identity, with `ses:FromAddress` equal to `noreply@<domain>`. The task has no SMTP user and no SMTP password. No S3, no Secrets Manager, no RDS API. The hosted task does not set `Saas__LocalSmoke` or `Saas__AllowInsecureLocalhost`.
 - **Operator role** (what `budgetops` assumes). Push to that ECR repository, `ecs:RunTask` / `UpdateService` / `Describe*` on that cluster, `iam:PassRole` only for the two roles above, read that log group, `rds:CreateDBSnapshot` and `DescribeDBSnapshots` on that instance, `secretsmanager:PutSecretValue` and `DescribeSecret` on that environment's ARNs (not `GetSecretValue`), and Cost Explorer read. Staging and prod are different roles. The CLI refuses to run if the cluster name does not match `--env`.
 
 RDS is not publicly accessible. Its security group allows 5432 only from the app security group. There is no bastion and no SSH. ECS Exec is off in phase 1.
@@ -242,23 +244,29 @@ infra/
 
 **Bootstrap.** Versioned S3 bucket, public access blocked, SSE-S3, and a DynamoDB lock table. Local state for this module only. Every other module uses the S3 backend. No console resource is part of the design.
 
-**Network.** Staging VPC `10.20.0.0/16`. Prod VPC `10.30.0.0/16`. Two availability zones, `us-east-1a` and `us-east-1b`. Each zone has a public `/24` and a private `/24`. Internet gateway on the public route tables. One NAT gateway in `us-east-1a`. Both private route tables send `0.0.0.0/0` to that NAT. Gateway VPC endpoints for S3 and DynamoDB on the private route tables (no hourly charge). No interface VPC endpoints in phase 1.
+**Network.** Staging VPC `10.20.0.0/16`. Prod VPC `10.30.0.0/16`. Two availability zones, `us-east-1a` and `us-east-1b`. Each zone has a public `/24` and a private `/24`. Internet gateway on the public route table. `map_public_ip_on_launch` is false on both subnet tiers. RDS stays in the private subnets in both profiles. Its security group allows 5432 only from the task security group.
 
-NAT trade-off. A second NAT, one per zone, is about $36.50 more per environment per month and keeps outbound alive if the first zone fails. Interface endpoints do not remove the NAT: the app still calls Stripe and SES on the public internet, and at the traffic assumed below a single endpoint costs more than the NAT data charge it would save. The single NAT is the phase-1 choice. While it is down, running tasks keep serving inbound traffic through the ALB, and tasks that need a new image pull, Stripe, or SES fail until the NAT zone is back. ECR layer downloads use the free S3 gateway endpoint when the pull path resolves layers to S3, which keeps those bytes off the NAT meter.
+`cost_profile` defaults to `lean`. Lean creates no NAT gateway. Tasks run in the public subnets with `assignPublicIp` true. The task security group allows ingress only from the load balancer security group on port 8080. Egress is 5432 to the database security group, 443 to the internet (Stripe, SES, ECR), and DNS to the VPC resolver. Full (`cost_profile = "full"`) is the previous design: one NAT gateway in `us-east-1a`, both private route tables default to that NAT, and tasks run in the private subnets with `assignPublicIp` false.
+
+Gateway endpoints for S3 and DynamoDB are attached to the private route tables and the public route table. They are free. Lean tasks pull ECR layers through the S3 gateway instead of paying NAT data. There are no interface endpoints. One interface endpoint is about $7.30 per AZ per month (about $14.60 in two zones), which costs more than the task public IPv4 in the lean table, and it still does not remove the Stripe or SES calls.
+
+Full NAT trade-off. A second NAT, one per zone, is about $36.50 more per environment per month and keeps outbound alive if the first zone fails. While the single NAT is down, running tasks keep serving inbound traffic through the ALB, and tasks that need a new image pull, Stripe, or SES fail until that zone is back. Lean has no NAT, so that failure mode is the internet gateway instead. A security-group mistake on the task can expose port 8080 on the public address. The group is written to allow 8080 only from the load balancer.
 
 **Load balancer and compute.** ALB in both public subnets. HTTP :80 redirects to HTTPS :443. TLS 1.2+ policy `ELBSecurityPolicy-TLS13-1-2-2021-06`. Certificate is ACM, DNS-validated. Target group protocol HTTP, instance/task port 8080, health check `GET /healthz`, stickiness `lb_cookie` for 86400 seconds, deregistration delay 120 seconds. Access logs to a private encrypted bucket with a 30-day lifecycle.
 
-ECS Fargate cluster per environment. Tasks in the private subnets, `assignPublicIp` false, so tasks do not pick up a public IPv4 charge. Linux x86, 0.5 vCPU, 1 GB memory, 20 GB ephemeral (the included amount). The image matches today's `mcr.microsoft.com/dotnet/aspnet:9.0` platform. ARM is a later saving, not the phase-1 default. Staging desired count 1. Prod desired count 2, minimum healthy 100 percent, maximum 200 percent, so the new task is healthy before the old one drains. Container port 8080. Log driver `awslogs`.
+ECS Fargate cluster per environment. Linux x86, 0.5 vCPU, 1 GB memory, the included 20 GB ephemeral (do not set `ephemeral_storage`; specifying it forces the 21 GB minimum and adds a charge). The image matches today's `mcr.microsoft.com/dotnet/aspnet:9.0` platform. ARM is a later saving. 0.25 vCPU / 0.5 GB is a valid Fargate pair (256 CPU requires 512, 1024, or 2048 MiB; 512 CPU cannot use 512 MiB). It is not the launch size. .NET 9 Blazor Server keeps circuit state, the data-protection stack, and a garbage-collected heap. 512 MiB is likely to OOM. Lean and full both use 512 CPU / 1024 MiB. Lean hardcodes that size so a tfvars file cannot shrink it.
+
+Lean runs one task and attaches CPU target tracking at 70 percent, minimum 1, maximum 2. Full does not attach autoscaling. Full prod desired count is 2. Full staging desired count is 1. Deployment minimum healthy is 100 percent and maximum is 200 percent, so a rolling deploy briefly runs two tasks. In lean that is a second public IPv4 for those minutes. Container port 8080. Log driver `awslogs`. The service ignores task-definition drift so a CLI deploy is not rolled back. It does not ignore `desired_count`, so the next apply sets the count back to 1 (lean) or the full desired count. The scaler can raise it again between applies. Staging `parked=true` sets the count to 0 and, in lean, pins autoscaling at minimum 0 and maximum 0 so the policy cannot start a task. The tracking policy is omitted when maximum equals minimum.
 
 **Registry.** One ECR repository `budget-app`, scan on push, lifecycle policy keeps the last 20 images. Deploy tags are the git SHA. Tags are immutable except a moving `staging` / `prod` alias used by the rollback command's "previous revision", which points at a task definition revision, not at a moving tag.
 
-**Database.** RDS PostgreSQL, encrypted with the AWS-managed key, storage gp3 20 GB, not publicly accessible, automated backups retained 7 days (point-in-time recovery included). Staging: `db.t4g.micro`, single-AZ, deletion protection off so a test environment can be destroyed. Prod: `db.t4g.small`, single-AZ, deletion protection on. Single-AZ is a cost choice: a failure is downtime until AWS recovers the instance or we restore a snapshot. Multi-AZ roughly doubles the instance line and is listed under the cost table as an add-on, not as the baseline. The engine major version is the newest RDS PostgreSQL in standard support that `PostgreSQLCompatibilityTests` pass against, preferring 16. Personal compose stays on `postgres:14-alpine`. The hosted database is empty at creation. It is not a restore of Matthew's volume.
+**Database.** RDS PostgreSQL, encrypted with the AWS-managed key, storage gp3 20 GB, not publicly accessible, automated backups retained 7 days (point-in-time recovery included). Lean, including prod: `db.t4g.micro`, single-AZ. Full prod: `db.t4g.small` unless `db_instance_class` is set. Full staging: `db.t4g.micro`. Deletion protection is on in prod and off in staging, in both profiles, so a test stack can be destroyed. Staging also skips the final snapshot. `multi_az` defaults to false in both environments. Turning it on roughly doubles the instance line. Performance Insights is off in lean. The 7-day tier with an AWS-managed key would be $0. Lean leaves it off so there is no customer-managed key. Full turns it on with a rotating CMK (about $1 per month) and 7-day retention. The engine version variable defaults to 16.8. Re-check that RDS still offers it before apply. Personal compose stays on `postgres:14-alpine`. The hosted database is empty at creation. It is not a restore of Matthew's volume.
 
 **Email.** The app sends with the SES v2 API (`Saas:Email:Provider=Ses`) and the default AWS credential chain, which is the ECS task role. There is no SMTP username or password on that path, and message bodies are not logged. The hosted task sets `Saas__Email__Provider=Ses`, `Saas__Email__From`, and `Saas__Email__SesRegion`. `Saas__Email__ConfigurationSet` is optional. An empty provider still uses SMTP when `Saas:Smtp:Host` is set (Mailpit locally) and otherwise logs. SES domain identity in the same hosted zone, Easy DKIM (three CNAMEs), SPF and DMARC TXT records, and a custom MAIL FROM subdomain. The account starts in the SES sandbox. Production access is a Matthew action (see the plan). Until that is granted, SES only delivers to verified addresses.
 
-**DNS.** One public hosted zone for the domain Matthew chooses. Alias records for the apex (prod) and `staging` to the two ALBs. No `/budget` prefix.
+**DNS.** One public hosted zone for the domain Matthew chooses. Prod creates it. Alias records for the apex (prod) and `staging.<domain>` when staging is applied. No `/budget` prefix. DNSSEC and its asymmetric KMS key are off in lean, so the registrar does not need a DS record. Full prod turns DNSSEC on (about $1 per month, and the key cannot rotate). Publish the DS record before relying on the zone, or validating resolvers fail it. Query logs kept 365 days are full prod only.
 
-**Budgets and alarms.** One AWS Budget per environment (the first two budgets in an account are free), email at 80 percent and at 100 percent of the cap. Caps: staging $150, prod $250. Alarms: ALB target 5xx, unhealthy host count, ECS CPU above 80 percent for 5 minutes, RDS CPU above 80 percent, RDS free storage under 5 GB, RDS freeable memory under 100 MB. Alarm notifications go to the same email as the budget. The first ten standard CloudWatch alarms per account are in the ongoing free tier. This set stays inside it.
+**Budgets and alarms.** One AWS Budget per environment (the first two budgets in an account are free), email at 80 percent and at 100 percent of the cap. The cap pages. It does not stop resources. Defaults when `budget_limit_usd` is null: lean prod $100, full prod $250, lean staging $80, full staging $150. Alarms: ALB target 5xx, unhealthy host count, ECS CPU above 80 percent for 5 minutes, RDS CPU above 80 percent, RDS free storage under 5 GB, RDS freeable memory under 100 MB. That is six alarms. The first ten standard CloudWatch alarms per account are in the free tier, so prod alone stays inside it. Prod plus a created staging stack is twelve, and the two past the free tier are about $0.10 each. Alarm notifications go to the same email as the budget.
 
 ## Local development stack
 
@@ -297,10 +305,10 @@ Python package at `ops/budgetops`. boto3. Credentials are the standard AWS chain
 | `logs` | Tail the service log group. |
 | `db-snapshot` | Create a manual RDS snapshot. |
 | `list-snapshots` | List snapshots for that instance. |
-| `secrets set <name>` | Read the value from stdin or `--from-file`. Put it on the named secret. Do not print it. Optionally force a new deployment so tasks pick it up. |
-| `scale <n>` | Set desired count. Refuses 0 unless `--yes` is passed. |
-| `park` | Staging only. Sets ECS desired count to 0 and stops the RDS instance. Refuses `--env prod`. |
-| `unpark` | Staging only. Starts the RDS instance, waits until it is available, then sets desired count to 1. |
+| `secrets set <name>` | Read the value from stdin or `--file` / `--from-file`. Do not print it. `app` replaces the whole lean JSON document (it does not merge). `database`, `stripe-secret`, `stripe-webhook`, and `admin-bootstrap` each replace one full-profile container. Optionally force a new deployment. |
+| `scale <n>` | Set desired count. Refuses 0 unless `--yes` is passed. On lean, the autoscaling target moves the count back into min 1 / max 2. Hold staging at zero with `park`, not `scale 0`. |
+| `park` | Staging only. Registers the scalable target at min 0 / max 0, sets desired count to 0, then stops RDS. Refuses `--env prod` before any AWS call. |
+| `unpark` | Staging only. Starts RDS, waits until it is available, registers min 1 / max 2, then sets desired count to 1. |
 | `cost` | Cost Explorer month-to-date for the environment's tag, unblended. |
 
 Unit tests use moto. They assert the deploy call order and that `secrets set` does not put the secret value in captured stdout. They do not open a network connection.
@@ -309,7 +317,7 @@ The deploy runbook will live at `docs/saas/RUNBOOK.md` (slice e). It covers firs
 
 ## Observability
 
-CloudWatch log group per environment. Retention 30 days in staging and 90 days in prod. The app keeps its current ASP.NET logging. It does not log cookies, API keys, passwords, tokens, or Stripe signatures. A webhook log line includes the event id and the workspace id, not the body.
+CloudWatch log group per environment. Retention is 14 days on lean, 30 days on full staging, and 90 days on full prod. The dollar line in the cost table is ingest, not retention. The app keeps its current ASP.NET logging. It does not log cookies, API keys, passwords, tokens, or Stripe signatures. A webhook log line includes the event id and the workspace id, not the body.
 
 The alarms and the two budgets are the paging story in phase 1. There is no third-party APM. `/healthz` is the liveness signal ECS and the ALB already consume. A migrate-task failure is visible as a non-zero task exit in `budgetops deploy` and as a log stream in the same group.
 
@@ -323,9 +331,87 @@ The Dashboard JSON export remains the customer's own copy of their budget. It is
 
 ## Monthly cost estimate
 
-Assumptions: 730-hour month, us-east-1 on-demand, Linux x86 Fargate at $0.04048 per vCPU-hour and $0.004445 per GB-hour, one NAT at $0.045 per hour plus $0.045 per GB processed, public IPv4 at $0.005 per hour, ALB at $0.0225 per hour plus $0.008 per LCU-hour, RDS PostgreSQL `db.t4g.micro` at $0.016 per hour and `db.t4g.small` at $0.032 per hour, gp3 at $0.115 per GB-month, Secrets Manager at $0.40 per secret, log ingestion at $0.50 per GB. Traffic assumption: staging 5 GB through the NAT and about 0.5 LCU average; prod 20 GB through the NAT and about 1 LCU average; both under the 100 GB/month free tier for data transfer out to the internet. Four secrets per environment (database, Stripe secret, webhook secret, bootstrap password). Backup storage stays inside the free allocation equal to the database size. No interface endpoints. No Multi-AZ RDS. Tasks have no public IPv4.
+These are estimates. Check them in the AWS pricing calculator before apply. They are not a bill.
 
-### Per environment
+Assumptions, unless a row says otherwise: 730-hour month, us-east-1 on-demand, Linux x86 Fargate at $0.04048 per vCPU-hour and $0.004445 per GB-hour, NAT (full only) at $0.045 per hour plus $0.045 per GB processed, public IPv4 at $0.005 per hour ($3.65 per address per month), ALB at $0.0225 per hour plus $0.008 per LCU-hour, RDS PostgreSQL `db.t4g.micro` at $0.016 per hour and `db.t4g.small` at $0.032 per hour, gp3 at $0.115 per GB-month, Secrets Manager at $0.40 per secret per month, log ingest at $0.50 per GB. Backup storage stays inside the free allocation equal to the database size. No interface endpoints. No Multi-AZ unless `multi_az` is set. Customer-managed KMS keys are about $1 per month each. Lean uses AWS-managed keys only (RDS, Secrets Manager, SSE-S3, CloudWatch). The first two AWS Budgets are free. The first ten standard alarms are free.
+
+Launch traffic assumption for lean prod: one task steady, about 0.25 LCU, about 1 GB of logs, about 200 SES messages, no NAT. Full keeps the older traffic assumption: staging 5 GB through the NAT and about 0.5 LCU; prod 20 GB through the NAT, about 1 LCU, and about 5 GB of logs. Both stay under the 100 GB/month free tier for data transfer out to the internet.
+
+`cost_profile` defaults to `lean`. Quote the lean total. `full` is the previous design and is not the launch bill.
+
+### Lean prod (the launch total)
+
+Prod only. Staging is not created. Steady state is one task.
+
+| Line | Monthly |
+|---|---:|
+| ALB hours | $16.43 |
+| ALB LCU (0.25 average) | $1.46 |
+| ALB public IPv4 (2 zones) | $7.30 |
+| Fargate, 0.5 vCPU / 1 GB, 1 task | $18.02 |
+| Task public IPv4 (1) | $3.65 |
+| RDS `db.t4g.micro` | $11.68 |
+| RDS gp3 20 GB | $2.30 |
+| Secrets Manager (one JSON app secret + the RDS master secret) | $0.80 |
+| CloudWatch logs, 1 GB ingest, 14-day retention | $0.50 |
+| Route 53 hosted zone | $0.50 |
+| ECR, about 1 GB | $0.10 |
+| S3 state bucket and ALB log bucket | $0.50 |
+| DynamoDB lock table | $0.25 |
+| SES, about 200 messages | $0.02 |
+| AWS Budgets, 6 alarms, KMS | $0.00 |
+| **Lean prod total** | **$63.51** |
+
+About **$64 per month**. Public IPv4 in that total is three addresses: two on the load balancer and one on the task, $10.95. There is no NAT line.
+
+Not in the $63.51:
+
+| If this happens | Extra |
+|---|---:|
+| Autoscaling holds a second task all month | $21.67 ($18.02 compute + $3.65 IPv4), about $85 total |
+| Rolling deploy (`maximumPercent` 200) for a few minutes | about $0.02, not a second task-month |
+| `multi_az = true` on `db.t4g.micro` | $11.68 |
+| One interface endpoint in two zones | about $14.60, and Stripe and SES still use the internet |
+
+0.25 vCPU / 0.5 GB would be about $9.01 of Fargate instead of $18.02. It is not used. See the compute section.
+
+### Lean staging, only while it exists
+
+Shared Route 53, ECR, the state bucket, and the lock table are already in the prod total. Staging adds its own load balancer, task, database, secret, and logs. No NAT. Create it with `-var enabled=true`. `terraform destroy` removes it (deletion protection off, final snapshot skipped). Destroyed staging is $0, apart from any manual snapshot you have not deleted.
+
+Running, one task, 0.25 LCU, 1 GB of logs, a few SES messages:
+
+| Line | Monthly |
+|---|---:|
+| ALB hours | $16.43 |
+| ALB LCU (0.25 average) | $1.46 |
+| ALB public IPv4 (2 zones) | $7.30 |
+| Fargate, 0.5 vCPU / 1 GB, 1 task | $18.02 |
+| Task public IPv4 (1) | $3.65 |
+| RDS `db.t4g.micro` | $11.68 |
+| RDS gp3 20 GB | $2.30 |
+| Secrets Manager (JSON app + RDS master) | $0.80 |
+| CloudWatch logs, 1 GB | $0.50 |
+| SES, about 200 messages | $0.02 |
+| **Running lean staging** | **$62.16** |
+
+About **$0.085 per hour** and **$2.04 per day** (62.16 × 24 / 730). If prod is already using the ten free alarms, the six staging alarms add about $0.20.
+
+Parked (`budgetops park`: desired count 0, autoscaling min 0 / max 0, RDS stopped, load balancer still up, no NAT):
+
+| Line | Monthly |
+|---|---:|
+| ALB hours | $16.43 |
+| ALB public IPv4 (2 zones) | $7.30 |
+| RDS gp3 20 GB (billed while stopped) | $2.30 |
+| Secrets Manager (JSON app + RDS master) | $0.80 |
+| **Parked lean staging** | **$26.83** |
+
+About **$0.037 per hour** and **$0.88 per day**. AWS starts a stopped database after 7 days. Park it again or destroy the stack. The next `terraform apply` with `parked=false` (the default) sets the desired count back to 1 and does not start RDS. Unpark before that apply, or the new tasks fail health checks against a stopped database.
+
+### Full profile (not the launch bill)
+
+Same prices. One NAT per environment, tasks in private subnets with no task public IPv4, full prod `db.t4g.small` and two tasks, four app secrets plus the RDS master secret, Performance Insights CMK per environment, DNSSEC CMK and 365-day query logs on the prod zone. No autoscaling. Query-log ingest is not in the shared total; at a quiet zone it is small, and at a busy zone it is $0.50 per GB.
 
 | Line | Staging | Prod |
 |---|---:|---:|
@@ -333,58 +419,47 @@ Assumptions: 730-hour month, us-east-1 on-demand, Linux x86 Fargate at $0.04048 
 | NAT public IPv4 | $3.65 | $3.65 |
 | NAT data processed | $0.23 (5 GB) | $0.90 (20 GB) |
 | ALB hours | $16.43 | $16.43 |
-| ALB LCU | $2.92 | $5.84 |
+| ALB LCU | $2.92 (0.5) | $5.84 (1) |
 | ALB public IPv4 (2 zones) | $7.30 | $7.30 |
 | Fargate, 0.5 vCPU / 1 GB | $18.02 (1 task) | $36.04 (2 tasks) |
 | RDS instance | $11.68 (t4g.micro) | $23.36 (t4g.small) |
 | RDS gp3 20 GB | $2.30 | $2.30 |
-| Secrets Manager (4) | $1.60 | $1.60 |
+| Secrets Manager (4 app + RDS master) | $2.00 | $2.00 |
 | CloudWatch logs | $0.50 (1 GB) | $2.65 (5 GB ingest + storage) |
-| SES | $0.02 (~200 messages) | $0.20 (~2,000 messages) |
-| **Environment total** | **$97.50** | **$133.12** |
+| SES | $0.02 (~200) | $0.20 (~2,000) |
+| Performance Insights CMK | $1.00 | $1.00 |
+| **Environment total** | **$98.90** | **$134.52** |
 
-### Shared by the account
-
-| Line | Monthly |
+| Shared line | Monthly |
 |---|---:|
 | Route 53 hosted zone | $0.50 |
 | ECR, about 1 GB | $0.10 |
 | S3 state bucket and ALB log bucket | $0.50 |
 | DynamoDB lock table | $0.25 |
-| CloudWatch alarms and two AWS Budgets | $0 (inside the free tiers) |
-| **Shared total** | **$1.35** |
+| DNSSEC KMS key (asymmetric, no rotation) | $1.00 |
+| **Shared total** | **$2.35** |
 
-**Both environments, about $232 per month** before tax, support, and traffic growth. The NAT plus its IPv4 is about $37 of each environment. That is the line the single-NAT decision is buying down from about $73 (two NATs).
+**Both full environments, about $236 per month** (98.90 + 134.52 + 2.35 = 235.77) before tax, support, and traffic growth. The earlier $232 table left out the RDS-managed secret ($0.40 per environment), the Performance Insights key ($1 per environment), and the DNSSEC key ($1). A second NAT is about $36.50 more per environment. Multi-AZ is about $11.68 on micro and about $23.36 on small.
 
-Add-ons, not in the totals:
+Full parked staging still pays the NAT ($36.50) plus the load balancer hours and its two IPv4 addresses ($23.73), storage ($2.30), and five secrets ($2.00): about **$64.53** per month. Destroying staging is cheaper than parking it. Lean is the profile that makes parking useful.
 
-| Add-on | Extra per month |
-|---|---:|
-| Second NAT in the other zone, per environment | about $36.50 plus its data |
-| RDS Multi-AZ, staging micro | about $11.68 |
-| RDS Multi-AZ, prod small | about $23.36 |
-| One interface endpoint in two zones | about $14.60, and it still does not replace the NAT |
+### What the stacks do not put in the bill
 
-A Graviton (ARM) task at the same size is about 20 percent less compute. Phase 1 stays on x86 so `Dockerfile.saas` matches the aspnet image we already know how to build. The personal `Dockerfile` is not part of that image. Revisit ARM after the app is up.
+- No interface endpoints.
+- No customer-managed key in lean. Full adds the Performance Insights key and, on prod, the DNSSEC key.
+- No SMTP secret. Mail is the SES API on the task role once the app sender exists.
+- No container insights, no RDS enhanced monitoring, no WAF, no cross-region replication.
+- ECS Exec is off. There is no bastion.
 
-### Cheaper staging
+**ALB.** Idle timeout is 4000 seconds, stickiness is `lb_cookie` for 86400 seconds, and the target group checks `GET /healthz`. HTTP port 80 redirects to HTTPS. Port 8080 is not open to the internet.
 
-The baseline table above stays the running-staging estimate. Two optional ways to spend less, neither of which changes production.
+**Parking versus scale.** `budgetops park` is staging only. It registers the scalable target at min 0 / max 0, sets the desired count to 0, then stops RDS. `unpark` starts RDS, waits until it is available, registers min 1 / max 2, then sets the desired count to 1. That matches lean. On a full stack the same commands create a scalable target Terraform does not manage. After park or unpark on full, deregister it or it will fight the fixed desired count:
 
-**Park staging.** `budgetops park` sets the ECS desired count to 0 and stops RDS. `budgetops unpark` starts the database and puts one task back. AWS starts a stopped RDS instance on its own after **7 days**, so a parked database left alone begins charging the instance line again. Someone has to park it once more, or leave it running. While it is parked and idle, Fargate and the RDS instance hours drop off. What remains:
+```text
+aws application-autoscaling deregister-scalable-target --service-namespace ecs --resource-id service/budget-staging-cluster/budget-staging-web --scalable-dimension ecs:service:DesiredCount
+```
 
-| Line that keeps billing | Monthly |
-|---|---:|
-| NAT gateway hours | $32.85 |
-| NAT public IPv4 | $3.65 |
-| ALB hours | $16.43 |
-| ALB public IPv4 (2 zones) | $7.30 |
-| RDS gp3 storage (20 GB, billed while stopped) | $2.30 |
-| Secrets Manager (4) | $1.60 |
-| **Parked staging** | **$64.13** |
+`scale 0 --yes` on lean does not pin the target. The min-1 policy starts a task again. Prod has no park command. AWS starts a stopped database after 7 days.
 
-NAT plus the ALB are about $60 of that. Parking does not remove them. Data-processing, LCU, and log lines are about zero with no traffic. Snapshots and the automated backup retention still exist. This is an operator action, not a Terraform default. Production has no park command.
+**Cost Explorer.** Budgets and `budgetops cost` filter the tag `Environment`. Activate that cost allocation tag or the numbers stay empty for up to a day. The shared ECR repository is created by prod, so its storage is tagged prod. Untagged account-wide charges are in neither environment total. A Graviton task at the same size is about 20 percent less compute. Launch stays on x86.
 
-**Staging without a NAT.** A staging-only variant puts the task in the public subnets with `assignPublicIp` true, and no NAT gateway. The task security group still allows port 8080 only from the ALB security group, not from the internet. Outbound traffic (image pulls, Stripe, SES) uses the internet gateway. Against the baseline staging total of $97.50, drop the NAT lines ($32.85 + $3.65 + $0.23) and add one task public IPv4 ($3.65). That staging total is about **$64.42** per month while it is running. Parked as well, the NAT lines are already gone, so the remaining fixed cost is the ALB ($23.73), storage ($2.30), and secrets ($1.60), about **$28**.
-
-Trade-off. The task has a public address. A security-group mistake exposes the app port directly, and the instance is one hop from the internet instead of behind a private subnet. Production stays on private subnets and the single NAT. The Terraform flag for this variant defaults to off. The baseline table is the one to quote unless Matthew chooses the variant.
