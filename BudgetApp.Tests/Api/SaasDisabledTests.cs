@@ -17,7 +17,7 @@ public class SaasDisabledTests
         using var factory = new BudgetApiFactory();
         using var client = ApiTestUsers.Client(factory, null);
 
-        foreach (var path in new[] { "/signup", "/verify-email", "/forgot-password", "/reset-password", "/terms", "/privacy", "/billing", "/admin/tenants", "/api/stripe/webhook" })
+        foreach (var path in new[] { "/signup", "/verify-email", "/forgot-password", "/reset-password", "/terms", "/privacy", "/billing", "/admin/tenants", "/api/stripe/webhook", "/api/local-smoke/api-key" })
         {
             Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path)).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync(path, new FormUrlEncodedContent(new Dictionary<string, string>()))).StatusCode);

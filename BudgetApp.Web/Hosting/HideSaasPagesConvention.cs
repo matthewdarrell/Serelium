@@ -30,7 +30,8 @@ public sealed class HideSaasPagesConvention : IPageRouteModelConvention
         "/privacy",
         "/billing",
         "/admin/tenants",
-        "/api/stripe/webhook"
+        "/api/stripe/webhook",
+        "/api/local-smoke"
     ];
 
     public static bool IsHiddenPath(PathString path) =>

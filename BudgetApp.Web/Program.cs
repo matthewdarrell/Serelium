@@ -30,6 +30,7 @@ CultureInfo.DefaultThreadCurrentUICulture = culture;
 var builder = WebApplication.CreateBuilder(args);
 
 var saas = builder.Configuration.GetSection(SaasOptions.SectionName).Get<SaasOptions>() ?? new SaasOptions();
+var allowInsecureLocalhost = SaasLocalHttp.UseInsecureCookies(saas);
 builder.Services.Configure<SaasOptions>(builder.Configuration.GetSection(SaasOptions.SectionName));
 
 builder.Services.AddRazorComponents()
@@ -171,18 +172,21 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.Cookie.Name = "budget.auth";
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Lax;
-    options.Cookie.SecurePolicy = saas.Enabled
+    options.Cookie.SecurePolicy = saas.Enabled && !allowInsecureLocalhost
         ? CookieSecurePolicy.Always
         : CookieSecurePolicy.SameAsRequest;
 });
 
 if (saas.Enabled)
 {
+    var antiforgerySecure = allowInsecureLocalhost
+        ? CookieSecurePolicy.SameAsRequest
+        : CookieSecurePolicy.Always;
     builder.Services.AddAntiforgery(options =>
     {
         options.Cookie.HttpOnly = true;
         options.Cookie.SameSite = SameSiteMode.Lax;
-        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+        options.Cookie.SecurePolicy = antiforgerySecure;
     });
 
     builder.Services.AddSingleton(sp =>
@@ -314,13 +318,16 @@ if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"
 
 if (saas.Enabled)
 {
-    app.UseWhen(
-        context => !context.Request.Path.StartsWithSegments("/healthz"),
-        branch =>
-        {
-            branch.UseHsts();
-            branch.UseHttpsRedirection();
-        });
+    if (!allowInsecureLocalhost)
+    {
+        app.UseWhen(
+            context => !context.Request.Path.StartsWithSegments("/healthz"),
+            branch =>
+            {
+                branch.UseHsts();
+                branch.UseHttpsRedirection();
+            });
+    }
     app.Use(async (context, next) =>
     {
         var headers = context.Response.Headers;
@@ -408,6 +415,17 @@ if (saas.Enabled)
     })
     .AllowAnonymous()
     .DisableAntiforgery();
+
+    if (saas.LocalSmoke)
+    {
+        app.MapPost("/api/local-smoke/api-key", LocalSmokeEndpoints.CreateApiKey)
+            .DisableAntiforgery();
+    }
+    else
+    {
+        app.Map("/api/local-smoke", () => Results.NotFound()).DisableAntiforgery();
+        app.Map("/api/local-smoke/{**rest}", () => Results.NotFound()).DisableAntiforgery();
+    }
 }
 
 var budgetApi = app.MapGroup("/api/v1")

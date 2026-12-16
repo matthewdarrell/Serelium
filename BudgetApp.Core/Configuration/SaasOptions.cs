@@ -24,6 +24,18 @@ public class SaasOptions
 
     public string PublicBaseUrl { get; set; } = "";
 
+    /// <summary>
+    /// Plain HTTP on localhost only. Startup throws unless <see cref="PublicBaseUrl"/> is
+    /// http://localhost, http://127.0.0.1, or http://[::1]. Hosted deploys leave this false.
+    /// </summary>
+    public bool AllowInsecureLocalhost { get; set; }
+
+    /// <summary>
+    /// Registers POST /api/local-smoke/api-key for the local smoke script. Same localhost
+    /// rule as <see cref="AllowInsecureLocalhost"/>, and it also requires <see cref="Enabled"/>.
+    /// </summary>
+    public bool LocalSmoke { get; set; }
+
     public SaasSmtpOptions Smtp { get; set; } = new();
 
     public SaasRateLimitOptions RateLimits { get; set; } = new();

@@ -67,6 +67,10 @@ public sealed class SaasAppFactory : WebApplicationFactory<Program>
 
     public string? PublicBaseUrl { get; init; }
 
+    public bool AllowInsecureLocalhost { get; init; }
+
+    public bool LocalSmoke { get; init; }
+
     public string PriceId { get; init; } = "price_fake_budget_saas";
 
     public string WebhookSecret { get; init; } = "whsec_test_fake_budget_saas";
@@ -81,6 +85,8 @@ public sealed class SaasAppFactory : WebApplicationFactory<Program>
         builder.UseSetting("Saas:Enabled", Enabled ? "true" : "false");
         builder.UseSetting("Saas:TrialDays", "14");
         builder.UseSetting("Saas:PublicBaseUrl", PublicBaseUrl ?? "");
+        builder.UseSetting("Saas:AllowInsecureLocalhost", AllowInsecureLocalhost ? "true" : "false");
+        builder.UseSetting("Saas:LocalSmoke", LocalSmoke ? "true" : "false");
         builder.UseSetting("HTTPS_PORT", "443");
         builder.UseSetting("Saas:RateLimits:AuthPermitLimit", AuthPermitLimit.ToString());
         builder.UseSetting("Saas:RateLimits:AuthEmailPermitLimit", AuthEmailPermitLimit.ToString());
@@ -101,6 +107,8 @@ public sealed class SaasAppFactory : WebApplicationFactory<Program>
                 options.TrialDays = 14;
                 options.GraceDays = 7;
                 options.PublicBaseUrl = PublicBaseUrl ?? "";
+                options.AllowInsecureLocalhost = AllowInsecureLocalhost;
+                options.LocalSmoke = LocalSmoke;
                 options.RateLimits.AuthPermitLimit = AuthPermitLimit;
                 options.RateLimits.AuthEmailPermitLimit = AuthEmailPermitLimit;
                 options.RateLimits.ApiPermitLimit = ApiPermitLimit;
