@@ -18,6 +18,18 @@ variable "manage_ses_records" {
   description = "Create DKIM, SPF, DMARC, and MAIL FROM records. Prod sets this true."
 }
 
+variable "enable_dnssec" {
+  type        = bool
+  description = "Sign the hosted zone. Full prod only. The asymmetric KMS key is about $1 per month and cannot rotate. Lean leaves this off, so the registrar does not need a DS record."
+  default     = false
+}
+
+variable "enable_query_logs" {
+  type        = bool
+  description = "Route 53 query logs kept 365 days. Full prod only. Lean leaves this off."
+  default     = false
+}
+
 variable "dkim_tokens" {
   type        = list(string)
   description = "Easy DKIM tokens from the ses module. Empty when manage_ses_records is false."

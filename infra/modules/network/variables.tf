@@ -31,7 +31,7 @@ variable "azs" {
 
 variable "omit_nat" {
   type        = bool
-  description = "Staging-only cost variant. When true, no NAT gateway is created and app tasks are expected to run in the public subnets. Default false keeps the baseline: private tasks and one NAT."
+  description = "When true, no NAT gateway is created and app tasks run in the public subnets with a task public IP. Lean sets this true in both environments. Full sets it false: private tasks and one NAT."
   default     = false
 }
 

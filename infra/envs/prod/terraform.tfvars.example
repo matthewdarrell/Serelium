@@ -1,11 +1,20 @@
 # Copy to terraform.tfvars (gitignored) and replace every value.
 # These lines are comments so this file cannot be applied by mistake.
+#
+# cost_profile defaults to lean (no NAT, one task, db.t4g.micro, one JSON
+# app secret, no DNSSEC, no Performance Insights key). Uncomment the next
+# line to keep the previous design. Check the cost table in
+# docs/saas/ARCHITECTURE.md against the AWS pricing calculator before apply.
+# cost_profile            = "full"
+# multi_az                = false
+#
 # domain                  = "example.com"
 # alert_email             = "alerts@example.com"
 # image_tag               = "unreleased"
 # operator_principal_arns = ["arn:aws:iam::000000000000:user/budget-operator"]
-# db_instance_class       = "db.t4g.small"
-# task_cpu                = 512
-# task_memory             = 1024
-# desired_count           = 2
+# db_instance_class       = "db.t4g.small"   # full only; lean is always db.t4g.micro
+# task_cpu                = 512               # full only; lean is always 512
+# task_memory             = 1024              # full only; lean is always 1024
+# desired_count           = 2                 # full only; lean is always 1, max 2
 # stripe_price_id         = ""
+# budget_limit_usd        = "100"             # null uses 100 lean / 250 full

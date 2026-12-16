@@ -13,10 +13,9 @@ locals {
     { name = "Saas__TrialDays", value = "14" },
     { name = "Saas__GraceDays", value = "7" },
     { name = "Saas__Stripe__PriceId", value = var.stripe_price_id },
-    { name = "Saas__Smtp__Host", value = "email-smtp.${var.region}.amazonaws.com" },
-    { name = "Saas__Smtp__Port", value = "587" },
-    { name = "Saas__Smtp__From", value = var.mail_from },
-    { name = "Saas__Smtp__UseSsl", value = "true" },
+    # Mail is the SES API on the task role (ses:SendEmail / ses:SendRawEmail,
+    # FromAddress = var.mail_from). No SMTP host, port, user, or password.
+    # Do not set Saas__LocalSmoke or Saas__AllowInsecureLocalhost here.
     { name = "DOTNET_EnableDiagnostics", value = "0" },
   ]
 
@@ -153,6 +152,8 @@ resource "aws_ecs_task_definition" "migrate" {
 }
 
 resource "aws_ecs_service" "web" {
+  #checkov:skip=CKV_AWS_333:Lean sets assign_public_ip so tasks can reach Stripe, SES, and ECR without a NAT gateway. Ingress on 8080 is only from the ALB security group. The app port is not open to the internet. Full sets assign_public_ip false.
+
   name                               = local.service_name
   cluster                            = aws_ecs_cluster.this.id
   task_definition                    = aws_ecs_task_definition.web.arn
@@ -190,5 +191,39 @@ resource "aws_ecs_service" "web" {
 
   tags = {
     Name = local.service_name
+  }
+}
+
+# Lean only. Full keeps a fixed desired count and does not create these.
+# Parked staging passes min 0 and max 0 so the scaler cannot start a task.
+# A tracking policy is omitted when max equals min (including 0/0).
+resource "aws_appautoscaling_target" "web" {
+  count = var.autoscaling_enabled ? 1 : 0
+
+  max_capacity       = var.autoscaling_max
+  min_capacity       = var.autoscaling_min
+  resource_id        = "service/${aws_ecs_cluster.this.name}/${aws_ecs_service.web.name}"
+  scalable_dimension = "ecs:service:DesiredCount"
+  service_namespace  = "ecs"
+}
+
+resource "aws_appautoscaling_policy" "web_cpu" {
+  count = var.autoscaling_enabled && var.autoscaling_max > var.autoscaling_min ? 1 : 0
+
+  name        = "${var.name_prefix}-cpu"
+  policy_type = "TargetTrackingScaling"
+  # try keeps a count of zero (full, or parked lean) from indexing a missing target.
+  resource_id        = try(aws_appautoscaling_target.web[0].resource_id, null)
+  scalable_dimension = try(aws_appautoscaling_target.web[0].scalable_dimension, null)
+  service_namespace  = try(aws_appautoscaling_target.web[0].service_namespace, null)
+
+  target_tracking_scaling_policy_configuration {
+    predefined_metric_specification {
+      predefined_metric_type = "ECSServiceAverageCPUUtilization"
+    }
+
+    target_value       = var.autoscaling_cpu_target
+    scale_in_cooldown  = 300
+    scale_out_cooldown = 60
   }
 }

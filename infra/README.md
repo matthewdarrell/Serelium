@@ -10,7 +10,7 @@ infra/
   envs/prod/     # creates ECR, the hosted zone, and SES
 ```
 
-Apply order is bootstrap, then prod, then staging. Staging's data sources fail until prod has created the shared repository, zone, and email identity. The steps are in `docs/saas/RUNBOOK.md`.
+Apply order is bootstrap, then prod. Staging is off until `-var enabled=true`, and its data sources fail until prod has created the shared repository, zone, and email identity. The steps are in `docs/saas/RUNBOOK.md`. `cost_profile` defaults to `lean`. `full` is the previous NAT design. Both are comments in `terraform.tfvars.example`.
 
 ## State and secrets
 
@@ -20,7 +20,7 @@ Bootstrap uses local state because it creates the remote backend. Copy `infra/bo
 
 `terraform.tfvars.example` is comments only, so it cannot be applied by mistake. Copy it to `terraform.tfvars` (gitignored) and set the domain, alert email, image tag, and operator principal ARNs. Do not put a real key in that file.
 
-The secrets module creates four empty containers per environment: `budget-{env}/database`, `stripe-secret`, `stripe-webhook`, and `admin-bootstrap`. There is no `aws_secretsmanager_secret_version`. Values are set with `budgetops secrets set`. RDS uses `manage_master_user_password`, so the master password is not in Terraform state either.
+Lean creates one empty secret per environment, `budget-{env}/app`, a JSON object with keys `database`, `stripe-secret`, `stripe-webhook`, and `admin-bootstrap`. Full creates those four names as separate containers. There is no `aws_secretsmanager_secret_version`. Values are set with `budgetops secrets set`. RDS uses `manage_master_user_password`, so the master password is a separate secret and is not in Terraform state either.
 
 ## Names
 
@@ -38,32 +38,37 @@ The secrets module creates four empty containers per environment: `budget-{env}/
 
 ## What the stacks set
 
-- One NAT in `us-east-1a`, plus S3 and DynamoDB gateway endpoints. Staging `omit_nat=true` drops the NAT and places tasks in the public subnets. Prod hardcodes that off. Default is the private-subnet baseline.
+`cost_profile` is `lean` or `full`. The default is `lean`.
+
+- Lean: no NAT. Tasks in the public subnets with `assignPublicIp` true. Ingress on 8080 is only from the load balancer security group. Full: one NAT in `us-east-1a`, tasks in the private subnets, `assignPublicIp` false. S3 and DynamoDB gateway endpoints are on the private and public route tables. No interface endpoints.
 - ALB idle timeout 4000, `lb_cookie` stickiness 86400, `/healthz`, deregistration delay 120, HTTP redirects to HTTPS, TLS policy `ELBSecurityPolicy-TLS13-1-2-2021-06`.
-- ECS Fargate, 0.5 vCPU, 1 GB, no extra ephemeral storage (the included 20 GB). Web service does not set `MigrateOnly`. The migrate task definition runs the same image with `MigrateOnly=true`. The service ignores `task_definition` drift so a CLI deploy is not rolled back. It does not ignore `desired_count`.
+- ECS Fargate, 0.5 vCPU, 1 GB in both profiles (512 MiB is too small for .NET 9 Blazor Server). No extra ephemeral storage. Lean prod runs 1 task and autoscales to 2 on CPU (target 70). Full prod runs 2 with no autoscaling. A rolling deploy briefly runs 2 tasks. The web service does not set `MigrateOnly`. The migrate task runs the same image with `MigrateOnly=true`. The service ignores `task_definition` drift. It does not ignore `desired_count`. The task does not set SMTP host, port 587, `Saas__LocalSmoke`, or `Saas__AllowInsecureLocalhost`.
 - Both containers use a read-only root filesystem and a writable `/tmp`. `DOTNET_EnableDiagnostics=0`.
-- RDS PostgreSQL 16.8 (variable `db_engine_version`), encrypted, gp3 20 GB, single-AZ, backups 7 days, not public, `force_ssl` pending reboot. Deletion protection is on in prod and off in staging. Performance Insights uses a rotating CMK.
-- Prod hosted zone: DNSSEC (asymmetric KMS key, name `budget_<domain_with_underscores>`) and query logs kept 365 days. Publish the DS record at the registrar.
-- SES domain identity, Easy DKIM, SPF, DMARC, MAIL FROM `mail.<domain>`. The account starts in the sandbox.
-- Budgets: staging $150, prod $250, email at 80% and 100%, filter `user:Environment$<env>`.
-- Task execution role reads only this environment's four secret ARNs. Task role can `ses:SendEmail` / `ses:SendRawEmail` for `noreply@<domain>` and can write its log group. Operator role can push to ECR, run and update tasks on its cluster, pass only the two task roles, snapshot its database, put secret values (not read them), and read Cost Explorer. Staging's operator can also stop and start its database. Prod's cannot.
+- RDS PostgreSQL 16.8 (variable `db_engine_version`), encrypted with the AWS-managed key, gp3 20 GB, backups 7 days, not public, `force_ssl` pending reboot. Lean uses `db.t4g.micro`. Full prod defaults to `db.t4g.small`. `multi_az` defaults to false. Deletion protection is on in prod and off in staging. Performance Insights and its CMK are off in lean and on in full.
+- Prod hosted zone. DNSSEC (asymmetric KMS key, name `budget_<domain_with_underscores>`) and 365-day query logs are full only. Lean does not need a DS record.
+- SES domain identity, Easy DKIM, SPF, DMARC, MAIL FROM `mail.<domain>`. The task role sends with the SES API. The account starts in the sandbox.
+- Budgets email at 80% and 100%, filter `user:Environment$<env>`. Null `budget_limit_usd` uses lean prod $100, full prod $250, lean staging $80, full staging $150.
+- Task execution role reads only this environment's app secret ARN (one in lean, four in full). The IAM ARN is the bare secret ARN, not the `arn:json-key::` value ECS uses. Task role can `ses:SendEmail` / `ses:SendRawEmail` for `noreply@<domain>` and can write its log group. Operator role can push to ECR, run and update tasks on its cluster, pass only the two task roles, snapshot its database, put secret values (not read them), and read Cost Explorer. Staging's operator can also stop and start its database and register the scalable target. Prod's cannot.
 
 ## Park and scale
 
-`parked=true` on staging sets the ECS desired count to 0. It does not stop RDS. `budgetops park` does both. The next apply with `parked=false` sets the count back to `desired_count`, which overwrites `budgetops scale`. AWS starts a stopped RDS instance after 7 days.
+Staging is not created until `enabled=true`. After a test, `terraform destroy` removes it. `parked=true` sets the ECS desired count to 0 and, on lean, pins autoscaling at 0/0. It does not stop RDS. `budgetops park` does both, and it registers the scalable target before it sets the count. The next apply with `parked=false` sets the count back to 1 on lean, which overwrites `budgetops scale`. AWS starts a stopped RDS instance after 7 days. Prod has no park flag.
 
 ## Checks that are skipped on purpose
 
 Encryption, public-access-block, and the app/RDS security groups are not skipped. The skips that remain are cost or API-shape choices, and each one has a comment on the resource:
 
-- SSE-S3 instead of a customer-managed key on buckets, ECR, app logs, and SNS. DNSSEC and Performance Insights do use a CMK.
+- SSE-S3 or an AWS-managed key instead of a customer-managed key on buckets, ECR, app logs, SNS, and (in lean) secrets and RDS. DNSSEC and Performance Insights use a CMK only when `cost_profile` is `full`.
+- Public-IP tasks in lean (`CKV_AWS_333`). Ingress on 8080 is only from the load balancer. The check is skipped on the ECS service with that reason. Full sets `assign_public_ip` false.
+- DNSSEC and query logs (`CKV2_AWS_38`, `CKV2_AWS_39`) are skipped on the zone because lean leaves them off. The resources still exist in the full branch.
+- Performance Insights off in lean (`CKV_AWS_353`, `CKV_AWS_354`). The 7-day AWS-managed tier would be $0. Lean leaves it off so there is no extra key.
 - No cross-region replication, no WAF, no container insights, no RDS enhanced monitoring, single-AZ RDS, single NAT.
 - Staging deletion protection off, so the test stack can be destroyed. Prod deletion protection stays on.
 - Secret containers have no CMK and no automatic rotation. Rotation would need a Lambda and a second secret version, which this phase does not create.
 - DynamoDB lock table uses an AWS-owned key. Point-in-time recovery is on.
 - ALB port 80 is open to the world so HTTP can redirect to HTTPS. Port 8080 is only from the ALB security group.
 - Checkov does not follow security group ids across modules, so it reports the ALB, app, and RDS groups as unattached. They are attached on the load balancer, the service network configuration, and the RDS instance.
-- Operator `Resource *` is only `ecr:GetAuthorizationToken`, `ce:GetCostAndUsage`, and the ELB describe calls. AWS does not allow a resource ARN on those actions.
+- Operator `Resource *` is `ecr:GetAuthorizationToken`, `ce:GetCostAndUsage`, the ELB describe calls, and (staging only) `application-autoscaling:RegisterScalableTarget`. AWS does not allow a resource ARN on those actions.
 
 ## Local checks
 
@@ -73,6 +78,6 @@ From the repo root:
 .\scripts\check-infra.ps1
 ```
 
-Validate mounts the whole `infra/` tree. The environment modules live at `../../modules`.
+Validate mounts the whole `infra/` tree. The environment modules live at `../../modules`. `terraform validate` in 1.9 does not accept `-var`. The default configuration is lean. The commented `cost_profile = "full"` line in each `terraform.tfvars.example` is the plan-free record of the other profile. Both branches are in the configuration validate parses.
 
 LocalStack, when the script can start it, is only the bootstrap stack plus a Secrets Manager put/get of a dummy name. It is not a staging environment. A LocalStack failure is printed and does not fail the script. Dummy credentials are passed only into that container. The script pins `localstack/localstack:4.14.0`, the last Community image that starts without a LocalStack account. The `latest` tag exits unless `LOCALSTACK_AUTH_TOKEN` is set, and this repo does not use one.

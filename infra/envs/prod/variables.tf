@@ -29,9 +29,26 @@ variable "operator_principal_arns" {
   }
 }
 
+variable "cost_profile" {
+  type        = string
+  description = "lean is the launch default: no NAT, one 0.5 vCPU / 1 GB task, db.t4g.micro, one JSON app secret, no DNSSEC, no Performance Insights key. full is the previous design: one NAT, private tasks, desired count 2, db.t4g.small, four secret containers, DNSSEC, and a Performance Insights CMK."
+  default     = "lean"
+
+  validation {
+    condition     = contains(["lean", "full"], var.cost_profile)
+    error_message = "cost_profile must be lean or full."
+  }
+}
+
+variable "multi_az" {
+  type        = bool
+  description = "RDS Multi-AZ. Off in both profiles. About $12 more per month on db.t4g.micro and about $23 on db.t4g.small."
+  default     = false
+}
+
 variable "db_instance_class" {
   type        = string
-  description = "RDS instance class."
+  description = "RDS instance class when cost_profile is full. Lean always uses db.t4g.micro, so this cannot shrink the launch database."
   default     = "db.t4g.small"
 }
 
@@ -43,19 +60,19 @@ variable "db_engine_version" {
 
 variable "task_cpu" {
   type        = number
-  description = "Fargate CPU units."
+  description = "Fargate CPU units when cost_profile is full. Lean always uses 512. 256 CPU with 512 MiB is a valid pair and is too small for .NET 9 Blazor Server."
   default     = 512
 }
 
 variable "task_memory" {
   type        = number
-  description = "Fargate memory in MiB."
+  description = "Fargate memory in MiB when cost_profile is full. Lean always uses 1024."
   default     = 1024
 }
 
 variable "desired_count" {
   type        = number
-  description = "Running task count. There is no park flag in prod."
+  description = "Running task count when cost_profile is full. Lean always runs 1 and autoscales to 2. There is no park flag in prod."
   default     = 2
 }
 
@@ -67,6 +84,6 @@ variable "stripe_price_id" {
 
 variable "budget_limit_usd" {
   type        = string
-  description = "Monthly AWS Budget cap in USD."
-  default     = "250"
+  description = "Monthly AWS Budget cap in USD. Null uses 100 for lean and 250 for full. The budget pages. It does not stop resources."
+  default     = null
 }

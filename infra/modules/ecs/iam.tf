@@ -3,7 +3,8 @@ data "aws_partition" "current" {}
 locals {
   partition = data.aws_partition.current.partition
 
-  secret_arn_list = values(var.secret_arns)
+  # Bare ARNs only. valueFrom JSON-key suffixes are not IAM resources.
+  secret_arn_list = var.secret_iam_arns
 
   cluster_arn          = "arn:${local.partition}:ecs:${var.region}:${var.account_id}:cluster/${local.cluster_name}"
   service_arn          = "arn:${local.partition}:ecs:${var.region}:${var.account_id}:service/${local.cluster_name}/${local.service_name}"
@@ -77,7 +78,7 @@ resource "aws_iam_role_policy" "execution" {
 resource "aws_iam_role" "task" {
   name               = "${var.name_prefix}-task"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
-  description        = "Sends mail as the environment identity and writes the app log group. No Secrets Manager and no RDS API."
+  description        = "Sends mail through the SES API as noreply at the domain and writes the app log group. No SMTP credentials, no Secrets Manager, and no RDS API."
 
   tags = {
     Name = "${var.name_prefix}-task"
@@ -273,6 +274,21 @@ data "aws_iam_policy_document" "operator" {
     }
   }
 
+  # Staging park sets the scalable target to 0/0 before it sets desired count 0.
+  # Without that, a lean tracking policy would start a task again.
+  dynamic "statement" {
+    for_each = var.allow_db_power ? [1] : []
+
+    content {
+      sid = "SuspendAutoscaling"
+      actions = [
+        "application-autoscaling:RegisterScalableTarget",
+        "application-autoscaling:DescribeScalableTargets",
+      ]
+      resources = ["*"]
+    }
+  }
+
   statement {
     sid = "SecretWrite"
     actions = [
@@ -314,6 +330,6 @@ resource "aws_iam_role_policy" "operator" {
   #checkov:skip=CKV_AWS_110:No statement allows privilege escalation. PassRole cannot target this operator role.
   #checkov:skip=CKV_AWS_111:Write actions are constrained to this environment's task definitions, service, repository, snapshots, and secret containers. The remaining Resource * actions are read-only APIs that AWS does not scope.
   #checkov:skip=CKV_AWS_286:The policy does not grant sts:AssumeRole, iam:Create*, or iam:Attach* on *.
-  #checkov:skip=CKV_AWS_355:Resource * is required for ecr:GetAuthorizationToken, ce:GetCostAndUsage, and the ELB Describe calls. Every other statement names an ARN.
-  #checkov:skip=CKV_AWS_290:Write actions name this environment's resources. The wildcard statements are the read-only APIs above.
+  #checkov:skip=CKV_AWS_355:Resource * is required for ecr:GetAuthorizationToken, ce:GetCostAndUsage, the ELB Describe calls, and application-autoscaling:RegisterScalableTarget. Every other statement names an ARN.
+  #checkov:skip=CKV_AWS_290:Write actions name this environment's resources, except RegisterScalableTarget, which AWS does not scope to an ECS service ARN. The other wildcard statements are read-only APIs.
 }

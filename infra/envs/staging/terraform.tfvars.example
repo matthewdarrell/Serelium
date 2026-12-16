@@ -1,13 +1,22 @@
 # Copy to terraform.tfvars (gitignored) and replace every value.
 # These lines are comments so this file cannot be applied by mistake.
+#
+# Staging is off until enabled is true. Launch applies prod only.
+# Create it for a test with -var enabled=true, then terraform destroy,
+# or park it (no NAT in lean). omit_nat is not a variable anymore:
+# cost_profile lean drops the NAT, full keeps one.
+# enabled                 = true
+# cost_profile            = "full"
+# multi_az                = false
+# parked                  = false
+#
 # domain                  = "example.com"
 # alert_email             = "alerts@example.com"
 # image_tag               = "unreleased"
 # operator_principal_arns = ["arn:aws:iam::000000000000:user/budget-operator"]
-# db_instance_class       = "db.t4g.micro"
+# db_instance_class       = "db.t4g.micro"   # full only; lean is always db.t4g.micro
 # task_cpu                = 512
 # task_memory             = 1024
 # desired_count           = 1
-# parked                  = false
-# omit_nat                = false
 # stripe_price_id         = ""
+# budget_limit_usd        = "80"              # null uses 80 lean / 150 full

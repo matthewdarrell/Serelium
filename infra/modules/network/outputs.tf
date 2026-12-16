@@ -14,12 +14,12 @@ output "private_subnet_ids" {
 }
 
 output "app_subnet_ids" {
-  description = "Subnets the ECS service uses. Public only when omit_nat is true."
+  description = "Subnets the ECS service uses. Public when omit_nat is true (lean). Private when a NAT exists (full)."
   value       = var.omit_nat ? aws_subnet.public[*].id : aws_subnet.private[*].id
 }
 
 output "assign_public_ip" {
-  description = "True only for the staging no-NAT variant, so tasks can reach the internet gateway."
+  description = "True when omit_nat is true. Lean tasks need a public IPv4 to reach Stripe, SES, and ECR without a NAT. Ingress on 8080 is still only from the load balancer."
   value       = var.omit_nat
 }
 

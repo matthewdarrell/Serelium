@@ -19,7 +19,7 @@ output "port" {
 }
 
 output "master_user_secret_arn" {
-  description = "RDS-managed secret that holds the master password. Read it once with an admin identity, then store the connection string with budgetops secrets set database. The operator role cannot read it."
+  description = "RDS-managed secret that holds the master password. An admin reads it once. The operator role cannot. Lean puts the connection string in the app JSON secret. Full uses budgetops secrets set database."
   value       = aws_db_instance.this.master_user_secret[0].secret_arn
 }
 

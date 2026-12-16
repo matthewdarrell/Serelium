@@ -5,7 +5,25 @@ variable "name_prefix" {
 
 variable "instance_class" {
   type        = string
-  description = "RDS instance class. Staging uses db.t4g.micro. Prod uses db.t4g.small."
+  description = "RDS instance class. Lean uses db.t4g.micro. Full prod defaults to db.t4g.small."
+}
+
+variable "multi_az" {
+  type        = bool
+  description = "Multi-AZ standby. Off by default. Turning it on roughly doubles the instance charge."
+  default     = false
+}
+
+variable "enable_performance_insights" {
+  type        = bool
+  description = "Performance Insights. Off in lean. The 7-day retention tier is free with an AWS-managed key. Lean leaves it off so the stack does not need a customer-managed key."
+  default     = false
+}
+
+variable "performance_insights_kms_key" {
+  type        = bool
+  description = "Create a rotating customer-managed key for Performance Insights. Full sets this with PI on. About $1 per month. Lean leaves both off."
+  default     = false
 }
 
 variable "engine_version" {

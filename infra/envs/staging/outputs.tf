@@ -44,8 +44,8 @@ output "ecr_repository_url" {
 }
 
 output "secret_arns" {
-  description = "App secret container ARNs. Values are not in state."
-  value       = module.secrets.arns
+  description = "Bare app secret ARNs. Lean is one JSON secret. Full is four containers. Values are not in state."
+  value       = module.secrets.iam_arns
 }
 
 output "app_subnet_ids" {

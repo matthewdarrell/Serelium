@@ -14,12 +14,20 @@ data "aws_caller_identity" "current" {}
 
 locals {
   environment     = "prod"
+  lean            = var.cost_profile == "lean"
   name_prefix     = "budget-${local.environment}"
   hostname        = var.domain
   public_base_url = "https://${local.hostname}"
   mail_from       = "noreply@${var.domain}"
   cluster_name    = "${local.name_prefix}-cluster"
   service_name    = "${local.name_prefix}-web"
+  # Hardcoded in lean so a leftover tfvars file cannot shrink the task or the database.
+  task_cpu      = local.lean ? 512 : var.task_cpu
+  task_memory   = local.lean ? 1024 : var.task_memory
+  desired_count = local.lean ? 1 : var.desired_count
+  db_class      = local.lean ? "db.t4g.micro" : var.db_instance_class
+  log_retention = local.lean ? 14 : 90
+  budget_limit  = coalesce(var.budget_limit_usd, local.lean ? "100" : "250")
 }
 
 module "network" {
@@ -29,7 +37,7 @@ module "network" {
   environment = local.environment
   region      = var.region
   vpc_cidr    = "10.30.0.0/16"
-  omit_nat    = false
+  omit_nat    = local.lean
 }
 
 module "ecr" {
@@ -41,7 +49,8 @@ module "ecr" {
 module "secrets" {
   source = "../../modules/secrets"
 
-  name_prefix = local.name_prefix
+  name_prefix  = local.name_prefix
+  consolidated = local.lean
 }
 
 module "ses" {
@@ -54,13 +63,16 @@ module "ses" {
 module "rds" {
   source = "../../modules/rds"
 
-  name_prefix         = local.name_prefix
-  instance_class      = var.db_instance_class
-  engine_version      = var.db_engine_version
-  subnet_ids          = module.network.private_subnet_ids
-  security_group_id   = module.network.rds_security_group_id
-  deletion_protection = true
-  skip_final_snapshot = false
+  name_prefix                  = local.name_prefix
+  instance_class               = local.db_class
+  engine_version               = var.db_engine_version
+  multi_az                     = var.multi_az
+  subnet_ids                   = module.network.private_subnet_ids
+  security_group_id            = module.network.rds_security_group_id
+  deletion_protection          = true
+  skip_final_snapshot          = false
+  enable_performance_insights  = !local.lean
+  performance_insights_kms_key = !local.lean
 }
 
 module "dns" {
@@ -74,6 +86,8 @@ module "dns" {
   mail_from_domain   = module.ses.mail_from_domain
   alert_email        = var.alert_email
   region             = var.region
+  enable_dnssec      = !local.lean
+  enable_query_logs  = !local.lean
 }
 
 module "alb" {
@@ -95,8 +109,8 @@ module "observability" {
   name_prefix             = local.name_prefix
   environment             = local.environment
   alert_email             = var.alert_email
-  budget_limit_usd        = var.budget_limit_usd
-  log_retention_days      = 90
+  budget_limit_usd        = local.budget_limit
+  log_retention_days      = local.log_retention
   alb_arn_suffix          = module.alb.arn_suffix
   target_group_arn_suffix = module.alb.target_group_arn_suffix
   cluster_name            = local.cluster_name
@@ -112,16 +126,21 @@ module "ecs" {
   region                  = var.region
   account_id              = data.aws_caller_identity.current.account_id
   image                   = "${module.ecr.repository_url}:${var.image_tag}"
-  task_cpu                = var.task_cpu
-  task_memory             = var.task_memory
-  desired_count           = var.desired_count
+  task_cpu                = local.task_cpu
+  task_memory             = local.task_memory
+  desired_count           = local.desired_count
   app_subnet_ids          = module.network.app_subnet_ids
   app_security_group_id   = module.network.app_security_group_id
-  assign_public_ip        = false
+  assign_public_ip        = module.network.assign_public_ip
   target_group_arn        = module.alb.target_group_arn
   log_group_name          = module.observability.log_group_name
   log_group_arn           = module.observability.log_group_arn
-  secret_arns             = module.secrets.arns
+  secret_arns             = module.secrets.value_from
+  secret_iam_arns         = module.secrets.iam_arns
+  autoscaling_enabled     = local.lean
+  autoscaling_min         = 1
+  autoscaling_max         = 2
+  autoscaling_cpu_target  = 70
   ecr_repository_arn      = module.ecr.repository_arn
   ses_identity_arn        = module.ses.identity_arn
   mail_from               = local.mail_from

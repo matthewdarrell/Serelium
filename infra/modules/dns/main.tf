@@ -2,6 +2,9 @@ resource "aws_route53_zone" "this" {
   count = var.manage_zone ? 1 : 0
   name  = var.domain
 
+  #checkov:skip=CKV2_AWS_38:DNSSEC and its KMS key are created only when enable_dnssec is true (full prod). The key is about $1 per month. Lean leaves DNSSEC off, so no DS record is required at the registrar.
+  #checkov:skip=CKV2_AWS_39:Query logs are created only when enable_query_logs is true (full prod) and are kept 365 days. Lean leaves them off to avoid the ingest charge.
+
   tags = {
     Name = var.domain
   }
@@ -107,7 +110,7 @@ data "aws_partition" "current" {}
 # DNSSEC signing keys are asymmetric. AWS does not support automatic rotation
 # for ECC_NIST_P256 SIGN_VERIFY keys. Route 53 DNSSEC keys must live in us-east-1.
 resource "aws_kms_key" "dnssec" {
-  count                    = var.manage_zone ? 1 : 0
+  count                    = var.manage_zone && var.enable_dnssec ? 1 : 0
   description              = "DNSSEC signing key for ${var.domain}."
   customer_master_key_spec = "ECC_NIST_P256"
   key_usage                = "SIGN_VERIFY"
@@ -150,7 +153,7 @@ resource "aws_kms_key" "dnssec" {
 }
 
 resource "aws_route53_key_signing_key" "this" {
-  count                      = var.manage_zone ? 1 : 0
+  count                      = var.manage_zone && var.enable_dnssec ? 1 : 0
   hosted_zone_id             = aws_route53_zone.this[0].id
   key_management_service_arn = aws_kms_key.dnssec[0].arn
   # KSK names allow letters, digits, and underscores. Dots in the domain become underscores.
@@ -158,13 +161,13 @@ resource "aws_route53_key_signing_key" "this" {
 }
 
 resource "aws_route53_hosted_zone_dnssec" "this" {
-  count = var.manage_zone ? 1 : 0
+  count = var.manage_zone && var.enable_dnssec ? 1 : 0
 
   hosted_zone_id = aws_route53_key_signing_key.this[0].hosted_zone_id
 }
 
 resource "aws_cloudwatch_log_group" "dns_query" {
-  count = var.manage_zone ? 1 : 0
+  count = var.manage_zone && var.enable_query_logs ? 1 : 0
 
   name              = "/aws/route53/${var.domain}"
   retention_in_days = 365
@@ -177,7 +180,7 @@ resource "aws_cloudwatch_log_group" "dns_query" {
 }
 
 data "aws_iam_policy_document" "dns_query" {
-  count = var.manage_zone ? 1 : 0
+  count = var.manage_zone && var.enable_query_logs ? 1 : 0
 
   statement {
     actions = [
@@ -206,14 +209,14 @@ data "aws_iam_policy_document" "dns_query" {
 }
 
 resource "aws_cloudwatch_log_resource_policy" "dns_query" {
-  count = var.manage_zone ? 1 : 0
+  count = var.manage_zone && var.enable_query_logs ? 1 : 0
 
   policy_name     = "budget-route53-query"
   policy_document = data.aws_iam_policy_document.dns_query[0].json
 }
 
 resource "aws_route53_query_log" "this" {
-  count = var.manage_zone ? 1 : 0
+  count = var.manage_zone && var.enable_query_logs ? 1 : 0
 
   cloudwatch_log_group_arn = aws_cloudwatch_log_group.dns_query[0].arn
   zone_id                  = aws_route53_zone.this[0].zone_id

@@ -37,7 +37,7 @@ variable "desired_count" {
 
 variable "app_subnet_ids" {
   type        = list(string)
-  description = "Subnets for the tasks. Private unless the staging no-NAT variant is on."
+  description = "Subnets for the tasks. Public in lean (no NAT). Private in full."
 }
 
 variable "app_security_group_id" {
@@ -47,7 +47,7 @@ variable "app_security_group_id" {
 
 variable "assign_public_ip" {
   type        = bool
-  description = "True only for the staging no-NAT variant."
+  description = "True in lean so tasks reach the internet without a NAT. Ingress on 8080 stays limited to the load balancer security group."
   default     = false
 }
 
@@ -68,7 +68,12 @@ variable "log_group_arn" {
 
 variable "secret_arns" {
   type        = map(string)
-  description = "Secret ARNs keyed by database, stripe-secret, stripe-webhook, and admin-bootstrap."
+  description = "ECS valueFrom strings keyed by database, stripe-secret, stripe-webhook, and admin-bootstrap. Lean values include the JSON key suffix. Do not put these strings in an IAM resource list."
+}
+
+variable "secret_iam_arns" {
+  type        = list(string)
+  description = "Bare Secrets Manager ARNs for GetSecretValue and PutSecretValue. Never the JSON-key suffix."
 }
 
 variable "ecr_repository_arn" {
@@ -83,7 +88,7 @@ variable "ses_identity_arn" {
 
 variable "mail_from" {
   type        = string
-  description = "From address constrained on ses:SendEmail and set as Saas__Smtp__From."
+  description = "From address constrained on ses:SendEmail and ses:SendRawEmail. The task does not set an SMTP host, port, or password. The app sends with the SES API using the task role."
 }
 
 variable "public_base_url" {
@@ -109,6 +114,35 @@ variable "operator_principal_arns" {
 
 variable "allow_db_power" {
   type        = bool
-  description = "Allow rds:StopDBInstance and rds:StartDBInstance. Staging only."
+  description = "Allow rds:StopDBInstance and rds:StartDBInstance, and let the operator suspend ECS autoscaling. Staging only."
   default     = false
+}
+
+variable "autoscaling_enabled" {
+  type        = bool
+  description = "Lean attaches a CPU target-tracking policy. Full leaves the desired count fixed."
+  default     = false
+}
+
+variable "autoscaling_min" {
+  type        = number
+  description = "Minimum task count when autoscaling is on. 1 while serving. 0 when staging is parked."
+  default     = 1
+}
+
+variable "autoscaling_max" {
+  type        = number
+  description = "Maximum task count when autoscaling is on. 2 at launch. 0 when staging is parked, which also omits the tracking policy."
+  default     = 2
+
+  validation {
+    condition     = var.autoscaling_max >= var.autoscaling_min
+    error_message = "autoscaling_max must be greater than or equal to autoscaling_min."
+  }
+}
+
+variable "autoscaling_cpu_target" {
+  type        = number
+  description = "Target average CPU percent for the lean tracking policy."
+  default     = 70
 }
