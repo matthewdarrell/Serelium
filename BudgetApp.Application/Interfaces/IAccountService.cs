@@ -22,8 +22,15 @@ public interface IAccountService
 
     /// <summary>
     /// Sets <see cref="LoanAccount.LoanBalance"/> and rewrites <see cref="Account.Balance"/> to the negated principal.
+    /// Clears accrued interest and its as-of date, because that split is no longer known.
     /// </summary>
     Task<Account?> UpdateLoanPrincipalAsync(int accountId, decimal loanBalance);
+
+    /// <summary>
+    /// Derives principal and accrued interest from a payoff balance using daily simple interest
+    /// since the last payment day. APR 0 stores the payoff as principal and zero accrued interest.
+    /// </summary>
+    Task<Account?> UpdateLoanFromPayoffAsync(int accountId, decimal payoffBalance, DateTime asOf);
 
     Task DeleteAccountAsync(int id);
     Task<decimal> GetTotalBalanceAsync();

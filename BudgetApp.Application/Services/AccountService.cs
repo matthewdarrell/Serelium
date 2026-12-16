@@ -118,6 +118,29 @@ public class AccountService : IAccountService
             throw new InvalidOperationException("Account is not a loan.");
 
         loan.LoanBalance = loanBalance;
+        loan.AccruedInterest = null;
+        loan.BalanceAsOfDate = null;
+        AccountBalanceRules.ApplyLoanBalanceSemantics(loan);
+        return await UpdateAccountAsync(loan);
+    }
+
+    /// <summary>
+    /// Sets principal by backing daily simple interest out of a payoff balance.
+    /// Stores the accrued interest and the as-of date. Balance becomes the negated principal.
+    /// </summary>
+    public async Task<Account?> UpdateLoanFromPayoffAsync(int accountId, decimal payoffBalance, DateTime asOf)
+    {
+        var account = await GetAccountByIdAsync(accountId);
+        if (account == null)
+            return null;
+        if (account is not LoanAccount loan)
+            throw new InvalidOperationException("Account is not a loan.");
+
+        var (principal, accrued) = LoanAmortizationCalculator.PrincipalFromPayoff(
+            payoffBalance, loan.InterestRate, loan.PaymentDay, asOf);
+        loan.LoanBalance = principal;
+        loan.AccruedInterest = accrued;
+        loan.BalanceAsOfDate = DateTime.SpecifyKind(asOf.Date, DateTimeKind.Utc);
         AccountBalanceRules.ApplyLoanBalanceSemantics(loan);
         return await UpdateAccountAsync(loan);
     }
@@ -279,6 +302,11 @@ public class AccountService : IAccountService
             existingLoan.StartDate = incomingLoan.StartDate.HasValue
                 ? DateTime.SpecifyKind(incomingLoan.StartDate.Value, DateTimeKind.Utc)
                 : null;
+            existingLoan.AccruedInterest = incomingLoan.AccruedInterest;
+            existingLoan.BalanceAsOfDate = incomingLoan.BalanceAsOfDate.HasValue
+                ? DateTime.SpecifyKind(incomingLoan.BalanceAsOfDate.Value, DateTimeKind.Utc)
+                : null;
+            existingLoan.InterestMethod = LoanInterestMethods.Canonical(incomingLoan.InterestMethod);
             // Principal owed is LoanBalance. Balance stays the principal negated.
             AccountBalanceRules.ApplyLoanBalanceSemantics(existingLoan);
         }

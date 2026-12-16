@@ -66,6 +66,12 @@ public sealed class AccountWriteRequest : IValidatableObject
     public decimal? OriginalAmount { get; set; }
     public DateTime? StartDate { get; set; }
 
+    public decimal? AccruedInterest { get; set; }
+    public DateTime? BalanceAsOfDate { get; set; }
+
+    [MaxLength(20)]
+    public string? InterestMethod { get; set; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (ApiMapping.CanonicalAccountType(Type) == null)
@@ -76,6 +82,12 @@ public sealed class AccountWriteRequest : IValidatableObject
             yield return new ValidationResult("Original amount cannot be negative.", [nameof(OriginalAmount)]);
         if (StartDate is DateTime start && (start.Year < 1970 || start.Year > 2200))
             yield return new ValidationResult("Start date must be between 1970 and 2200.", [nameof(StartDate)]);
+        if (AccruedInterest is < 0)
+            yield return new ValidationResult("Accrued interest cannot be negative.", [nameof(AccruedInterest)]);
+        if (!BudgetApp.Application.Interfaces.LoanInterestMethods.IsAllowed(InterestMethod))
+            yield return new ValidationResult("Interest method must be Monthly or DailySimple.", [nameof(InterestMethod)]);
+        if (BalanceAsOfDate is DateTime asOf && (asOf.Year < 1970 || asOf.Year > 2200))
+            yield return new ValidationResult("Balance as-of date must be between 1970 and 2200.", [nameof(BalanceAsOfDate)]);
     }
 }
 
@@ -85,11 +97,19 @@ public sealed class UpdateBalanceRequest : IValidatableObject
     public decimal? CurrentBalance { get; set; }
     public decimal? StatementBalance { get; set; }
     public decimal? LoanBalance { get; set; }
+    public decimal? PayoffBalance { get; set; }
+    public DateTime? AsOf { get; set; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (Balance is null && CurrentBalance is null && StatementBalance is null && LoanBalance is null)
-            yield return new ValidationResult("Provide balance, currentBalance, statementBalance, or loanBalance.");
+        if (Balance is null && CurrentBalance is null && StatementBalance is null && LoanBalance is null && PayoffBalance is null)
+            yield return new ValidationResult("Provide balance, currentBalance, statementBalance, loanBalance, or payoffBalance.");
+        if (LoanBalance is not null && PayoffBalance is not null)
+            yield return new ValidationResult("Send loanBalance or payoffBalance, not both.");
+        if (PayoffBalance is < 0)
+            yield return new ValidationResult("Payoff balance cannot be negative.", [nameof(PayoffBalance)]);
+        if (AsOf is DateTime asOf && (asOf.Year < 1970 || asOf.Year > 2200))
+            yield return new ValidationResult("asOf must be between 1970 and 2200.", [nameof(AsOf)]);
     }
 }
 
@@ -124,6 +144,9 @@ public sealed class AccountResponse
     public int? PaymentAccountId { get; set; }
     public decimal? OriginalAmount { get; set; }
     public DateTime? StartDate { get; set; }
+    public decimal? AccruedInterest { get; set; }
+    public DateTime? BalanceAsOfDate { get; set; }
+    public string? InterestMethod { get; set; }
 }
 
 public sealed class LoanWarningResponse
@@ -138,6 +161,13 @@ public sealed class LoanSummaryResponse
     public string Name { get; set; } = "";
     public bool IsActive { get; set; }
     public decimal LoanBalance { get; set; }
+    public decimal Principal { get; set; }
+    public decimal AccruedInterest { get; set; }
+    public bool AccruedInterestEstimated { get; set; }
+    public DateTime? BalanceAsOfDate { get; set; }
+    public decimal PayoffBalance { get; set; }
+    public string? InterestMethod { get; set; }
+    public LoanNextPaymentResponse? NextPayment { get; set; }
     public decimal InterestRate { get; set; }
     public decimal MonthlyPayment { get; set; }
     public int PaymentDay { get; set; }
@@ -160,6 +190,14 @@ public sealed class LoanSummaryResponse
     public DateTime AsOf { get; set; }
 }
 
+public sealed class LoanNextPaymentResponse
+{
+    public DateTime Date { get; set; }
+    public decimal Amount { get; set; }
+    public decimal Interest { get; set; }
+    public decimal Principal { get; set; }
+}
+
 public sealed class LoanSchedulePaymentResponse
 {
     public int PaymentNumber { get; set; }
@@ -168,6 +206,16 @@ public sealed class LoanSchedulePaymentResponse
     public decimal InterestPortion { get; set; }
     public decimal PrincipalPortion { get; set; }
     public decimal RemainingBalance { get; set; }
+    public bool IsPast { get; set; }
+    public bool IsNext { get; set; }
+}
+
+public sealed class LoanScheduleHistoryResponse
+{
+    public decimal? OriginalScheduleExpectedPrincipal { get; set; }
+    public decimal? ActualPrincipal { get; set; }
+    public decimal? Difference { get; set; }
+    public string Note { get; set; } = "";
 }
 
 public sealed class LoanScheduleResponse
@@ -180,6 +228,10 @@ public sealed class LoanScheduleResponse
     public int? PaymentCount { get; set; }
     public decimal? TotalInterest { get; set; }
     public List<LoanSchedulePaymentResponse> Payments { get; set; } = new();
+    public List<LoanSchedulePaymentResponse> PastPayments { get; set; } = new();
+    public LoanScheduleHistoryResponse History { get; set; } = new();
+    public decimal? LifetimeInterestPaidEstimate { get; set; }
+    public string LifetimeInterestPaidNote { get; set; } = "";
 }
 
 public sealed class LoanScenarioResponse

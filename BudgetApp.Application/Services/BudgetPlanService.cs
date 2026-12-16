@@ -272,7 +272,9 @@ public class BudgetPlanService : IBudgetPlanService
                     CreatedDate = DateTime.UtcNow, BudgetPlanId = targetPlanId,
                     LoanBalance = loan.LoanBalance, MonthlyPayment = loan.MonthlyPayment,
                     InterestRate = loan.InterestRate, PaymentDay = loan.PaymentDay,
-                    OriginalAmount = loan.OriginalAmount, StartDate = loan.StartDate
+                    OriginalAmount = loan.OriginalAmount, StartDate = loan.StartDate,
+                    AccruedInterest = loan.AccruedInterest, BalanceAsOfDate = loan.BalanceAsOfDate,
+                    InterestMethod = loan.InterestMethod
                     // PaymentAccountId remapped in a second pass below
                 },
                 SavingsAccount sa => new SavingsAccount

@@ -198,6 +198,57 @@ public class LoanProjectionTests : IDisposable
         Assert.True(loanSummary.ProjectedBalance < 0);
     }
 
+    [Fact]
+    public async Task DailySimpleLoan_PostsPrincipalOnTheLoan_AndTheFullPaymentOnChecking()
+    {
+        var checking = await AddChecking("Bills", 50000m);
+        var loan = new LoanAccount
+        {
+            Name = "SoFi",
+            LoanBalance = 43001.19m,
+            Balance = -43001.19m,
+            MonthlyPayment = 1291.99m,
+            InterestRate = 13.58m,
+            PaymentDay = 5,
+            PaymentAccountId = checking.Id,
+            InterestMethod = LoanInterestMethods.DailySimple,
+            AccruedInterest = 159.99m,
+            BalanceAsOfDate = new DateTime(2026, 12, 15),
+            IsActive = true
+        };
+        await _unitOfWork.Accounts.AddAsync(loan);
+        await _unitOfWork.SaveChangesAsync();
+
+        var today = DateTime.UtcNow.Date;
+        var schedule = LoanAmortizationCalculator.Calculate(
+            loan.LoanBalance,
+            loan.MonthlyPayment,
+            loan.InterestRate,
+            loan.PaymentDay,
+            today,
+            interestMethod: loan.InterestMethod,
+            accruedInterest: loan.AccruedInterest,
+            balanceAsOfDate: loan.BalanceAsOfDate);
+        var windowStart = today.AddDays(-7);
+        var windowEnd = today.AddDays(100);
+        var expected = schedule.Payments
+            .Where(payment => payment.PaymentDate.Date >= windowStart && payment.PaymentDate.Date <= windowEnd)
+            .ToList();
+        Assert.NotEmpty(expected);
+        Assert.Equal(1291.99m, expected[0].PaymentAmount);
+
+        var checkingRows = LoanRows(await _projection.GetAccountProjectionAsync(checking.Id, 100));
+        var loanRows = LoanRows(await _projection.GetAccountProjectionAsync(loan.Id, 100));
+
+        Assert.Equal(expected.Select(payment => payment.PaymentDate.Date), loanRows.Select(row => row.Date.Date));
+        Assert.Equal(expected.Select(payment => payment.PrincipalPortion), loanRows.Select(row => row.Amount));
+        Assert.Equal(expected.Select(payment => -payment.PaymentAmount), checkingRows.Select(row => row.Amount));
+        Assert.Equal(loanRows.Select(row => row.Date), checkingRows.Select(row => row.Date));
+
+        var monthlyInterest = Math.Round(43001.19m * 13.58m / 100m / 12m, 2, MidpointRounding.AwayFromZero);
+        Assert.NotEqual(1291.99m - monthlyInterest, loanRows[0].Amount);
+    }
+
     private static List<ProjectionItem> LoanRows(IEnumerable<ProjectionItem> rows) =>
         rows.Where(row => row.Type == "Loan").OrderBy(row => row.Date).ToList();
 
