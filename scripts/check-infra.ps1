@@ -39,9 +39,21 @@ Invoke-Docker @(
 )
 
 Write-Host "== terraform validate =="
+# Terraform 1.9 validate does not accept -var. The default cost_profile is lean.
+# Both branches are in the configuration validate parses. Selecting full is the
+# commented cost_profile = "full" line in each terraform.tfvars.example.
 Invoke-TerraformValidate "/infra/bootstrap"
 Invoke-TerraformValidate "/infra/envs/staging"
 Invoke-TerraformValidate "/infra/envs/prod"
+foreach ($example in @(
+        (Join-Path $Infra "envs\staging\terraform.tfvars.example"),
+        (Join-Path $Infra "envs\prod\terraform.tfvars.example")
+    )) {
+    if (-not (Select-String -Path $example -Pattern 'cost_profile\s*=\s*"full"' -Quiet)) {
+        throw "missing commented cost_profile = `"full`" in $example"
+    }
+}
+Write-Host "full profile example is present in both terraform.tfvars.example files"
 
 Write-Host "== tflint =="
 & docker run --rm -v "${Infra}:/infra" -w /infra --entrypoint sh ghcr.io/terraform-linters/tflint:latest -c "tflint --init"
