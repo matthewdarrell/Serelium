@@ -70,9 +70,9 @@ Every slice keeps `Saas:Enabled` false by default. The full xUnit suite is run b
 
 **Files.**
 
-- `Dockerfile`. Multi-stage, as today. Add a non-root `USER` (the image's `$APP_UID`), a `HEALTHCHECK` against `http://127.0.0.1:8080/healthz`, and keep the data-protection directory creation so old personal volumes are not a surprise. Do not remove the personal compose file's ability to run.
-- `docker-compose.yml`. If the image user is now non-root, set `user: "0:0"` on the personal app service so the existing root-owned `dataprotection` volumes keep working. No other personal change. Do not start that file.
-- `docker-compose.saas.yml`. Project name `budget-saas-local`. Services and ports from the architecture doc (app 8095, Mailpit UI 8026, stripe-mock 12111, Postgres not published). `Saas__Enabled=true`, `Saas__MigrateOnStartup=true`, SMTP to Mailpit, Stripe base URL to stripe-mock, fake keys. No `budget_proxy` network. No volumes whose names start with `budget-prod` or `budget-staging`.
+- `Dockerfile.saas`. New file. Multi-stage, non-root `USER` (the image's `$APP_UID`), `HEALTHCHECK` against `http://127.0.0.1:8080/healthz`. Do not edit `Dockerfile`.
+- Do not edit `docker-compose.yml`. Personal prod and staging keep building the current image as root, with the file key ring. Do not start that file.
+- `docker-compose.saas.yml`. Project name `budget-saas-local`. Builds with `Dockerfile.saas`. Services and ports from the architecture doc (app 8095, Mailpit UI 8026, stripe-mock 12111, Postgres not published). `Saas__Enabled=true`, `Saas__MigrateOnStartup=true`, SMTP to Mailpit, Stripe base URL to stripe-mock, fake keys. No `budget_proxy` network. No volumes whose names start with `budget-prod` or `budget-staging`.
 
 **Tests and checks.**
 
@@ -93,6 +93,7 @@ Every slice keeps `Saas:Enabled` false by default. The full xUnit suite is run b
 - Variables for domain, price id, and secret ARNs. No default that is a real key, account id, or Matthew's email. Examples use `example.com` and `sk_test_fake_budget_saas` only as comments, not as values that would be applied.
 - IAM policies match the three roles in the architecture doc. Resource ARNs are scoped to the environment prefix.
 - RDS, ALB stickiness, idle timeout 4000, private tasks, single NAT, S3 and DynamoDB gateway endpoints, budget alarms, SES identity and DNS records.
+- Staging-only variable for the no-NAT public-subnet variant in the architecture cost section. Default off, so the baseline is still private subnets plus one NAT. Production does not expose the variable. HTTPS redirection in the app skips `/healthz`.
 - `scripts/check-all.ps1` runs, in order: the xUnit suite, `terraform fmt -check -recursive`, `terraform validate -backend=false` in bootstrap and both envs, tflint, checkov, and (after slice e) pytest. Tools that are not already on the machine run as `docker run --rm` with a `budget-saas-` name if a container name is required. The script does not start the personal stacks.
 
 **LocalStack.** Free LocalStack is used for the bootstrap module only: S3 bucket and DynamoDB lock table, and a Secrets Manager put/get round trip that proves the secret name prefix. It is not used for ECS, Fargate, ALB, ACM, Route 53, RDS, or SES. Those resources are checked with `terraform validate`, tflint, and checkov. The plan does not pretend a LocalStack apply is a staging environment.
@@ -113,7 +114,7 @@ Every slice keeps `Saas:Enabled` false by default. The full xUnit suite is run b
 **Files.**
 
 - Package under `ops/budgetops` (`pyproject.toml`, `budgetops/` module, `tests/`).
-- `docs/saas/RUNBOOK.md`. First-time apply (bootstrap, then the env), deploy, rollback, failed migration (service stays on the old task definition), snapshot and restore to a new instance, secret rotation through `secrets set`, and the SES sandbox limitation. The runbook tells the operator to use the CLI rather than the console.
+- `docs/saas/RUNBOOK.md`. First-time apply (bootstrap, then the env), deploy, rollback, failed migration (service stays on the old task definition), snapshot and restore to a new instance, secret rotation through `secrets set`, the SES sandbox limitation, and parking staging (`park` / `unpark`, including the 7-day RDS auto-start). The runbook tells the operator to use the CLI rather than the console. Prod has no park command.
 - `scripts/check-all.ps1` gains the pytest step.
 
 **Tests.** moto, no network.
@@ -122,6 +123,7 @@ Every slice keeps `Saas:Enabled` false by default. The full xUnit suite is run b
 - `rollback` updates the service to the previous revision and does not call a migration API.
 - `secrets set` reads stdin, calls `PutSecretValue`, and the captured stdout and logs do not contain the value.
 - `scale 0` fails without `--yes`.
+- `park` on prod exits non-zero and does not call stop or scale. `park` on staging scales to 0 and stops RDS. `unpark` starts RDS and then scales to 1.
 - `cost` calls Cost Explorer and prints the unblended total.
 - A command whose cluster name does not match `--env` exits non-zero before any mutating call.
 - `status`, `logs`, `db-snapshot`, and `list-snapshots` have one moto test each that asserts the right API and the right name prefix.
@@ -170,7 +172,7 @@ Personal stacks do not need any of the above.
 
 ## Risks
 
-**Personal image user.** Slice (c) switches the Dockerfile to non-root. The personal data-protection volumes were created by a root process. Forgetting `user: "0:0"` on the personal compose service would make the next personal rebuild fail to read the key ring and would sign everyone out, or crash. The slice pins root on that service and does not restart it.
+**Personal image stays put.** `Dockerfile` and `docker-compose.yml` are what Matthew's prod and staging build. Slice (c) adds `Dockerfile.saas` and `docker-compose.saas.yml` and does not edit those two personal files. A change to the personal image would be a separate decision.
 
 **Startup migrate on two tasks.** If hosted tasks migrated on boot, two tasks would race. The flag skips startup migrate and `budgetops deploy` runs one task. A manual `terraform apply` that rolls the service without the CLI would skip migrations. The runbook says the CLI is the deploy path. The service's task definition does not set `MigrateOnly`.
 
@@ -196,6 +198,6 @@ Personal stacks do not need any of the above.
 
 **Legal and pricing.** DRAFT terms and a placeholder price are not a launch. The admin page and the onboarding text should keep saying the price is configured, not quote a dollar amount the code invented.
 
-**Migration on the personal database.** Slices (a) and (b) add tables and nullable columns. The next personal `make staging-restart` applies them. That is intended and matches how schema ships today. A migration that backfills, renames, or tightens an existing constraint would violate "behaves exactly as now" and is out of scope. Review each migration for additive `Up` only.
+**Personal database migrate needs a go-ahead.** Slices (a) and (b) migrations are additive: new tables, and new columns that are nullable or defaulted. They do not backfill, rename, or tighten an existing constraint, and flag-off behaviour does not change. They still run on Matthew's personal database the next time he deploys personal staging or prod (`make staging-restart` / `make prod-restart`), because those stacks call `Migrate()` on startup. Do not deploy the personal stacks as part of this work. A personal deploy needs Matthew's go-ahead even though the migration is additive. Review each `Up` method for that rule before merging.
 
 **Secrets in logs and state.** `budgetops secrets set` and the webhook middleware are the two places a secret is in process memory. Tests assert stdout. Terraform state will still contain secret versions. The state bucket is the control. Do not commit `*.tfvars` with values, and do not read `.env.prod` or `.env.staging` into the SaaS compose file.

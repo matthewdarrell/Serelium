@@ -63,7 +63,7 @@ Blazor Server needs a long-lived WebSocket. The ALB idle timeout is 4000 seconds
 
 **Migration task.** The web service does not migrate when SaaS mode is on and `Saas:MigrateOnStartup` is false. `budgetops deploy` runs a one-off ECS task from the same image with `MigrateOnly=true`. That process runs the existing baseline guard and `Database.Migrate()`, then exits without starting Kestrel. The service rolls only after the task exits 0. Personal stacks never set that flag, so they keep migrating on startup.
 
-**Health.** `GET /healthz` is anonymous, is not under `/api/v1`, and is not an onboarding route. It runs `SELECT 1` and returns `200` with `{"status":"ok"}`. It returns 503 when the database is unreachable. It returns no tenant data, no version string that includes a secret, and no connection string. The ALB target group and the container `HEALTHCHECK` both use it.
+**Health.** `GET /healthz` is anonymous, is not under `/api/v1`, and is not an onboarding route. It runs `SELECT 1` and returns `200` with `{"status":"ok"}`. It returns 503 when the database is unreachable. It returns no tenant data, no version string that includes a secret, and no connection string. The ALB target group and the container `HEALTHCHECK` both use it. HTTPS redirection skips `/healthz`, because the ALB probes the task over HTTP and does not send `X-Forwarded-Proto`. A redirect there would mark healthy tasks unhealthy.
 
 ## SaaS flag and what it gates
 
@@ -264,14 +264,14 @@ ECS Fargate cluster per environment. Tasks in the private subnets, `assignPublic
 
 | Service | Image | Host port |
 |---|---|---|
-| App, `Saas:Enabled=true` | the repo Dockerfile | 8095 → 8080 |
+| App, `Saas:Enabled=true` | `Dockerfile.saas` (non-root, `HEALTHCHECK` on `/healthz`) | 8095 → 8080 |
 | Postgres 14 | `postgres:14-alpine` | not published |
 | Mailpit | `axllent/mailpit` | UI 8026 → 8025, SMTP only on the compose network |
 | stripe-mock | `stripe/stripe-mock` | 12111 → 12111 |
 
 The app's Stripe API base points at `http://stripe-mock:12111`. SMTP points at Mailpit. Secrets in that file are the fake values above. `Saas:MigrateOnStartup=true` for this one-container stack. Data-protection keys use the database, so the compose file does not need a key volume. Webhook signature tests still run in xUnit. A developer can also POST a fixture through the app if they compute the signature with the fake webhook secret.
 
-`docker-compose.yml` (personal) is unchanged, except one hardening note in slice (c): if the image default user becomes non-root, the personal compose file sets `user: "0:0"` so the existing root-owned key volumes keep working. That line is a behaviour-preserving pin, not a SaaS feature.
+`Dockerfile` and `docker-compose.yml` are the personal prod and staging build. Slice (c) does not modify them. The hosted image is `Dockerfile.saas`, and the local SaaS stack is `docker-compose.saas.yml` only. Personal volumes, the root process, and the file key ring stay as they are.
 
 ## Ops CLI
 
@@ -287,6 +287,8 @@ Python package at `ops/budgetops`. boto3. Credentials are the standard AWS chain
 | `list-snapshots` | List snapshots for that instance. |
 | `secrets set <name>` | Read the value from stdin or `--from-file`. Put it on the named secret. Do not print it. Optionally force a new deployment so tasks pick it up. |
 | `scale <n>` | Set desired count. Refuses 0 unless `--yes` is passed. |
+| `park` | Staging only. Sets ECS desired count to 0 and stops the RDS instance. Refuses `--env prod`. |
+| `unpark` | Staging only. Starts the RDS instance, waits until it is available, then sets desired count to 1. |
 | `cost` | Cost Explorer month-to-date for the environment's tag, unblended. |
 
 Unit tests use moto. They assert the deploy call order and that `secrets set` does not put the secret value in captured stdout. They do not open a network connection.
@@ -351,4 +353,26 @@ Add-ons, not in the totals:
 | RDS Multi-AZ, prod small | about $23.36 |
 | One interface endpoint in two zones | about $14.60, and it still does not replace the NAT |
 
-A Graviton (ARM) task at the same size is about 20 percent less compute. Phase 1 stays on x86 so the image matches the Dockerfile we already know how to build. Revisit after the app is up.
+A Graviton (ARM) task at the same size is about 20 percent less compute. Phase 1 stays on x86 so `Dockerfile.saas` matches the aspnet image we already know how to build. The personal `Dockerfile` is not part of that image. Revisit ARM after the app is up.
+
+### Cheaper staging
+
+The baseline table above stays the running-staging estimate. Two optional ways to spend less, neither of which changes production.
+
+**Park staging.** `budgetops park` sets the ECS desired count to 0 and stops RDS. `budgetops unpark` starts the database and puts one task back. AWS starts a stopped RDS instance on its own after **7 days**, so a parked database left alone begins charging the instance line again. Someone has to park it once more, or leave it running. While it is parked and idle, Fargate and the RDS instance hours drop off. What remains:
+
+| Line that keeps billing | Monthly |
+|---|---:|
+| NAT gateway hours | $32.85 |
+| NAT public IPv4 | $3.65 |
+| ALB hours | $16.43 |
+| ALB public IPv4 (2 zones) | $7.30 |
+| RDS gp3 storage (20 GB, billed while stopped) | $2.30 |
+| Secrets Manager (4) | $1.60 |
+| **Parked staging** | **$64.13** |
+
+NAT plus the ALB are about $60 of that. Parking does not remove them. Data-processing, LCU, and log lines are about zero with no traffic. Snapshots and the automated backup retention still exist. This is an operator action, not a Terraform default. Production has no park command.
+
+**Staging without a NAT.** A staging-only variant puts the task in the public subnets with `assignPublicIp` true, and no NAT gateway. The task security group still allows port 8080 only from the ALB security group, not from the internet. Outbound traffic (image pulls, Stripe, SES) uses the internet gateway. Against the baseline staging total of $97.50, drop the NAT lines ($32.85 + $3.65 + $0.23) and add one task public IPv4 ($3.65). That staging total is about **$64.42** per month while it is running. Parked as well, the NAT lines are already gone, so the remaining fixed cost is the ALB ($23.73), storage ($2.30), and secrets ($1.60), about **$28**.
+
+Trade-off. The task has a public address. A security-group mistake exposes the app port directly, and the instance is one hop from the internet instead of behind a private subnet. Production stays on private subnets and the single NAT. The Terraform flag for this variant defaults to off. The baseline table is the one to quote unless Matthew chooses the variant.
