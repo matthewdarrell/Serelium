@@ -19,7 +19,10 @@ public static class OnboardingCatalog
         "fixedRemaining: decimal. flexibleRemaining: decimal. paymentsPending: decimal. " +
         "loanBalance: decimal (principal owed). monthlyPayment: decimal. interestRate: decimal 0-999.99. loanPaymentDay: int 1-31 default 1. " +
         "paymentAccountId: int? (loan funding account). originalAmount: decimal? >= 0 (optional original principal). " +
-        "startDate: date? year 1970-2200 (optional; the first original payment is the payment day strictly after this date).";
+        "startDate: date? year 1970-2200 (optional; the first original payment is the payment day strictly after this date). " +
+        "accruedInterest: decimal? >= 0 (interest already earned on the principal; not a plan-overlay field). " +
+        "balanceAsOfDate: date? year 1970-2200 (when accruedInterest was measured; not a plan-overlay field). " +
+        "interestMethod: string? Monthly or DailySimple (null or Monthly = APR/12 each period; DailySimple = APR/365 times actual days; not a plan-overlay field).";
 
     private const string ExpenseBody =
         "name: string required max 100. description: string? max 500. amount: decimal (positive magnitude). startDate: date required. endDate: date?. " +
@@ -129,14 +132,14 @@ public static class OnboardingCatalog
                 AccountBody,
                 "200 account, 404, or 400."),
             R("PATCH", "/accounts/{id}",
-                "Change only JSON properties that are present. Explicit null clears a nullable field. Type cannot change.",
+                "Change only JSON properties that are present. Explicit null clears a nullable field. Type cannot change. A plan-context body that includes originalAmount, startDate, accruedInterest, balanceAsOfDate, or interestMethod is 400: set those on the real loan.",
                 "none",
                 "Any subset of the POST body. See gotchas for nulls.",
                 "200 account, 404, or 400."),
             R("PUT", "/accounts/{id}/balance",
-                "Update the reported balance through AccountBalanceRules. Cash: balance. Card: currentBalance (and statementBalance only when you mean the frozen statement). Loan: loanBalance.",
+                "Update the reported balance through AccountBalanceRules. Cash: balance. Card: currentBalance (and statementBalance only when you mean the frozen statement). Loan: loanBalance sets principal and clears accrued interest and the as-of date, or payoffBalance backs principal out of the payoff (optional asOf, default today). Send one of those loan fields, not both. Agents syncing a loan from Plaid send payoffBalance, never loanBalance, because the provider balance includes accrued interest. The back-out uses the daily formula for every interest method. APR 0 sets principal equal to the payoff. A plan-context payoffBalance is 400.",
                 "none",
-                "At least one of balance: decimal?, currentBalance: decimal?, statementBalance: decimal?, loanBalance: decimal?. Daily sync: cash balance, card currentBalance, loan loanBalance. Do not send statementBalance from a bank sync.",
+                "At least one of balance: decimal?, currentBalance: decimal?, statementBalance: decimal?, loanBalance: decimal?, payoffBalance: decimal? >= 0. asOf: date? year 1970-2200, used with payoffBalance. Do not send statementBalance from a bank sync. Do not send both loanBalance and payoffBalance.",
                 "200 account, 404, or 400."),
             R("GET", "/accounts/{id}/amortization",
                 "Legacy loan amortization list from the shared calculator. Not plan-overlay aware. maxPayments still truncates this route. 400 if the account is not a loan. Prefer GET /loans/{id}/schedule for the full remaining term.",
@@ -149,15 +152,15 @@ public static class OnboardingCatalog
                 "none",
                 "200 array of loan summaries."),
             R("GET", "/loans/{id}/summary",
-                "One loan: balance left, APR, payment, paying account, next payment, payoff, payments left, interest left, total left, original amount, start date, percent paid off, interest-this-year estimate, warnings. 404 for a non-loan or another workspace.",
+                "One loan: principal, accrued interest (and whether it is estimated), as-of date, payoff balance, interest method, nextPayment {date, amount, interest, principal}, APR, payment, paying account, payoff date, payments left, interest left, total left, original amount, start date, percent paid off, interest-this-year estimate, warnings. 404 for a non-loan or another workspace.",
                 "none",
                 "none",
                 "200 loan summary, or 404."),
             R("GET", "/loans/{id}/schedule",
-                "Full remaining amortization. Safety cap of 1200 payments is the only truncation. neverPaysOff and hitSafetyCap explain a schedule that does not reach zero.",
+                "payments stays the remaining amortization from the current principal. pastPayments are original-schedule rows on or before as-of (estimates). history is expected principal versus actual principal. lifetimeInterestPaidEstimate sums interest on the past rows and is an estimate, not posted payments. includePast=false omits pastPayments and still returns history and the lifetime estimate. Safety cap of 1200 payments is the only truncation.",
+                "includePast: bool default true.",
                 "none",
-                "none",
-                "200 { loanId, asOf, neverPaysOff, hitSafetyCap, payoffDate, paymentCount, totalInterest, payments }, or 404."),
+                "200 { loanId, asOf, neverPaysOff, hitSafetyCap, payoffDate, paymentCount, totalInterest, payments, pastPayments, history, lifetimeInterestPaidEstimate, lifetimeInterestPaidNote }, or 404."),
             R("GET", "/loans/{id}/what-if",
                 "Extra-payment comparison. The lump sum is applied to principal immediately on as-of, before the next payment's interest. Interest saved and months saved are null unless both the baseline and the scenario pay off.",
                 "extraMonthly: decimal >= 0 default 0. lumpSum: decimal >= 0 default 0.",
