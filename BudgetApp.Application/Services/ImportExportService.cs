@@ -120,8 +120,13 @@ public class ImportExportService : IImportExportService
                 {
                     creditCard.LastStatementDate = DateTime.SpecifyKind(creditCard.LastStatementDate.Value, DateTimeKind.Utc);
                 }
-                if (account is LoanAccount importedLoan && importedLoan.StartDate.HasValue)
-                    importedLoan.StartDate = DateTime.SpecifyKind(importedLoan.StartDate.Value, DateTimeKind.Utc);
+                if (account is LoanAccount importedLoan)
+                {
+                    importedLoan.StartDate = ToUtc(importedLoan.StartDate);
+                    importedLoan.FirstPaymentDate = ToUtc(importedLoan.FirstPaymentDate);
+                    importedLoan.MaturityDate = ToUtc(importedLoan.MaturityDate);
+                    importedLoan.BalanceAsOfDate = ToUtc(importedLoan.BalanceAsOfDate);
+                }
 
                 await _unitOfWork.Accounts.AddAsync(account);
                 await _unitOfWork.SaveChangesAsync(); // Save to get new ID
@@ -225,6 +230,9 @@ public class ImportExportService : IImportExportService
             throw;
         }
     }
+
+    private static DateTime? ToUtc(DateTime? value) =>
+        value.HasValue ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc) : null;
 
     private async Task ClearAllDataAsync()
     {

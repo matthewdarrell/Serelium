@@ -278,7 +278,23 @@
                                 <div class="mb-3">
                                     <label class="form-label">Start Date</label>
                                     <input type="date" class="form-control" @bind="editingLoan.StartDate" />
-                                    <div class="form-text">Optional. First payment is the payment day after this date.</div>
+                                    <div class="form-text">Optional. When first payment is blank, the first payment is the payment day at least one full month later.</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">First Payment Date</label>
+                                    <input type="date" class="form-control" @bind="editingLoan.FirstPaymentDate" />
+                                    <div class="form-text">Optional. Leave blank to derive it from the start date.</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Maturity Date</label>
+                                    <input type="date" class="form-control" @bind="editingLoan.MaturityDate" />
+                                    <div class="form-text">Optional. The payment on this date is the last one and pays the remaining principal plus that period's interest.</div>
                                 </div>
                             </div>
                         </div>
@@ -356,6 +372,10 @@
                             <div class="col-md-3"><small class="text-muted">Payment</small><div>@loanSummary.MonthlyPayment.ToString("C") on day @loanSummary.PaymentDay</div></div>
                             <div class="col-md-3"><small class="text-muted">Paying account</small><div>@(loanSummary.PaymentAccountName ?? "None")</div></div>
                         </div>
+                        @if (loanSummary.FinalPayment is { } finalPayment)
+                        {
+                            <div class="alert alert-success">Final payment @finalPayment.Amount.ToString("C") on @finalPayment.Date.ToString("MMMM d, yyyy")</div>
+                        }
                         <div class="row mb-3">
                             <div class="col-md-3"><small class="text-muted">Next payment</small><div>@(loanSummary.NextPaymentDate?.ToString("MM/dd/yyyy") ?? "—")</div></div>
                             <div class="col-md-3"><small class="text-muted">Payoff</small><div>@(loanSummary.PayoffDate?.ToString("MM/dd/yyyy") ?? "Does not pay off")</div></div>
@@ -440,7 +460,13 @@
                                                 <td>@payment.PaymentAmount.ToString("C")</td>
                                                 <td>@payment.PrincipalPortion.ToString("C")</td>
                                                 <td>@payment.InterestPortion.ToString("C")</td>
-                                                <td>@payment.RemainingBalance.ToString("C")</td>
+                                                <td>
+                                                    @payment.RemainingBalance.ToString("C")
+                                                    @if (payment.BalanceAdjustment is decimal adjustment)
+                                                    {
+                                                        <div class="small">Adjustment @adjustment.ToString("C")</div>
+                                                    }
+                                                </td>
                                             </tr>
                                         }
                                         @if (loanSchedule.PastPayments.Count > 0)
@@ -594,6 +620,8 @@
             PaymentAccountId = loan.PaymentAccountId,
             OriginalAmount = loan.OriginalAmount,
             StartDate = loan.StartDate,
+            FirstPaymentDate = loan.FirstPaymentDate,
+            MaturityDate = loan.MaturityDate,
             AccruedInterest = loan.AccruedInterest,
             BalanceAsOfDate = loan.BalanceAsOfDate,
             InterestMethod = loan.InterestMethod,
@@ -614,7 +642,8 @@
             return;
         var asOf = editingLoan.BalanceAsOfDate ?? DateTime.Today;
         var split = LoanAmortizationCalculator.PrincipalFromPayoff(
-            payoff, editingLoan.InterestRate, editingLoan.PaymentDay, asOf);
+            payoff, editingLoan.InterestRate, editingLoan.PaymentDay, asOf,
+            editingLoan.StartDate, editingLoan.FirstPaymentDate);
         editingLoan.LoanBalance = split.Principal;
         editingLoan.AccruedInterest = split.Accrued;
         editingLoan.BalanceAsOfDate = asOf;
@@ -640,6 +669,8 @@
             editingLoan.Id);
         loanSaveError ??= LoanAmortizationCalculator.ValidateAccrual(
             editingLoan.AccruedInterest, editingLoan.InterestMethod, editingLoan.BalanceAsOfDate);
+        loanSaveError ??= LoanAmortizationCalculator.ValidateScheduleDates(
+            editingLoan.StartDate, editingLoan.FirstPaymentDate, editingLoan.MaturityDate, editingLoan.PaymentDay);
         if (loanSaveError != null)
             return;
 
@@ -649,6 +680,10 @@
             AccountBalanceRules.ApplyLoanBalanceSemantics(editingLoan);
             if (editingLoan.StartDate.HasValue)
                 editingLoan.StartDate = DateTime.SpecifyKind(editingLoan.StartDate.Value, DateTimeKind.Utc);
+            if (editingLoan.FirstPaymentDate.HasValue)
+                editingLoan.FirstPaymentDate = DateTime.SpecifyKind(editingLoan.FirstPaymentDate.Value, DateTimeKind.Utc);
+            if (editingLoan.MaturityDate.HasValue)
+                editingLoan.MaturityDate = DateTime.SpecifyKind(editingLoan.MaturityDate.Value, DateTimeKind.Utc);
             if (editingLoan.BalanceAsOfDate.HasValue)
                 editingLoan.BalanceAsOfDate = DateTime.SpecifyKind(editingLoan.BalanceAsOfDate.Value, DateTimeKind.Utc);
             editingLoan.InterestMethod = LoanInterestMethods.Canonical(editingLoan.InterestMethod);
@@ -727,7 +762,8 @@
     {
         var accrual = LoanAmortizationCalculator.DescribeAccrual(
             loan.LoanBalance, loan.InterestRate, loan.PaymentDay, DateTime.UtcNow,
-            loan.InterestMethod, loan.AccruedInterest, loan.BalanceAsOfDate);
+            loan.InterestMethod, loan.AccruedInterest, loan.BalanceAsOfDate,
+            loan.StartDate, loan.FirstPaymentDate);
         return LoanAmortizationCalculator.FormatBalances(accrual);
     }
 

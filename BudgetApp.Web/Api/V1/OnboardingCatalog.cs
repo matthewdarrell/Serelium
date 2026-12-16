@@ -19,10 +19,12 @@ public static class OnboardingCatalog
         "fixedRemaining: decimal. flexibleRemaining: decimal. paymentsPending: decimal. " +
         "loanBalance: decimal (principal owed). monthlyPayment: decimal. interestRate: decimal 0-999.99. loanPaymentDay: int 1-31 default 1. " +
         "paymentAccountId: int? (loan funding account). originalAmount: decimal? >= 0 (optional original principal). " +
-        "startDate: date? year 1970-2200 (optional; the first original payment is the payment day strictly after this date). " +
+        "startDate: date? year 1970-2200 (optional). " +
+        "firstPaymentDate: date? year 1970-2200 (optional; must be after startDate; when blank, the first payment is the payment day at least one full month after startDate; not a plan-overlay field). " +
+        "maturityDate: date? year 1970-2200 (optional; on or after the first payment; the payment on this date is the last one and equals remaining principal plus that period's interest; not a plan-overlay field). " +
         "accruedInterest: decimal? >= 0 (interest already earned on the principal; not a plan-overlay field). " +
         "balanceAsOfDate: date? year 1970-2200 (when accruedInterest was measured; not a plan-overlay field). " +
-        "interestMethod: string? Monthly or DailySimple (null or Monthly = APR/12 each period; DailySimple = APR/365 times actual days; not a plan-overlay field).";
+        "interestMethod: string? Monthly or DailySimple (null or Monthly = APR/12 each period; DailySimple = actual/actual, each day 1/365 or 1/366 of its calendar year; not a plan-overlay field).";
 
     private const string ExpenseBody =
         "name: string required max 100. description: string? max 500. amount: decimal (positive magnitude). startDate: date required. endDate: date?. " +
@@ -132,7 +134,7 @@ public static class OnboardingCatalog
                 AccountBody,
                 "200 account, 404, or 400."),
             R("PATCH", "/accounts/{id}",
-                "Change only JSON properties that are present. Explicit null clears a nullable field. Type cannot change. A plan-context body that includes originalAmount, startDate, accruedInterest, balanceAsOfDate, or interestMethod is 400: set those on the real loan.",
+                "Change only JSON properties that are present. Explicit null clears a nullable field. Type cannot change. A plan-context body that includes originalAmount, startDate, accruedInterest, balanceAsOfDate, interestMethod, firstPaymentDate, or maturityDate is 400: set those on the real loan.",
                 "none",
                 "Any subset of the POST body. See gotchas for nulls.",
                 "200 account, 404, or 400."),
@@ -152,12 +154,12 @@ public static class OnboardingCatalog
                 "none",
                 "200 array of loan summaries."),
             R("GET", "/loans/{id}/summary",
-                "One loan: principal, accrued interest (and whether it is estimated), as-of date, payoff balance, interest method, nextPayment {date, amount, interest, principal}, APR, payment, paying account, payoff date, payments left, interest left, total left, original amount, start date, percent paid off, interest-this-year estimate, warnings. 404 for a non-loan or another workspace.",
+                "One loan: principal, accrued interest (and whether it is estimated), as-of date, payoff balance, interest method, nextPayment {date, amount, interest, principal}, finalPayment {date, amount}, effective firstPaymentDate, firstPaymentDateStored, maturityDate, APR, payment, paying account, payoff date, payments left, interest left, total left, original amount, start date, percent paid off, interest-this-year estimate, warnings. 404 for a non-loan or another workspace.",
                 "none",
                 "none",
                 "200 loan summary, or 404."),
             R("GET", "/loans/{id}/schedule",
-                "payments stays the remaining amortization from the current principal. pastPayments are original-schedule rows on or before as-of (estimates). history is expected principal versus actual principal. lifetimeInterestPaidEstimate sums interest on the past rows and is an estimate, not posted payments. includePast=false omits pastPayments and still returns history and the lifetime estimate. Safety cap of 1200 payments is the only truncation.",
+                "payments stays the remaining amortization from the current principal. pastPayments are original-schedule rows on or before as-of (estimates). When the simulated principal differs from the actual principal by more than $0.01, the last past row shows the actual principal and balanceAdjustment. history includes originalScheduleExpectedPrincipal, actualPrincipal, difference, adjustmentApplied, and note. A maturity date stops the schedule and makes that date's payment the final one. lifetimeInterestPaidEstimate sums interest on the past rows and is an estimate, not posted payments. includePast=false omits pastPayments and still returns history and the lifetime estimate. Safety cap of 1200 payments is the only truncation.",
                 "includePast: bool default true.",
                 "none",
                 "200 { loanId, asOf, neverPaysOff, hitSafetyCap, payoffDate, paymentCount, totalInterest, payments, pastPayments, history, lifetimeInterestPaidEstimate, lifetimeInterestPaidNote }, or 404."),

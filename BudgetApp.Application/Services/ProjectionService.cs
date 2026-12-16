@@ -676,8 +676,9 @@ public class ProjectionService : IProjectionService
         // still builds the same expense, income, and transfer rows as before.
         // Loan-side amount is +principal. The account balance starts at -LoanBalance,
         // so the running balance after each payment equals -remaining balance.
-        // The paying account, when active, is debited the full payment (the final
-        // payment is the smaller rounded amount). A credit-card paying account is a
+        // The paying account, when active, is debited the scheduled payment. The final
+        // payment is remaining principal plus that period's interest, so it can be
+        // smaller than the regular payment or larger on a maturity date. A credit-card paying account is a
         // normal negative charge: debt increases because debt -= amount.
         // Skip (any Loan exception for that date with no amount) drops both sides.
         // Lock replaces both magnitudes with the locked amount and does not
@@ -692,6 +693,9 @@ public class ProjectionService : IProjectionService
         var loanAsOf = DateTime.UtcNow.Date;
         foreach (var loan in loans)
         {
+            var first = LoanAmortizationCalculator.EffectiveFirstPayment(
+                loan.StartDate, loan.FirstPaymentDate, loan.PaymentDay).Date;
+            DateTime? futureFirst = first is DateTime due && due > loanAsOf ? due : null;
             var schedule = LoanAmortizationCalculator.Calculate(
                 loan.LoanBalance,
                 loan.MonthlyPayment,
@@ -700,7 +704,10 @@ public class ProjectionService : IProjectionService
                 loanAsOf,
                 interestMethod: loan.InterestMethod,
                 accruedInterest: loan.AccruedInterest,
-                balanceAsOfDate: loan.BalanceAsOfDate);
+                balanceAsOfDate: loan.BalanceAsOfDate,
+                maturityDate: loan.MaturityDate,
+                firstPaymentDate: futureFirst,
+                accrualStart: futureFirst is not null ? loan.StartDate : null);
 
             Account? paying = null;
             if (loan.PaymentAccountId is int payId && payId != loan.Id)

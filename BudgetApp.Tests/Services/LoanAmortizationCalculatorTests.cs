@@ -203,17 +203,18 @@ public class LoanAmortizationCalculatorTests
     [Fact]
     public void InterestThisYear_SumsPaymentsOnOrBeforeAsOf()
     {
+        // Start 2026-01-01, payment day 15: the first payment is one full month later, 2026-02-15.
         var included = LoanAmortizationCalculator.EstimateInterestPaidThisYear(
-            10000m, new DateTime(2026, 1, 1), 193.33m, 6m, 15, new DateTime(2026, 1, 20));
+            10000m, new DateTime(2026, 1, 1), 193.33m, 6m, 15, new DateTime(2026, 2, 20));
         Assert.Equal(50.00m, included.Amount);
         Assert.Equal(LoanAmortizationCalculator.InterestEstimateNote, included.Note);
 
         var onTheDay = LoanAmortizationCalculator.EstimateInterestPaidThisYear(
-            10000m, new DateTime(2026, 1, 1), 193.33m, 6m, 15, new DateTime(2026, 1, 15));
+            10000m, new DateTime(2026, 1, 1), 193.33m, 6m, 15, new DateTime(2026, 2, 15));
         Assert.Equal(50.00m, onTheDay.Amount);
 
         var before = LoanAmortizationCalculator.EstimateInterestPaidThisYear(
-            10000m, new DateTime(2026, 1, 1), 193.33m, 6m, 15, new DateTime(2026, 1, 14));
+            10000m, new DateTime(2026, 1, 1), 193.33m, 6m, 15, new DateTime(2026, 2, 14));
         Assert.Equal(0m, before.Amount);
         Assert.Equal(LoanAmortizationCalculator.InterestEstimateNote, before.Note);
 
@@ -243,23 +244,19 @@ public class LoanAmortizationCalculatorTests
     }
 
     [Fact]
-    public void Drift_UsesTheGreaterOfFiftyDollarsAndTwoPercent()
+    public void Drift_WarnsWhenThePrincipalDiffersByMoreThanFiveDollars()
     {
-        var insidePercent = Drift(stored: 10200m, original: 10000m);
-        var outsidePercent = Drift(stored: 10200.01m, original: 10000m);
-        Assert.False(insidePercent.IsDrift);
-        Assert.Equal(200m, insidePercent.Threshold);
-        Assert.True(outsidePercent.IsDrift);
+        var exactlyFive = Drift(stored: 10005m, original: 10000m);
+        var justOver = Drift(stored: 10005.01m, original: 10000m);
+        Assert.False(exactlyFive.IsDrift);
+        Assert.Equal(LoanAmortizationCalculator.DriftTolerance, exactlyFive.Threshold);
+        Assert.True(justOver.IsDrift);
 
-        var insideFloor = Drift(stored: 1050m, original: 1000m);
-        var outsideFloor = Drift(stored: 1050.01m, original: 1000m);
-        Assert.False(insideFloor.IsDrift);
-        Assert.Equal(50m, insideFloor.Threshold);
-        Assert.True(outsideFloor.IsDrift);
-
-        var below = Drift(stored: 9799.99m, original: 10000m);
-        Assert.True(below.IsDrift);
-        Assert.Equal(10000m, below.ExpectedBalance);
+        var exactlyFiveLower = Drift(stored: 9995m, original: 10000m);
+        var justUnder = Drift(stored: 9994.99m, original: 10000m);
+        Assert.False(exactlyFiveLower.IsDrift);
+        Assert.True(justUnder.IsDrift);
+        Assert.Equal(10000m, justUnder.ExpectedBalance);
     }
 
     [Fact]
@@ -317,7 +314,8 @@ public class LoanAmortizationCalculatorTests
         var drift = LoanAmortizationCalculator.BuildWarnings(
             10200.01m, 193.33m, 6m, 15, 4,
             10000m, new DateTime(2026, 6, 1), new DateTime(2026, 1, 10));
-        Assert.Contains(drift, w => w.Code == LoanWarningCodes.BalanceDrift && w.Message.Contains("10200.01") && w.Message.Contains("10000.00"));
+        Assert.Contains(drift, w => w.Code == LoanWarningCodes.BalanceDrift
+            && w.Message == "Your actual principal is $200.01 higher than the original schedule expects ($10,200.01 vs $10,000.00).");
         Assert.DoesNotContain(drift, w => w.Code == LoanWarningCodes.MissingPaymentAccount);
     }
 
@@ -367,9 +365,10 @@ public class LoanAmortizationCalculatorTests
         Assert.Equal(0m, result.Payments[^1].RemainingBalance);
         Assert.Equal(result.Payments[^1].PrincipalPortion + result.Payments[^1].InterestPortion, result.Payments[^1].PaymentAmount);
         Assert.True(result.PaysOff);
-        Assert.Equal(new DateTime(2030, 7, 5), result.PayoffDate);
-        Assert.Equal(43, result.PaymentCount);
-        Assert.Equal(11274.70m, result.TotalInterest);
+        Assert.Equal(new DateTime(2030, 6, 5), result.PayoffDate);
+        Assert.Equal(42, result.PaymentCount);
+        Assert.Equal(1291.29m, result.Payments[^1].PaymentAmount);
+        Assert.Equal(11261.69m, result.TotalInterest);
 
         var withAccrued = LoanAmortizationCalculator.Calculate(
             SoFiPrincipal, SoFiPayment, SoFiApr, 5, SoFiAsOf,
@@ -440,18 +439,24 @@ public class LoanAmortizationCalculatorTests
             LoanInterestMethods.DailySimple,
             159.99m, SoFiAsOf);
 
-        Assert.Equal(new DateTime(2025, 6, 5), history.PastPayments[0].PaymentDate);
+        Assert.Equal(new DateTime(2025, 7, 5), history.PastPayments[0].PaymentDate);
+        Assert.Equal(666.72m, history.PastPayments[0].InterestPortion);
+        Assert.Equal(625.27m, history.PastPayments[0].PrincipalPortion);
+        Assert.Equal(55374.73m, history.PastPayments[0].RemainingBalance);
         Assert.All(history.PastPayments, payment => Assert.True(payment.IsPast));
         Assert.Equal(new DateTime(2026, 12, 5), history.PastPayments[^1].PaymentDate);
-        Assert.Equal(19, history.PastPayments.Count);
+        Assert.Equal(488.93m, history.PastPayments[^1].InterestPortion);
+        Assert.Equal(803.06m, history.PastPayments[^1].PrincipalPortion);
+        Assert.Equal(43001.19m, history.PastPayments[^1].RemainingBalance);
+        Assert.Null(history.PastPayments[^1].BalanceAdjustment);
+        Assert.Equal(18, history.PastPayments.Count);
         Assert.True(history.Remaining.Payments[0].IsNext);
         Assert.DoesNotContain(history.Remaining.Payments.Skip(1), payment => payment.IsNext);
         Assert.Equal(SoFiPrincipal, history.ActualPrincipal);
-        Assert.Equal(41419.37m, history.OriginalScheduleExpectedPrincipal);
-        Assert.Equal(1581.82m, history.Difference);
-        Assert.Contains("Original schedule expected $41,419.37", history.Note);
-        Assert.Contains("actual principal is $43,001.19", history.Note);
-        Assert.Contains("$1,581.82 more", history.Note);
+        Assert.Equal(43001.19m, history.OriginalScheduleExpectedPrincipal);
+        Assert.Equal(0m, history.Difference);
+        Assert.Null(history.AdjustmentApplied);
+        Assert.Contains("reproduce the actual principal", history.Note);
         Assert.Contains("Past rows are estimates", history.Note);
         Assert.Equal(history.PastPayments.Sum(payment => payment.InterestPortion), history.LifetimeInterestPaidEstimate);
 
@@ -490,6 +495,204 @@ public class LoanAmortizationCalculatorTests
             LoanInterestMethods.DailySimple);
         Assert.False(stillPrincipal.IsDrift);
         Assert.NotEqual(payoffWouldDiffer, stillPrincipal.ExpectedBalance);
+    }
+
+    [Fact]
+    public void DailySimple_SoFiEndToEnd_AnchorsPastRowsAndMaturesOnTheFinalPayment()
+    {
+        var start = new DateTime(2025, 6, 3);
+        var maturity = new DateTime(2030, 6, 5);
+        var history = LoanAmortizationCalculator.BuildHistory(
+            SoFiPrincipal, SoFiPayment, SoFiApr, 5, SoFiAsOf,
+            56000m, start,
+            LoanInterestMethods.DailySimple,
+            159.99m, SoFiAsOf,
+            includePast: true,
+            firstPaymentDate: null,
+            maturityDate: maturity);
+
+        var first = history.PastPayments[0];
+        Assert.Equal(new DateTime(2025, 7, 5), first.PaymentDate);
+        Assert.Equal(666.72m, first.InterestPortion);
+        Assert.Equal(625.27m, first.PrincipalPortion);
+        Assert.Equal(55374.73m, first.RemainingBalance);
+
+        Assert.Equal(18, history.PastPayments.Count);
+        var row18 = history.PastPayments[17];
+        Assert.Equal(new DateTime(2026, 12, 5), row18.PaymentDate);
+        Assert.Equal(488.93m, row18.InterestPortion);
+        Assert.Equal(803.06m, row18.PrincipalPortion);
+        Assert.Equal(43001.19m, row18.RemainingBalance);
+        Assert.Null(row18.BalanceAdjustment);
+        Assert.Null(history.AdjustmentApplied);
+        Assert.Equal(0m, history.Difference);
+
+        var drift = LoanAmortizationCalculator.BuildWarnings(
+            SoFiPrincipal, SoFiPayment, SoFiApr, 5, 4,
+            56000m, start, SoFiAsOf,
+            interestMethod: LoanInterestMethods.DailySimple,
+            firstPaymentDate: null,
+            maturityDate: maturity);
+        Assert.DoesNotContain(drift, warning => warning.Code == LoanWarningCodes.BalanceDrift);
+
+        var next = history.Remaining.Payments[0];
+        Assert.True(next.IsNext);
+        Assert.Equal(new DateTime(2027, 1, 5), next.PaymentDate);
+        Assert.Equal(495.96m, next.InterestPortion);
+        Assert.Equal(796.03m, next.PrincipalPortion);
+        Assert.Equal(SoFiPayment, next.PaymentAmount);
+
+        Assert.Equal(42, history.Remaining.Payments.Count);
+        var final = history.Remaining.Payments[^1];
+        Assert.Equal(maturity, final.PaymentDate);
+        Assert.Equal(1291.29m, final.PaymentAmount);
+        Assert.Equal(0m, final.RemainingBalance);
+        Assert.DoesNotContain(history.Remaining.Payments, payment => payment.PaymentDate > maturity);
+        Assert.Equal(60, history.PastPayments.Count + history.Remaining.Payments.Count);
+        Assert.Equal(11261.69m, history.Remaining.TotalInterest);
+    }
+
+    [Fact]
+    public void ActualActual_DiffersFrom365AcrossALeapYear_AndMatchesInsideANonLeapYear()
+    {
+        var decToJan = LoanAmortizationCalculator.ActualActualFraction(new DateTime(2027, 12, 5), new DateTime(2028, 1, 5));
+        var split = 27m / 365m + 4m / 366m;
+        Assert.True(Math.Abs(decToJan - split) < 0.000000000001m);
+        Assert.NotEqual(31m / 365m, decToJan);
+
+        var leapFebruary = LoanAmortizationCalculator.ActualActualFraction(new DateTime(2028, 2, 5), new DateTime(2028, 3, 5));
+        Assert.Equal(29m / 366m, leapFebruary);
+        Assert.NotEqual(29m / 365m, leapFebruary);
+
+        var nonLeap = LoanAmortizationCalculator.ActualActualFraction(new DateTime(2026, 12, 5), new DateTime(2027, 1, 5));
+        Assert.Equal(
+            LoanAmortizationCalculator.RoundCents(10000m * 0.12m * (31m / 365m)),
+            LoanAmortizationCalculator.RoundCents(10000m * 0.12m * nonLeap));
+
+        var result = LoanAmortizationCalculator.Calculate(
+            10000m, 500m, 12m, 5, new DateTime(2027, 12, 5),
+            interestMethod: LoanInterestMethods.DailySimple);
+        var fraction = 27m / 365m + 4m / 366m;
+        var interest = LoanAmortizationCalculator.RoundCents(10000m * 0.12m * fraction);
+        var interest365 = LoanAmortizationCalculator.RoundCents(10000m * 0.12m * (31m / 365m));
+        Assert.Equal(new DateTime(2028, 1, 5), result.Payments[0].PaymentDate);
+        Assert.Equal(interest, result.Payments[0].InterestPortion);
+        Assert.NotEqual(interest365, result.Payments[0].InterestPortion);
+
+        var february = LoanAmortizationCalculator.Calculate(
+            10000m, 500m, 12m, 5, new DateTime(2028, 2, 5),
+            interestMethod: LoanInterestMethods.DailySimple);
+        Assert.Equal(new DateTime(2028, 3, 5), february.Payments[0].PaymentDate);
+        Assert.Equal(LoanAmortizationCalculator.RoundCents(10000m * 0.12m * (29m / 366m)), february.Payments[0].InterestPortion);
+    }
+
+    [Fact]
+    public void DefaultFirstPayment_IsOneFullMonthAfterTheStart_UnlessStored()
+    {
+        Assert.Equal(new DateTime(2025, 7, 5), LoanAmortizationCalculator.DefaultFirstPaymentDate(new DateTime(2025, 6, 3), 5));
+        Assert.Equal(new DateTime(2025, 8, 5), LoanAmortizationCalculator.DefaultFirstPaymentDate(new DateTime(2025, 6, 10), 5));
+
+        var derived = LoanAmortizationCalculator.EffectiveFirstPayment(new DateTime(2025, 6, 3), null, 5);
+        Assert.Equal(new DateTime(2025, 7, 5), derived.Date);
+        Assert.False(derived.Stored);
+
+        var stored = LoanAmortizationCalculator.EffectiveFirstPayment(new DateTime(2025, 6, 3), new DateTime(2025, 7, 20), 5);
+        Assert.Equal(new DateTime(2025, 7, 20), stored.Date);
+        Assert.True(stored.Stored);
+
+        var schedule = LoanAmortizationCalculator.Calculate(
+            1000m, 100m, 0m, 5, new DateTime(2025, 6, 3),
+            firstPaymentDate: new DateTime(2025, 7, 20),
+            accrualStart: new DateTime(2025, 6, 3));
+        Assert.Equal(new DateTime(2025, 7, 20), schedule.Payments[0].PaymentDate);
+        Assert.Equal(new DateTime(2025, 8, 5), schedule.Payments[1].PaymentDate);
+    }
+
+    [Fact]
+    public void Maturity_ForcesABalloon_AndEarlyPayoffOmitsTheMaturityRow()
+    {
+        var balloon = LoanAmortizationCalculator.Calculate(
+            10000m, 100m, 0m, 15, new DateTime(2026, 1, 1),
+            maturityDate: new DateTime(2026, 4, 15));
+        Assert.Equal(4, balloon.Payments.Count);
+        Assert.Equal(new[] { new DateTime(2026, 1, 15), new DateTime(2026, 2, 15), new DateTime(2026, 3, 15), new DateTime(2026, 4, 15) },
+            balloon.Payments.Select(payment => payment.PaymentDate).ToArray());
+        Assert.Equal(100m, balloon.Payments[0].PaymentAmount);
+        Assert.Equal(9700m, balloon.Payments[3].PaymentAmount);
+        Assert.Equal(0m, balloon.Payments[3].RemainingBalance);
+        Assert.True(balloon.PaysOff);
+        Assert.False(balloon.NeverPaysOff);
+
+        var early = LoanAmortizationCalculator.Calculate(
+            250m, 100m, 0m, 15, new DateTime(2026, 1, 1),
+            maturityDate: new DateTime(2026, 12, 15));
+        Assert.Equal(3, early.Payments.Count);
+        Assert.Equal(new DateTime(2026, 3, 15), early.Payments[^1].PaymentDate);
+        Assert.Equal(50m, early.Payments[^1].PaymentAmount);
+        Assert.DoesNotContain(early.Payments, payment => payment.PaymentDate == new DateTime(2026, 12, 15));
+
+        var offCycle = LoanAmortizationCalculator.Calculate(
+            450m, 100m, 0m, 15, new DateTime(2026, 1, 1),
+            maturityDate: new DateTime(2026, 4, 20));
+        Assert.Equal(new DateTime(2026, 4, 15), offCycle.Payments[^2].PaymentDate);
+        Assert.Equal(100m, offCycle.Payments[^2].PaymentAmount);
+        Assert.Equal(new DateTime(2026, 4, 20), offCycle.Payments[^1].PaymentDate);
+        Assert.Equal(50m, offCycle.Payments[^1].PaymentAmount);
+        Assert.Equal(0m, offCycle.Payments[^1].RemainingBalance);
+        Assert.DoesNotContain(offCycle.Payments, payment => payment.PaymentDate > new DateTime(2026, 4, 20));
+    }
+
+    [Fact]
+    public void History_AdjustsTheLastPastRow_AndDriftUsesFiveDollars()
+    {
+        var start = new DateTime(2025, 6, 3);
+        var adjusted = LoanAmortizationCalculator.BuildHistory(
+            43100.00m, SoFiPayment, SoFiApr, 5, SoFiAsOf,
+            56000m, start, LoanInterestMethods.DailySimple);
+        Assert.Equal(43001.19m, adjusted.OriginalScheduleExpectedPrincipal);
+        Assert.Equal(98.81m, adjusted.Difference);
+        Assert.Equal(98.81m, adjusted.AdjustmentApplied);
+        Assert.Equal(43100.00m, adjusted.PastPayments[^1].RemainingBalance);
+        Assert.Equal(98.81m, adjusted.PastPayments[^1].BalanceAdjustment);
+        Assert.Contains("adjustment of $98.81", adjusted.Note);
+
+        var drift = LoanAmortizationCalculator.BuildWarnings(
+            43100.00m, SoFiPayment, SoFiApr, 5, 4,
+            56000m, start, SoFiAsOf,
+            interestMethod: LoanInterestMethods.DailySimple);
+        Assert.Contains(drift, warning => warning.Code == LoanWarningCodes.BalanceDrift
+            && warning.Message == "Your actual principal is $98.81 higher than the original schedule expects ($43,100.00 vs $43,001.19).");
+
+        var withinFive = LoanAmortizationCalculator.BuildHistory(
+            43003.00m, SoFiPayment, SoFiApr, 5, SoFiAsOf,
+            56000m, start, LoanInterestMethods.DailySimple);
+        Assert.Equal(1.81m, withinFive.Difference);
+        Assert.Equal(1.81m, withinFive.AdjustmentApplied);
+        Assert.Equal(43003.00m, withinFive.PastPayments[^1].RemainingBalance);
+        var quiet = LoanAmortizationCalculator.Drift(
+            43003.00m, 56000m, start, SoFiPayment, SoFiApr, 5, SoFiAsOf, LoanInterestMethods.DailySimple);
+        Assert.True(quiet.CanEvaluate);
+        Assert.False(quiet.IsDrift);
+
+        var omitted = LoanAmortizationCalculator.BuildHistory(
+            43100.00m, SoFiPayment, SoFiApr, 5, SoFiAsOf,
+            56000m, start, LoanInterestMethods.DailySimple, includePast: false);
+        Assert.Empty(omitted.PastPayments);
+        Assert.Equal(98.81m, omitted.AdjustmentApplied);
+        Assert.Equal(adjusted.LifetimeInterestPaidEstimate, omitted.LifetimeInterestPaidEstimate);
+    }
+
+    [Fact]
+    public void ValidateScheduleDates_RequiresFirstAfterStart_AndMaturityOnOrAfterFirst()
+    {
+        Assert.Null(LoanAmortizationCalculator.ValidateScheduleDates(
+            new DateTime(2025, 6, 3), new DateTime(2025, 7, 5), new DateTime(2030, 6, 5), 5));
+        Assert.Contains("after the start", LoanAmortizationCalculator.ValidateScheduleDates(
+            new DateTime(2025, 6, 3), new DateTime(2025, 6, 3), null, 5));
+        Assert.Contains("on or after the first", LoanAmortizationCalculator.ValidateScheduleDates(
+            new DateTime(2025, 6, 3), null, new DateTime(2025, 6, 5), 5));
+        Assert.Contains("2200", LoanAmortizationCalculator.ValidateScheduleDates(
+            null, new DateTime(1800, 1, 1), null, 5));
     }
 
     private static LoanDriftCheck Drift(decimal stored, decimal original) =>

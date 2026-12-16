@@ -1857,6 +1857,9 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.Property<DateTime?>("BalanceAsOfDate")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("FirstPaymentDate")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("InterestMethod")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
@@ -1866,6 +1869,9 @@ namespace BudgetApp.Infrastructure.Migrations
 
                     b.Property<decimal>("LoanBalance")
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("MaturityDate")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<decimal>("MonthlyPayment")
                         .HasColumnType("decimal(18,2)");

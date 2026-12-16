@@ -470,6 +470,7 @@ public class PlanOverlayService : IPlanOverlayService
             InterestRate = loan.InterestRate, PaymentDay = loan.PaymentDay,
             PaymentAccountId = loan.PaymentAccountId,
             OriginalAmount = loan.OriginalAmount, StartDate = loan.StartDate,
+            FirstPaymentDate = loan.FirstPaymentDate, MaturityDate = loan.MaturityDate,
             AccruedInterest = loan.AccruedInterest, BalanceAsOfDate = loan.BalanceAsOfDate,
             InterestMethod = loan.InterestMethod
         },
