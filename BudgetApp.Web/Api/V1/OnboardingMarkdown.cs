@@ -77,8 +77,6 @@ public static class OnboardingMarkdown
 
         sb.Append("## Financial connections\n\n");
         sb.Append(doc.FinancialConnections.Overview).Append("\n\n");
-        sb.Append("### Built-in Plaid\n\n");
-        sb.Append(doc.FinancialConnections.BuiltInPlaid).Append("\n\n");
         sb.Append("### Setup\n\n");
         Numbered(sb, doc.FinancialConnections.Setup);
         sb.Append("### Daily cycle\n\n");

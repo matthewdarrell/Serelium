@@ -48,7 +48,7 @@ Every slice keeps `Saas:Enabled` false by default. The full xUnit suite is run b
 - Migration `ProcessedStripeEvents` if it was not already in (a). Workspace columns from (a) are filled here.
 - Infrastructure Stripe gateway. Web project does not reference Stripe.net. `LayeringTests` stays green.
 - `POST /api/stripe/webhook`, raw body, signature required. Idempotency as specified (duplicate event id returns 200 and does not apply twice).
-- Entitlement service used by an API endpoint filter and by a Blazor gate component. `GET` allowed. Mutating `/api/v1` returns 402 when gated, except `POST /api/v1/feedback`. Dashboard export still runs. Import, Plaid sync, and API-key create do not. UI key revoke still runs. System admin bypasses the gate. API keys never count as system admin.
+- Entitlement service used by an API endpoint filter and by a Blazor gate component. `GET` allowed. Mutating `/api/v1` returns 402 when gated, except `POST /api/v1/feedback`. Dashboard export still runs. Import, bank-transaction ingest, and API-key create do not. UI key revoke still runs. System admin bypasses the gate. API keys never count as system admin.
 - Cookie pages for "start Checkout" and "open billing portal", owner only, flag on only.
 - `/admin/tenants`, `AppPolicies.SystemAdmin` plus an in-page check, same shape as `/admin/feedback`. Lists workspaces, owner email, status, trial end, Stripe customer id. Actions: extend trial, and a manual status note. Both write `admin_action` audit rows. No API route for this page.
 - `GET /api/v1/me` gains `subscriptionStatus` and `writesAllowed` only when the flag is on.

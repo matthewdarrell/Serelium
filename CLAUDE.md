@@ -4,10 +4,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-BudgetApp is a **projection-only** personal finance management application built with .NET 9 and Blazor Server. It calculates future balance projections from recurring items (Expenses, Incomes, Transfers, Loans) and syncs current balances from Plaid.
+BudgetApp is a **projection-only** personal finance management application built with .NET 9 and Blazor Server. It calculates future balance projections from recurring items (Expenses, Incomes, Transfers, Loans) and starts from current balances that the user's agent reports through the API.
 
 **Key Philosophy**: The app projects future balances. It does not keep a full spending ledger. Balances come from:
-1. Current account balances (synced from Plaid)
+1. Current account balances (reported by the user's agent through `PUT /api/v1/accounts/{id}/balance`)
 2. Recurring financial items (expenses, income, transfers, loans)
 3. On-demand calculations (nothing is pre-generated or cached)
 
@@ -16,13 +16,13 @@ A separate feed stores bank and card transactions posted by an outside script. T
 ## Architecture
 
 The solution follows Clean Architecture (Uncle Bob): **dependencies point inward**. Inner
-projects never mention EF, Identity, Plaid, Blazor, or Docker.
+projects never mention EF, Identity, Stripe, Blazor, or Docker.
 
 | Circle | Project | Owns |
 |---|---|---|
-| Entities / policy | **Core** | Entities, domain calculators, **ports** that adapters implement (`I*Repository`, `IUnitOfWork`, `IPlaidService`, `IUserAdministrationService`, session ports) |
+| Entities / policy | **Core** | Entities, domain calculators, **ports** that adapters implement (`I*Repository`, `IUnitOfWork`, `IUserAdministrationService`, session ports) |
 | Use cases | **Application** | `IAccountService` / `AccountService` and the rest of the use-case pair. Core only — no EF, Identity, or vendor SDKs |
-| Interface adapters | **Infrastructure** | EF, ASP.NET Identity, Going.Plaid. Implements Core ports |
+| Interface adapters | **Infrastructure** | EF, ASP.NET Identity, Stripe, SES. Implements Core ports |
 | Interface adapters | **Web** | Blazor, Razor Pages, cookie host, `Program.cs` |
 
 Use-case **interfaces** live in Application. Ports **Infrastructure implements** live in Core (same
@@ -99,7 +99,7 @@ run twice with different `-p <project>` + `--env-file`. The compose project name
 container/volume/network names so the two stacks never collide. Postgres is **not** published
 to the host (reach it via `docker exec` or the internal network). Each `.env.*` file serves
 double duty: it feeds compose interpolation (`--env-file`) **and** is injected into the app
-container (`env_file:` → `${ENV_FILE}`) so `ConnectionStrings__DefaultConnection`, `Plaid__*`,
+container (`env_file:` → `${ENV_FILE}`) so `ConnectionStrings__DefaultConnection`
 and `ASPNETCORE_ENVIRONMENT` reach the process. The connection string's `Host=` must equal the
 stack's db container name (`budget-prod-db` / `budget-staging-db`) — both for container DNS and
 for the `Host=` → Npgsql auto-detection in `Program.cs`.
@@ -132,8 +132,7 @@ HSTS `budget.local` and break LAN HTTP. `UseForwardedHeaders` trusts the Docker 
 template. Each stack has a distinct Postgres password, and each supplies its own
 `ConnectionStrings__DefaultConnection` — base `appsettings.json` deliberately has **no**
 connection string, so an app with a missing env file fails fast instead of falling back to
-something wrong. (Base `appsettings.json` does carry sandbox Plaid creds; Docker overrides
-them via env.)
+something wrong.
 
 **Makefile targets**: `make up-all` (net + both stacks + backup sidecar), `make down-all`,
 `make net-create`, `make prod-up|prod-down|prod-restart|prod-logs` (and `staging-*`),
@@ -165,7 +164,7 @@ the router (works for all devices) or add them to each device's hosts file
 ```
 Core (entities + ports)
   ↑
-  Application (use cases)     Infrastructure (EF, Identity, Plaid)
+  Application (use cases)     Infrastructure (EF, Identity, Stripe)
   ↑
   Web (UI + composition root)
 ```
@@ -180,7 +179,6 @@ Core (entities + ports)
 - Core Services: `IAccountService`, `ICreditCardService`, `IExpenseService`, `IIncomeService`, `ITransferService`, `IProjectionService`
 - Plan Services: `IBudgetPlanService`, `IBudgetAnalysisService`, `IPlanContextService`
 - Data Services: `IImportExportService`, `IApiKeyService`
-- Plaid Services: `IPlaidService`, `IBalanceSyncService`
 
 **IMPORTANT**: There is no legacy `TransactionService`. Projected occurrences are still calculated on demand and are not stored as `Transaction` rows. Bank charges from an outside feed live in `BankTransaction` and are matched by `ITransactionMatchService` / `IBankTransactionService`.
 
@@ -218,7 +216,7 @@ Send `X-Api-Key` or `Authorization: Bearer`. The `ApiKey` authorization policy n
 
 - camelCase JSON, ProblemDetails, DataAnnotations on `BudgetApp.Web.Api.V1` request models.
 - `X-Budget-Plan: <id>` selects a plan overlay. Omit it or send `real` for the real budget. Unknown plan → 400. Categories ignore the header.
-- Credit card: `CurrentBalance` is debt; `Balance` is available credit (`CreditLimit - CurrentBalance`, or 0 if there is no limit). Loan: `LoanBalance` is principal; `Balance` is `-LoanBalance`. Payoff is principal plus `AccruedInterest`. Both formulas live in `AccountBalanceRules` and are what Accounts.razor and Loans.razor save. `PUT /accounts/{id}/balance` goes through `IAccountService` so a plan overlay applies. `loanBalance` sets principal and clears accrued interest and the as-of date. `payoffBalance` (optional `asOf`) backs principal out with the daily formula for every interest method and stores the split. Plaid's loan balance includes accrued interest, so a sync sends `payoffBalance`, never `loanBalance`. Do not use `LoanService.UpdateLoanBalanceAsync` from the API — it sets principal and does not negate `Balance`.
+- Credit card: `CurrentBalance` is debt; `Balance` is available credit (`CreditLimit - CurrentBalance`, or 0 if there is no limit). Loan: `LoanBalance` is principal; `Balance` is `-LoanBalance`. Payoff is principal plus `AccruedInterest`. Both formulas live in `AccountBalanceRules` and are what Accounts.razor and Loans.razor save. `PUT /accounts/{id}/balance` goes through `IAccountService` so a plan overlay applies. `loanBalance` sets principal and clears accrued interest and the as-of date. `payoffBalance` (optional `asOf`) backs principal out with the daily formula for every interest method and stores the split. A bank-feed loan balance includes accrued interest, so a sync sends `payoffBalance`, never `loanBalance`. Do not use `LoanService.UpdateLoanBalanceAsync` from the API — it sets principal and does not negate `Balance`.
 - Account delete is soft on the real budget. Recurring-item delete is hard on the real budget and a tombstone in a plan.
 - Loan amortization, summary, and what-if use `LoanAmortizationCalculator` and read the stored loan. They are not plan-overlay aware. `originalAmount`, `startDate`, `firstPaymentDate`, `maturityDate`, `accruedInterest`, `balanceAsOfDate`, and `interestMethod` are nullable real-budget columns (not overlay fields). Null or `Monthly` interest is APR/12. `DailySimple` is actual/actual (each day is 1/365 or 1/366 of the calendar year it falls in). The original schedule's first payment is `firstPaymentDate` when set; otherwise the first payment day at least one full month after `startDate`, with daily interest accruing from the start date. When `maturityDate` is set, the payment on that date is the final one (remaining principal plus that period's interest) and nothing is scheduled after it. A plan-context PUT still succeeds and does not change those columns. A plan-context PATCH that includes `originalAmount` or `startDate` is 400 with the original detail string. A plan-context PATCH that includes `accruedInterest`, `balanceAsOfDate`, or `interestMethod` is 400. A plan-context PATCH that includes `firstPaymentDate` or `maturityDate` is 400 with its own detail string. A plan-context `payoffBalance` is 400. A plan-context `loanBalance` overlays principal only and does not clear real accrued interest. `GET /api/v1/loans`, `/loans/{id}/summary`, `/loans/{id}/schedule`, and `/loans/{id}/what-if` are the loan routes. Summary adds `principal`, `accruedInterest`, `accruedInterestEstimated`, `balanceAsOfDate`, `payoffBalance`, `interestMethod`, `nextPayment`, `finalPayment`, the effective `firstPaymentDate`, `firstPaymentDateStored`, and `maturityDate`. Schedule keeps `payments` as the remaining rows and adds `pastPayments` (the last past row carries `balanceAdjustment` when the simulated principal differs from the actual principal by more than one cent), `history` (including `adjustmentApplied`), and `lifetimeInterestPaidEstimate` (`includePast=false` omits past rows). The remaining term is full (1200-payment safety cap only). `GET /accounts/{id}/amortization` still honors `maxPayments` (default 360). The what-if lump sum reduces principal immediately on the as-of date. `interestPaidThisYearEstimate` and `lifetimeInterestPaidEstimate` are estimates. Balance drift compares stored principal to the original schedule and warns only when the absolute difference is greater than $5, never the payoff. Do not keep a loan payment as an expense once `paymentAccountId` is set.
 - `daysAhead` on projection routes and on `GET /api/v1/forecast/overdrafts` is 1–3650. The forecast defaults to 180, matching the Accounts page. The other projection routes keep their own defaults.
@@ -259,7 +257,7 @@ Estimate expenses match only by alias, at any amount, and are never amount-updat
 | UI | `/api-keys` (`Components/Pages/ApiKeys.razor`). Nav link for every signed-in user. Admins pick any workspace; owners manage their own; members cannot create or revoke. `/admin/feedback` (`AdminFeedback.razor`) is system-admin only (`AppPolicies.SystemAdmin` plus the in-page check). The nav link is inside the same system-admin block as `/admin/users`. |
 | Tests | `BudgetApp.Tests/Api/` via `WebApplicationFactory`. Environment `Testing` + `Testing:UseInMemory` + a unique `Testing:DatabaseName` per factory. |
 
-Not in the API: import/export, Plaid, pantry, user administration, and feedback status changes (`/admin/feedback`). An MCP server is not shipped; `docs/API.md` sketches the tool-to-route map.
+Not in the API: import/export, pantry, user administration, and feedback status changes (`/admin/feedback`). An MCP server is not shipped; `docs/API.md` sketches the tool-to-route map.
 
 ## Database
 
@@ -300,7 +298,7 @@ feature, so recording it as applied is accurate — the database really does alr
 **Migration chain** (`BudgetApp.Infrastructure/Migrations/`):
 | Migration | Contents |
 |---|---|
-| `InitialCreate` | The full pre-pantry schema — 19 tables (accounts/TPT, categories, recurring items, plan overlay, Plaid). |
+| `InitialCreate` | The full pre-pantry schema — 19 tables (accounts/TPT, categories, recurring items, plan overlay, legacy Plaid tables). |
 | `AddPantryAndRecipes` | `HouseholdMembers`, `PantryItems`, `Recipes`, `RecipeIngredients`. |
 | `AddWorkspacesAndIdentity` | Workspaces, ASP.NET Identity, `WorkspaceId` on tenant tables. |
 | `AddApiKeys` | `ApiKeys` only (`KeyHash` unique, FK to `AspNetUsers` cascade). Additive: no changes to existing tables. `Down` drops `ApiKeys`. |
@@ -333,13 +331,7 @@ All core relationships use `DeleteBehavior.SetNull` for referential integrity:
 - Transactions reference Account, Expense, Income, and Transfer (all nullable FKs)
 - Transactions have TransferPairedId (reference only, NO navigation property, NO cascade delete)
 
-Plaid integration relationships (separate from core data):
-- PlaidItem has many PlaidAccounts (one-to-many)
-- PlaidAccount belongs to one PlaidItem (many-to-one)
-- PlaidAccount has many AccountPlaidMappings (one-to-many)
-- AccountPlaidMapping links one Account to one PlaidAccount (many-to-one on both sides)
-- Deleting a PlaidItem cascades to PlaidAccounts and AccountPlaidMappings
-- Deleting an Account sets AccountPlaidMapping.AccountId to null (SetNull)
+Legacy `PlaidItem`/`PlaidAccount`/`AccountPlaidMapping` tables (in `BudgetApp.Core/Entities/Plaid/`) are still mapped in `BudgetDbContext` only so the EF model and the prod tables stay unchanged (no dropping migration). Nothing reads or writes them. Do not add code that uses them, and do not drop them without an explicit, backed-up migration approved by Matthew.
 
 ## Domain Entities (TPT Inheritance)
 
@@ -432,23 +424,6 @@ This helper reconciled three previously-divergent frequency switches (the entity
 
 `Expenses.razor`/`Incomes.razor`/`Transfers.razor` have a **Duplicate** action (copy icon) next to Edit/Delete. `DataTableTemplates.ActionButtons<T>` takes an optional `Action<T>? onDuplicate` and renders the third button only when supplied. Each page's `ShowDuplicateXxxModal` mirrors `ShowEditXxxModal` but leaves `Id = 0` (so the existing Save path routes to `CreateXxxAsync`) and prefixes the name with "Copy of ". The modal opens as an "Add" form pre-filled with the source's fields (including `FrequencyInterval`, `AmountPolicy`, and `MatchAlias`). No service/interface changes — `CreateXxxAsync` already sets `BudgetPlanId` from plan context, so a duplicate lands in the active plan.
 
-## Plaid Integration Entities
-
-**PlaidItem**: Represents a connection to a financial institution
-- Properties: Id, ItemId (Plaid's ID), AccessToken, InstitutionId, InstitutionName, CreatedDate, LastSyncDate, SyncStatus, SyncErrorMessage, IsActive
-- Has many PlaidAccounts
-- Stores encrypted access token for API calls
-
-**PlaidAccount**: Stores account information from Plaid
-- Properties: Id, PlaidItemId (FK), PlaidAccountId (Plaid's account ID), Name, OfficialName, Type, Subtype, Mask (last 4 digits), CurrentBalance, AvailableBalance, CreditLimit, LastSyncDate, IsActive
-- Belongs to one PlaidItem
-- Has many AccountPlaidMappings
-
-**AccountPlaidMapping**: Links BudgetApp accounts to Plaid accounts
-- Properties: Id, AccountId (FK to Account), PlaidAccountId (FK to PlaidAccount), AutoSyncEnabled, CreatedDate, IsActive
-- Many-to-one relationship to both Account and PlaidAccount
-- Controls whether balance syncs automatically on page load
-
 ## Dynamic Transfer Calculation Logic
 
 ### Overview
@@ -494,7 +469,7 @@ Dynamic transfers calculate payment amounts based on projected account balances 
 ### Critical Implementation Details
 
 1. **In-memory only**: All projections calculated on-the-fly, nothing persisted
-2. **Start from current balances**: Always begin with live balances from database (synced via Plaid)
+2. **Start from current balances**: Always begin with live balances from database (reported by the agent through the API)
 3. **Process ALL prior events**: Include ALL projected transactions for the timeline
 4. **Chronological processing**: Statement closes BEFORE transactions on the same day
 5. **Multiple transfers**: Each transfer sees all prior transfers' payments in its calculation
@@ -552,7 +527,7 @@ and (in later phases) will drive the grocery expense's projected amount from pla
 
 **UI is currently hidden.** Nav links and `@page` routes for `/pantry`, `/recipes`, and `/household`
 are unregistered (those URLs 404). Tables, services, and tests stay so the feature can come back
-on a branch. Plaid Link is likewise hidden on the Accounts page; services and JS remain.
+on a branch.
 
 ### The depletion model — decay from last count
 
@@ -608,7 +583,7 @@ than silently letting one win.
 ### Entities
 
 Not plan-scoped: no `BudgetPlanId`, no query filter, no override table — same treatment as
-`BudgetPlan`/`Transaction`/Plaid entities. They model real-world state, not budget what-ifs.
+`BudgetPlan`/`Transaction`/`BankTransaction`. They model real-world state, not budget what-ifs.
 Consequence: **every plan shares one pantry**, which each page states explicitly when a plan is active.
 
 - **`PantryItem`** — `Name` (unique, case-insensitive), `Unit`, `StoreSection`, `QuantityOnHand`, `LastCountedDate`, `PurchasePackSize` (> 0), `EstimatedPrice`, `SoldByWholePackOnly`, `IsStaple`, `ConsumptionQuantity`/`ConsumptionFrequency`/`ConsumptionInterval`, `Notes`. Computed + `Ignore()`d: `UnitPrice`, `DailyConsumptionRate`, `EffectiveCountDate` (falls back `LastCountedDate ?? UpdatedDate ?? CreatedDate`).
@@ -857,7 +832,6 @@ public async Task UserCreatesExpenseAndLinksToAccount_ShouldGenerateProjectedTra
 
 **Test Naming Convention**: `UserAction_Condition_ExpectedOutcome`
 - `UserImportsData_WithMismatchedIds_ShouldRemapForeignKeys`
-- `UserConnectsPlaidAccount_WithValidToken_ShouldLinkAndEnableAutoSync`
 - `UserDeletesAccount_WithPendingTransactions_ShouldSetForeignKeysToNull`
 
 **Real-World Scenarios to Test**:
@@ -882,7 +856,7 @@ public async Task UserCreatesExpenseAndLinksToAccount_ShouldGenerateProjectedTra
 - ✅ Recipes: cost per serving, optional-ingredient exclusion, duplicate ingredient lines, scaling by headcount
 - ✅ Agent API: `BudgetApp.Tests/Api` — missing, invalid, and revoked keys; cookie scheme stays the default; workspace isolation; expense CRUD and plan overlay; checking, credit-card, and loan balance updates; admin, owner, and member key management; a key confined to its workspace; API-key callers cannot create or revoke keys; projection skip/unskip/lock/unlock 404 when the item is missing; `LastUsedAt` written at most once a minute; `GET /api/v1/forecast/overdrafts` (401 without a key, workspace isolation, checking `Overdraft`, card `OverLimit`, no-limit card `tracked: false`, inactive accounts excluded, `atRiskOnly`, `X-Budget-Plan`, `daysAhead` default 180 and 1–3650, amounts equal to `GetAllAccountProjectionSummariesAsync`); bank ingest idempotency and workspace account checks; match/confirm/reject/undo; estimate alias vs fixed/unset amount rules; one-to-one dates; the 25% cap and Fixed auto-update; dry run; `X-Budget-Plan` 400; PATCH partial updates; `GET /api/v1/onboarding` (anonymous JSON and markdown, PathBase, no tenant leak, valid-key `connection` is workspace id and name only, route-catalog completeness both ways, only `/onboarding` is `AllowAnonymous` among `/api/v1` routes other than OpenAPI, API Keys page labels, Start here first, why-use claims, feedback section); `POST/GET /api/v1/feedback` (key required, each type and source, validation, secret rejection, workspace isolation, status filter, 409 duplicate, 429 caps, no PUT/PATCH/DELETE, response omits submitter, key id, and admin note); `/admin/feedback` is `[Authorize(Policy = SystemAdmin)]` and the cross-workspace query lives only in `FeedbackRepository`
 - ✅ Match rules: `TransactionMatchRulesTests` (name score, classify, cadence, alias append)
-- 🔄 **Need to add**: Plaid integration tests, balance sync workflows, UI component tests
+- 🔄 **Need to add**: UI component tests
 
 #### Before Committing
 
@@ -912,7 +886,7 @@ Two supported paths, both PostgreSQL-to-PostgreSQL:
   destructive: it clears existing data first and remaps all foreign keys to the new
   database-assigned IDs. This is **not** disaster recovery (see **Production backups** below).
 
-Pantry, recipe, household, plan overlay, Plaid, and exception data are **not** currently part of
+Pantry, recipe, household, plan overlay, bank transaction, and exception data are **not** currently part of
 the Import/Export payload.
 
 ### Production backups
@@ -1152,7 +1126,6 @@ warns about it and the results are surprising.
   - Grouping by type (Checking, Savings, Credit Cards, Loans)
   - Overdraw/over-limit warning column (per timeframe: 6 months / 1 year / 3 years): shows the first date the account goes negative, days until, the amount, and the worst (deepest) dip if it occurs later. Replaces the former end-of-period projected-balance column.
   - Quick edit balance
-  - Plaid Connection UI is **hidden** (code and JS remain; not shown on the page)
 - **/expenses** - Expenses page with sorting, grouping, bulk import, payment account assignment
 - **/incomes** - Income page with sorting, grouping, deposit account assignment
 - **/transfers** - Transfers page with sorting, grouping, from/to account assignment
@@ -1300,59 +1273,9 @@ No schema change was required — this is a pure read-time union (no tombstone/r
 
 **DbContext Factory Pattern**: `Program.cs` uses `AddDbContextFactory<BudgetDbContext>` instead of `AddDbContext` to prevent concurrent operation errors in Blazor Server. Each `UnitOfWork` creates its own DbContext from the factory.
 
-### Plaid Integration for Balance Syncing
-- **Architecture**: Plaid data is kept separate from core BudgetApp data using isolated tables
-- **Plaid Entities** (in `BudgetApp.Core/Entities/Plaid/`):
-  - **PlaidItem**: Represents a connection to a financial institution (bank, credit union, etc.)
-    - Stores access token, institution ID/name, sync status
-    - One PlaidItem can have multiple PlaidAccounts
-  - **PlaidAccount**: Stores account data from Plaid (balances, account details)
-    - Linked to PlaidItem via `PlaidItemId`
-    - Contains Plaid's account ID, name, type, balances, last sync date, etc.
-  - **AccountPlaidMapping**: Links BudgetApp accounts to Plaid accounts
-    - One-to-one mapping between Account and PlaidAccount
-    - Controls auto-sync settings per account (`AutoSyncEnabled` flag)
-- **Services**:
-  - **PlaidService** (`IPlaidService` / `PlaidService.cs`): Handles Plaid API communication
-    - `GetLinkTokenAsync()`: Creates Plaid Link token for UI
-    - `ExchangePublicTokenAsync()`: Exchanges public token for access token and creates PlaidItem
-    - `SyncPlaidAccountsAsync()`: Fetches and stores all accounts from a PlaidItem
-    - `UpdateBalancesAsync()`: Updates balances for all accounts in a PlaidItem
-    - `RemovePlaidItemAsync()`: Removes a PlaidItem and associated data
-  - **BalanceSyncService** (`IBalanceSyncService` / `BalanceSyncService.cs`): Orchestrates balance syncing between Plaid and BudgetApp
-    - `SyncAccountBalanceAsync()`: Syncs a single BudgetApp account from its linked Plaid account
-    - `SyncAllAccountsAsync()`: Syncs all accounts with auto-sync enabled
-    - `LinkAccountToPlaidAsync()`: Creates mapping between BudgetApp account and Plaid account
-    - `UnlinkAccountFromPlaidAsync()`: Removes Plaid linking
-    - `GetSyncStatusAsync()`: Gets sync status for an account
-- **UI Implementation** (on `/accounts` page - `Accounts.razor`):
-  - **Connection Flow**:
-    1. User clicks "Connect to Plaid" button next to an account
-    2. `ConnectAccountToPlaid()` method called → gets link token from backend
-    3. JavaScript `initPlaidLink()` opens Plaid Link modal (hosted by Plaid)
-    4. User selects bank and authenticates with credentials
-    5. `OnPlaidSuccess()` callback receives public token → exchanges for access token
-    6. Backend syncs all accounts from that bank → shows selection list in modal
-    7. User selects which Plaid account to link to the BudgetApp account
-    8. `SelectPlaidAccount()` creates AccountPlaidMapping with auto-sync enabled by default
-  - **Connected Account Display** (shows for linked accounts):
-    - Green "Connected" badge with checkmark icon
-    - Last sync time in relative format ("Just now", "5m ago", "2d ago", "Nov 13")
-    - "Sync Now" button (refresh icon) → calls `SyncAccountBalance()`
-    - Auto-sync toggle button (lightning bolt icon) → green when enabled, calls `ToggleAutoSync()`
-  - **JavaScript Interop**: Uses `DotNetObjectReference` and `[JSInvokable]` methods for Plaid Link callbacks
-  - **Error Handling**: Modal shows errors with retry button
-- **Repositories** (accessed via `IUnitOfWork`):
-  - `IPlaidItemRepository` / `PlaidItemRepository`
-  - `IPlaidAccountRepository` / `PlaidAccountRepository`
-  - `IAccountPlaidMappingRepository` / `AccountPlaidMappingRepository`
-- **Configuration**: Plaid settings in `appsettings.json` under "Plaid" section:
-  - `ClientId`: Plaid client ID
-  - `Secret`: Plaid secret key
-  - `Environment`: "sandbox", "development", or "production"
-  - `RedirectUri`: OAuth redirect URI (optional)
-- **JavaScript**: `wwwroot/app.js` contains `initPlaidLink()` function that loads Plaid Link SDK and handles callbacks
-- **Data Isolation**: Plaid data is stored separately and linked via IDs - makes it easy to swap providers or disconnect
+### Bank data (no built-in bank link)
+- The app has no Plaid or other bank-aggregator client. Agents bring their own bank data: balances via `PUT /api/v1/accounts/{id}/balance` and transactions via `POST /api/v1/bank-transactions/ingest`, which feeds the transaction matcher.
+- Legacy `PlaidItem`/`PlaidAccount`/`AccountPlaidMapping` tables (in `BudgetApp.Core/Entities/Plaid/`) are still mapped in `BudgetDbContext` only so the EF model and the prod tables stay unchanged (no dropping migration). Nothing reads or writes them. Do not add code that uses them, and do not drop them without an explicit, backed-up migration approved by Matthew.
 
 ### General
 - All entities have `IsActive` flag for soft deletes

@@ -8,7 +8,7 @@ Prices below are us-east-1 on-demand list prices, checked against public price-l
 
 These facts are the ground the design sits on. SaaS mode extends them. It does not replace them while `Saas:Enabled` is false.
 
-**Layers.** Core holds entities and ports. Application holds use cases and does not reference EF, Identity, or vendor SDKs. Infrastructure implements the ports (EF Core, ASP.NET Identity, Plaid). Web is the composition root (Blazor Server, Razor Pages, `Program.cs`). `LayeringTests` fails the build if a project references outward.
+**Layers.** Core holds entities and ports. Application holds use cases and does not reference EF, Identity, or vendor SDKs. Infrastructure implements the ports (EF Core, ASP.NET Identity, Stripe, SES). Web is the composition root (Blazor Server, Razor Pages, `Program.cs`). `LayeringTests` fails the build if a project references outward.
 
 **Auth.** Cookie session named `budget.auth` (HttpOnly, SameSite Lax, `SecurePolicy.SameAsRequest`, 14-day sliding expiration). Login is the anonymous Razor Page `/login`. `PasswordSignInAsync` takes a **username**, with lockout after 5 failures (Identity's default lockout window is 5 minutes). There is no public signup, no email verification, and no self-service password reset. A system admin resets a password from `/admin/users` by generating an Identity token and consuming it in the same request (`UserAdministrationService.ResetPasswordAsync`). Password rules: length 8, one uppercase, one digit, non-alphanumeric not required.
 
@@ -24,7 +24,7 @@ These facts are the ground the design sits on. SaaS mode extends them. It does n
 
 **Data protection.** Cookie and antiforgery keys use `SetApplicationName("BudgetApp")`. Personal compose sets `DataProtection:KeysPath` to a named volume (`budget-prod_dataprotection` / `budget-staging_dataprotection`). The image currently runs as root so it can write that mount. The xUnit host leaves the path empty and uses an ephemeral ring.
 
-**Other surfaces that SaaS must not break.** Feedback status changes only on `/admin/feedback` (system admin). The API can file and read feedback for its own workspace and cannot change status. Import/export is the Dashboard JSON export (`IImportExportService`), not an API route. Plaid, pantry, and user administration are not in the agent API.
+**Other surfaces that SaaS must not break.** Feedback status changes only on `/admin/feedback` (system admin). The API can file and read feedback for its own workspace and cannot change status. Import/export is the Dashboard JSON export (`IImportExportService`), not an API route. Pantry and user administration are not in the agent API.
 
 ## Components and request flow
 
@@ -184,7 +184,7 @@ The trial is **local**. Signup does not call Stripe. That keeps signup working w
 | `unpaid` | Never. Stripe has exhausted retries. |
 | `incomplete` | Only if the local trial is still in the future (the person started Checkout during the trial). Otherwise never. |
 
-**What a gated workspace can still do.** Sign in, read the UI, call `GET` on `/api/v1`, and export the Dashboard JSON (`ExportAllDataAsync`). Revoke an API key in the UI (a security action, still not via the API). Change password, sign out, and open Checkout or the Customer Portal. File feedback (`POST /api/v1/feedback`) under the existing caps, so they can say the bill is wrong. Everything else that creates or mutates tenant data returns **402** ProblemDetails on the API, and the button is disabled in the UI. That includes import, Plaid sync, balance edits, and creating an API key. Reads of another workspace are still 404, not 402.
+**What a gated workspace can still do.** Sign in, read the UI, call `GET` on `/api/v1`, and export the Dashboard JSON (`ExportAllDataAsync`). Revoke an API key in the UI (a security action, still not via the API). Change password, sign out, and open Checkout or the Customer Portal. File feedback (`POST /api/v1/feedback`) under the existing caps, so they can say the bill is wrong. Everything else that creates or mutates tenant data returns **402** ProblemDetails on the API, and the button is disabled in the UI. That includes import, bank-transaction ingest, balance edits, and creating an API key. Reads of another workspace are still 404, not 402.
 
 **Checkout and portal.** Cookie session, owner only. Checkout is a subscription-mode Stripe Checkout Session. If `TrialEndsAt` is at least 48 hours ahead, the session's `trial_end` matches it so the customer is not billed twice for the same days. A shorter remaining trial is omitted and Checkout bills immediately, because Stripe rejects `trial_end` under 48 hours. The Customer Portal session is the only way to change card or cancel. Card data never touches the app.
 
