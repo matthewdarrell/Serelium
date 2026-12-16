@@ -376,3 +376,17 @@ NAT plus the ALB are about $60 of that. Parking does not remove them. Data-proce
 **Staging without a NAT.** A staging-only variant puts the task in the public subnets with `assignPublicIp` true, and no NAT gateway. The task security group still allows port 8080 only from the ALB security group, not from the internet. Outbound traffic (image pulls, Stripe, SES) uses the internet gateway. Against the baseline staging total of $97.50, drop the NAT lines ($32.85 + $3.65 + $0.23) and add one task public IPv4 ($3.65). That staging total is about **$64.42** per month while it is running. Parked as well, the NAT lines are already gone, so the remaining fixed cost is the ALB ($23.73), storage ($2.30), and secrets ($1.60), about **$28**.
 
 Trade-off. The task has a public address. A security-group mistake exposes the app port directly, and the instance is one hop from the internet instead of behind a private subnet. Production stays on private subnets and the single NAT. The Terraform flag for this variant defaults to off. The baseline table is the one to quote unless Matthew chooses the variant.
+
+### Applied-stack additions
+
+These are in the Terraform under `infra/` and were not in the table above. Quote the table, then add these lines.
+
+**Secrets are containers only.** Terraform does not write a secret version, so state does not hold the database password, the Stripe keys, or the bootstrap password. `budgetops secrets set` writes the value later. The sentence above that says state still holds secret versions is the earlier design note. The stacks do not do that. RDS sets `manage_master_user_password`, which creates a fifth billed secret (the master password) that the operator role cannot read. Add **$0.40** per environment to the secrets line ($2.00), and the same $0.40 to parked staging. That is about **$98** staging and **$134** prod before the KMS lines below.
+
+**Extra KMS keys.** Performance Insights is on with a 7-day retention (free) and a customer-managed key with rotation, about **$1 per environment**. The prod hosted zone has DNSSEC. That key is asymmetric, so AWS cannot rotate it, about **$1** for the prod zone only. Matthew publishes the DS record at the registrar or resolvers will fail validation once DNSSEC is live. Route 53 query logs for that zone are kept **365 days** in `us-east-1`. They are not on a customer-managed key.
+
+**ALB.** Idle timeout is 4000 seconds, stickiness is `lb_cookie` for 86400 seconds, and the target group checks `GET /healthz`. HTTP port 80 is open so it can redirect to HTTPS. Port 8080 is not open to the internet.
+
+**Parking versus scale.** `budgetops park` sets the ECS desired count to 0 and stops RDS. The Terraform `parked` flag only sets the desired count to 0. The next apply with `parked=false` sets the count back to `desired_count`, which overwrites a `budgetops scale`. AWS starts a stopped database on its own after 7 days.
+
+**Cost Explorer.** Budgets and `budgetops cost` filter the tag `Environment`. That tag has to be activated as a cost allocation tag before the numbers show up. The shared ECR repository is created by prod, so its storage is tagged prod. Untagged account-wide charges are in neither environment total.
