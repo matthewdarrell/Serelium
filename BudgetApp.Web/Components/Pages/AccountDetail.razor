@@ -101,8 +101,8 @@
                 <div class="col-md-3">
                     <div class="card">
                         <div class="card-body">
-                            <h6 class="card-subtitle mb-2 text-muted">Loan Balance</h6>
-                            <h4 class="card-title text-danger">@loanAccount.LoanBalance.ToString("C")</h4>
+                            <h6 class="card-subtitle mb-2 text-muted">Loan</h6>
+                            <div class="card-title h6 mb-0">@BalanceLine(loanAccount)</div>
                         </div>
                     </div>
                 </div>
@@ -254,7 +254,8 @@
                                 </div>
                             }
                             <div class="row mb-3">
-                                <div class="col-md-3"><h6 class="text-muted mb-1">Balance left</h6><h5 class="mb-0">@loanSummary.LoanBalance.ToString("C")</h5></div>
+                                <div class="col-12 mb-2">@BalanceLine(loanSummary)</div>
+                                <div class="col-md-3"><h6 class="text-muted mb-1">Principal</h6><h5 class="mb-0">@loanSummary.Principal.ToString("C")</h5></div>
                                 <div class="col-md-3"><h6 class="text-muted mb-1">APR</h6><h5 class="mb-0">@loanSummary.InterestRate.ToString("F2")%</h5></div>
                                 <div class="col-md-3"><h6 class="text-muted mb-1">Payment</h6><h5 class="mb-0">@loanSummary.MonthlyPayment.ToString("C")</h5><small class="text-muted">Day @loanSummary.PaymentDay</small></div>
                                 <div class="col-md-3"><h6 class="text-muted mb-1">Paying account</h6><h5 class="mb-0">@(loanSummary.PaymentAccountName ?? "None")</h5></div>
@@ -278,6 +279,12 @@
                                 <small class="text-muted">Interest paid this year</small><br />
                                 @(loanSummary.InterestPaidThisYearEstimate?.ToString("C") ?? "—")
                                 <span class="text-muted"> — @loanSummary.InterestPaidThisYearNote</span>
+                                @if (loanSchedule?.LifetimeInterestPaidEstimate is decimal lifetimePaid)
+                                {
+                                    <br />
+                                    <span>Lifetime interest paid (estimate): @lifetimePaid.ToString("C")</span>
+                                    <span class="text-muted"> — @loanSchedule.LifetimeInterestPaidNote</span>
+                                }
                             </p>
                             <div class="card mb-3">
                                 <div class="card-body">
@@ -306,14 +313,18 @@
                                     }
                                 </div>
                             </div>
-                            @if (loanSchedule.Payments.Count == 0)
+                            @if (loanSchedule.PastPayments.Count == 0 && !string.IsNullOrEmpty(loanSchedule.Note))
+                            {
+                                <div class="alert alert-info">@loanSchedule.Note</div>
+                            }
+                            @if (loanSchedule.PastPayments.Count == 0 && loanSchedule.Remaining.Payments.Count == 0)
                             {
                                 <div class="alert alert-info">No remaining payments.</div>
                             }
                             else
                             {
                                 <div class="table-responsive">
-                                    <table class="table table-sm table-striped">
+                                    <table class="table table-sm">
                                         <thead>
                                             <tr>
                                                 <th>#</th>
@@ -325,10 +336,33 @@
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            @foreach (var payment in loanSchedule.Payments)
+                                            @foreach (var payment in loanSchedule.PastPayments)
                                             {
-                                                <tr class="@(payment.RemainingBalance == 0 ? "table-success" : "")">
-                                                    <td>@payment.PaymentNumber</td>
+                                                <tr class="text-muted">
+                                                    <td>@payment.PaymentNumber <span class="badge bg-secondary">Paid (est.)</span></td>
+                                                    <td>@payment.PaymentDate.ToString("MM/dd/yyyy")</td>
+                                                    <td>@payment.PaymentAmount.ToString("C")</td>
+                                                    <td>@payment.PrincipalPortion.ToString("C")</td>
+                                                    <td>@payment.InterestPortion.ToString("C")</td>
+                                                    <td>@payment.RemainingBalance.ToString("C")</td>
+                                                </tr>
+                                            }
+                                            @if (loanSchedule.PastPayments.Count > 0)
+                                            {
+                                                <tr>
+                                                    <td colspan="6"><div class="alert alert-info mb-0">@loanSchedule.Note</div></td>
+                                                </tr>
+                                            }
+                                            @foreach (var payment in loanSchedule.Remaining.Payments)
+                                            {
+                                                <tr class="@(payment.IsNext ? "table-primary" : payment.RemainingBalance == 0 ? "table-success" : "")">
+                                                    <td>
+                                                        @payment.PaymentNumber
+                                                        @if (payment.IsNext)
+                                                        {
+                                                            <span class="badge bg-primary">Next</span>
+                                                        }
+                                                    </td>
                                                     <td>@payment.PaymentDate.ToString("MM/dd/yyyy")</td>
                                                     <td>@payment.PaymentAmount.ToString("C")</td>
                                                     <td class="text-success">@payment.PrincipalPortion.ToString("C")</td>
@@ -657,9 +691,9 @@
                         <div class="row">
                             <div class="col-md-6">
                                 <div class="mb-3">
-                                    <label class="form-label">Loan Balance</label>
+                                    <label class="form-label">Principal</label>
                                     <input type="number" step="0.01" min="0" class="form-control" @bind="editLoanBalance" />
-                                    <div class="form-text">Principal owed</div>
+                                    <div class="form-text">Principal owed, not the payoff balance</div>
                                 </div>
                             </div>
                             <div class="col-md-6">
@@ -682,6 +716,41 @@
                                     <label class="form-label">Payment Day</label>
                                     <input type="number" min="1" max="31" class="form-control" @bind="editPaymentDay" />
                                     <div class="form-text">Day of month (1-31)</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Accrued interest</label>
+                                    <input type="number" step="0.01" min="0" class="form-control" @bind="editAccruedInterest" />
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">As of date</label>
+                                    <input type="date" class="form-control" @bind="editBalanceAsOf" />
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Interest method</label>
+                                    <select class="form-select" @bind="editInterestMethod">
+                                        <option value="">Monthly</option>
+                                        <option value="DailySimple">Daily simple interest</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Or enter payoff balance</label>
+                                    <div class="input-group">
+                                        <input type="number" step="0.01" min="0" class="form-control" @bind="editPayoffBalance" />
+                                        <button type="button" class="btn btn-outline-secondary" @onclick="ApplyPayoffBalance">Apply</button>
+                                    </div>
+                                    <div class="form-text">Fills principal and accrued interest using daily simple interest since the last payment day.</div>
                                 </div>
                             </div>
                         </div>
@@ -858,7 +927,7 @@
 
     // Loan amortization (full remaining term; no date-range selector)
     private LoanSummary? loanSummary;
-    private LoanAmortizationResult? loanSchedule;
+    private LoanHistorySchedule? loanSchedule;
     private LoanWhatIfResult? loanWhatIf;
     private decimal whatIfExtra;
     private decimal whatIfLump;
@@ -869,6 +938,10 @@
     private decimal editInterestRate;
     private int editPaymentDay = 1;
     private int? editPaymentAccountId;
+    private decimal? editAccruedInterest;
+    private DateTime? editBalanceAsOf;
+    private string? editInterestMethod;
+    private decimal? editPayoffBalance;
     private string? loanEditError;
     private List<Account> paymentAccountChoices = new();
 
@@ -936,7 +1009,7 @@
             try
             {
                 loanSummary = await LoanService.GetLoanSummaryAsync(Id);
-                loanSchedule = await LoanService.GetLoanScheduleAsync(Id);
+                loanSchedule = await LoanService.GetLoanHistoryAsync(Id);
             }
             catch (Exception ex)
             {
@@ -1169,6 +1242,10 @@
             editInterestRate = loanEdit.InterestRate;
             editPaymentDay = loanEdit.PaymentDay;
             editPaymentAccountId = loanEdit.PaymentAccountId;
+            editAccruedInterest = loanEdit.AccruedInterest;
+            editBalanceAsOf = loanEdit.BalanceAsOfDate;
+            editInterestMethod = loanEdit.InterestMethod;
+            editPayoffBalance = null;
             editOriginalAmount = loanEdit.OriginalAmount;
             editStartDate = loanEdit.StartDate;
             loanEditError = null;
@@ -1178,6 +1255,29 @@
         showEditAccountModal = true;
         StateHasChanged();
     }
+
+    private void ApplyPayoffBalance()
+    {
+        if (editPayoffBalance is not decimal payoff)
+            return;
+        var asOf = editBalanceAsOf ?? DateTime.Today;
+        var split = LoanAmortizationCalculator.PrincipalFromPayoff(payoff, editInterestRate, editPaymentDay, asOf);
+        editLoanBalance = split.Principal;
+        editAccruedInterest = split.Accrued;
+        editBalanceAsOf = asOf;
+    }
+
+    private static string BalanceLine(LoanAccount loan)
+    {
+        var accrual = LoanAmortizationCalculator.DescribeAccrual(
+            loan.LoanBalance, loan.InterestRate, loan.PaymentDay, DateTime.UtcNow,
+            loan.InterestMethod, loan.AccruedInterest, loan.BalanceAsOfDate);
+        return LoanAmortizationCalculator.FormatBalances(accrual);
+    }
+
+    private static string BalanceLine(LoanSummary summary) =>
+        LoanAmortizationCalculator.FormatBalances(
+            summary.Principal, summary.AccruedInterest, summary.AccruedInterestEstimated, summary.PayoffBalance);
 
     private async Task LoadPaymentAccountChoices(LoanAccount loan)
     {
@@ -1230,6 +1330,8 @@
                     editOriginalAmount,
                     editPaymentAccountId,
                     loanEdit.Id);
+                loanEditError ??= LoanAmortizationCalculator.ValidateAccrual(
+                    editAccruedInterest, editInterestMethod, editBalanceAsOf);
                 if (loanEditError != null)
                     return;
 
@@ -1238,6 +1340,11 @@
                 loanEdit.InterestRate = editInterestRate;
                 loanEdit.PaymentDay = editPaymentDay;
                 loanEdit.PaymentAccountId = editPaymentAccountId;
+                loanEdit.AccruedInterest = editAccruedInterest;
+                loanEdit.BalanceAsOfDate = editBalanceAsOf.HasValue
+                    ? DateTime.SpecifyKind(editBalanceAsOf.Value, DateTimeKind.Utc)
+                    : null;
+                loanEdit.InterestMethod = LoanInterestMethods.Canonical(editInterestMethod);
                 loanEdit.OriginalAmount = editOriginalAmount;
                 loanEdit.StartDate = editStartDate.HasValue
                     ? DateTime.SpecifyKind(editStartDate.Value, DateTimeKind.Utc)
