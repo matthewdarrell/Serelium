@@ -15,6 +15,9 @@ public static class SaasLinks
         return $"{request.Scheme}://{request.Host}{pathBase}";
     }
 
+    public static string BillingUrl(HttpRequest request, SaasOptions options) =>
+        BaseUrl(request, options) + "/billing";
+
     public static string? ClientIp(HttpContext http) =>
         http.Connection.RemoteIpAddress?.ToString();
 }

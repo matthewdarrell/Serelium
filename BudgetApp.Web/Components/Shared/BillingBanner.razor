@@ -1,0 +1,13 @@
+@if (Access is { SaasEnabled: true, WritesAllowed: false })
+{
+    <div class="alert alert-warning rounded-0 mb-3" role="status">
+        This workspace is read-only until billing is active.
+        Export, revoking an API key, and feedback still work.
+        <a href="/billing" data-enhance="false">Open billing</a>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    public BillingAccess? Access { get; set; }
+}

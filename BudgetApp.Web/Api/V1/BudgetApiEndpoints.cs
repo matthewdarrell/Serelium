@@ -4,9 +4,12 @@ using System.Text.Json;
 using BudgetApp.Application.DTOs;
 using BudgetApp.Application.Interfaces;
 using BudgetApp.Application.Services;
+using BudgetApp.Core.Configuration;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Interfaces;
 using BudgetApp.Web.Api;
+using BudgetApp.Web.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace BudgetApp.Web.Api.V1;
 
@@ -33,8 +36,15 @@ public static class BudgetApiEndpoints
 
     private static void MapSession(RouteGroupBuilder api)
     {
-        api.MapGet("/me", (IWorkspaceContext workspace, IPlanContextService plans, ClaimsPrincipal user) =>
-            Results.Ok(new MeResponse
+        api.MapGet("/me", async (
+            IWorkspaceContext workspace,
+            IPlanContextService plans,
+            ClaimsPrincipal user,
+            IOptions<SaasOptions> saas,
+            IEntitlementService entitlements,
+            CancellationToken cancellationToken) =>
+        {
+            var me = new MeResponse
             {
                 UserId = workspace.UserId ?? "",
                 UserName = user.Identity?.Name ?? "",
@@ -43,10 +53,51 @@ public static class BudgetApiEndpoints
                 IsWorkspaceOwner = workspace.IsWorkspaceOwner,
                 ActivePlanId = plans.ActivePlanId,
                 ActivePlanName = plans.ActivePlanName
-            }))
+            };
+            if (!saas.Value.Enabled)
+                return Results.Ok(me);
+
+            var access = await entitlements.CurrentAsync(cancellationToken);
+            return Results.Ok(new SaasMeResponse
+            {
+                UserId = me.UserId,
+                UserName = me.UserName,
+                WorkspaceId = me.WorkspaceId,
+                IsSystemAdmin = me.IsSystemAdmin,
+                IsWorkspaceOwner = me.IsWorkspaceOwner,
+                ActivePlanId = me.ActivePlanId,
+                ActivePlanName = me.ActivePlanName,
+                SubscriptionStatus = access.Status,
+                WritesAllowed = access.WritesAllowed
+            });
+        })
             .WithName("GetCurrentAgent")
             .WithTags("Session")
             .WithSummary("Who this key acts as: the current owner of the key's workspace, never a system admin. Includes the plan selected by X-Budget-Plan.");
+
+        api.MapGet("/billing", async (
+            IOptions<SaasOptions> saas,
+            IEntitlementService entitlements,
+            HttpContext http,
+            CancellationToken cancellationToken) =>
+        {
+            if (!saas.Value.Enabled)
+                return Results.NotFound();
+
+            var access = await entitlements.CurrentAsync(cancellationToken);
+            return Results.Ok(new BillingStatusResponse
+            {
+                Status = access.Status,
+                TrialEndsAt = access.TrialEndsAt,
+                GraceUntil = access.GraceUntil,
+                Plan = access.PlanCode,
+                WritesAllowed = access.WritesAllowed,
+                ManageUrl = SaasLinks.BillingUrl(http.Request, saas.Value)
+            });
+        })
+            .WithName("GetBillingStatus")
+            .WithTags("Session")
+            .WithSummary("Read-only billing status for this key's workspace. Checkout and the customer portal stay on the signed-in Billing page.");
 
         api.MapGet("/api-keys", async (IWorkspaceContext workspace, IApiKeyService keys) =>
             Results.Ok(await keys.ListForWorkspaceAsync(workspace.WorkspaceId ?? 0)))

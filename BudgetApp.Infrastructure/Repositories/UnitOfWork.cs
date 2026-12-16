@@ -1,6 +1,10 @@
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Options;
+using BudgetApp.Core.Common;
+using BudgetApp.Core.Configuration;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Interfaces;
 using BudgetApp.Infrastructure.Data;
@@ -14,13 +18,19 @@ public class UnitOfWork : IUnitOfWork
     private readonly BudgetDbContext _context;
     private IDbContextTransaction? _transaction;
     private readonly bool _ownsContext = true;
+    private readonly IOptions<SaasOptions>? _saas;
+    private readonly IEntitlementService? _entitlements;
 
     public UnitOfWork(
         IDbContextFactory<BudgetDbContext> contextFactory,
         IPlanContextService planContext,
-        IWorkspaceContext workspaceContext)
+        IWorkspaceContext workspaceContext,
+        IOptions<SaasOptions> saas,
+        IEntitlementService entitlements)
     {
         _context = contextFactory.CreateDbContext();
+        _saas = saas;
+        _entitlements = entitlements;
 
         // Set the plan context filter for this UnitOfWork instance
         // No event subscription needed - UnitOfWork is created fresh for each request
@@ -50,6 +60,17 @@ public class UnitOfWork : IUnitOfWork
         _ownsContext = false;
         _context.SetWorkspaceContext(workspaceId);
 
+        InitializeRepositories();
+    }
+
+    /// <summary>Testing: the production write gate, with the workspace already pinned.</summary>
+    internal UnitOfWork(BudgetDbContext context, int workspaceId, IOptions<SaasOptions> saas, IEntitlementService entitlements)
+    {
+        _context = context;
+        _ownsContext = false;
+        _saas = saas;
+        _entitlements = entitlements;
+        _context.SetWorkspaceContext(workspaceId);
         InitializeRepositories();
     }
 
@@ -124,7 +145,29 @@ public class UnitOfWork : IUnitOfWork
 
     public async Task<int> SaveChangesAsync()
     {
+        await EnsureWritesAllowedAsync();
         return await _context.SaveChangesAsync();
+    }
+
+    private async Task EnsureWritesAllowedAsync()
+    {
+        if (_saas == null || !_saas.Value.Enabled || _entitlements == null)
+            return;
+        if (await _entitlements.WritesAllowedAsync())
+            return;
+
+        var blocked = _context.ChangeTracker.Entries()
+            .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Any(entry => !IsExempt(entry));
+        if (blocked)
+            throw new SubscriptionRequiredException();
+    }
+
+    private static bool IsExempt(EntityEntry entry)
+    {
+        if (entry.Entity is FeedbackItem or AuditEvent)
+            return true;
+        return entry.Entity is ApiKey && entry.State == EntityState.Modified;
     }
 
     public async Task BeginTransactionAsync()

@@ -13,7 +13,7 @@ public class Workspace
     public string? OwnerUserId { get; set; }
     public DateTime CreatedDate { get; set; } = DateTime.UtcNow;
 
-    /// <summary>Existing rows stay <c>none</c>. Signup sets <c>trialing</c>. Billing fills the rest later.</summary>
+    /// <summary>Existing rows stay <c>none</c>. Signup sets <c>trialing</c>. Webhooks and the admin page fill the rest.</summary>
     public string SubscriptionStatus { get; set; } = SubscriptionStatuses.None;
 
     public DateTime? TrialEndsAt { get; set; }

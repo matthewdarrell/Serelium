@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using System.Text;
+using BudgetApp.Core.Billing;
 using BudgetApp.Core.Configuration;
 using BudgetApp.Core.Interfaces;
 using Microsoft.AspNetCore.Hosting;
@@ -26,6 +27,25 @@ public sealed class CapturingEmail : ITransactionalEmail
 
 public sealed record SentEmail(string To, string Subject, string Body);
 
+/// <summary>Stands in for Stripe so a test never opens a socket.</summary>
+public sealed class RecordingGateway : IBillingGateway
+{
+    public List<CheckoutRequest> Checkouts { get; } = new();
+    public List<PortalRequest> Portals { get; } = new();
+
+    public Task<BillingSession> CreateCheckoutAsync(CheckoutRequest request, CancellationToken cancellationToken = default)
+    {
+        Checkouts.Add(request);
+        return Task.FromResult(new BillingSession { Id = "cs_test_fake", Url = "https://billing.test/checkout" });
+    }
+
+    public Task<BillingSession> CreatePortalAsync(PortalRequest request, CancellationToken cancellationToken = default)
+    {
+        Portals.Add(request);
+        return Task.FromResult(new BillingSession { Id = "bps_test_fake", Url = "https://billing.test/portal" });
+    }
+}
+
 /// <summary>
 /// SaaS-mode host. HTTPS so Secure cookies are stored. Limits are high unless a test lowers them.
 /// </summary>
@@ -47,6 +67,12 @@ public sealed class SaasAppFactory : WebApplicationFactory<Program>
 
     public string? PublicBaseUrl { get; init; }
 
+    public string PriceId { get; init; } = "price_fake_budget_saas";
+
+    public string WebhookSecret { get; init; } = "whsec_test_fake_budget_saas";
+
+    public RecordingGateway Gateway { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -67,14 +93,21 @@ public sealed class SaasAppFactory : WebApplicationFactory<Program>
             // The framework does not send HSTS to localhost. Drop that exclusion here
             // so the test host can see the header the SaaS pipeline adds.
             services.PostConfigure<HstsOptions>(options => options.ExcludedHosts.Clear());
+            services.RemoveAll<IBillingGateway>();
+            services.AddSingleton<IBillingGateway>(Gateway);
             services.Configure<SaasOptions>(options =>
             {
                 options.Enabled = Enabled;
                 options.TrialDays = 14;
+                options.GraceDays = 7;
                 options.PublicBaseUrl = PublicBaseUrl ?? "";
                 options.RateLimits.AuthPermitLimit = AuthPermitLimit;
                 options.RateLimits.AuthEmailPermitLimit = AuthEmailPermitLimit;
                 options.RateLimits.ApiPermitLimit = ApiPermitLimit;
+                options.Stripe.SecretKey = "sk_test_fake_budget_saas";
+                options.Stripe.WebhookSecret = WebhookSecret;
+                options.Stripe.PriceId = PriceId;
+                options.Stripe.ApiBase = "http://127.0.0.1:9";
             });
             if (TokenLifespan is TimeSpan life)
             {

@@ -1,0 +1,81 @@
+@page "/admin/tenants"
+@model BudgetApp.Web.Pages.Admin.TenantsModel
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <base href="@Url.Content("~/")" />
+    <title>Tenants — Budget Manager</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="~/app.css" />
+</head>
+<body>
+    <div class="container-fluid px-3" style="max-width: 72rem; padding-top: 2rem;">
+        <h1 class="mb-4"><i class="bi bi-building"></i> Tenants</h1>
+        @if (!string.IsNullOrEmpty(Model.Error))
+        {
+            <div class="alert alert-danger">@Model.Error</div>
+        }
+        <div class="table-responsive mb-4">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th>Workspace</th>
+                        <th>Owner</th>
+                        <th>Status</th>
+                        <th>Trial</th>
+                        <th>Grace</th>
+                        <th>Stripe</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in Model.Rows)
+                    {
+                        <tr>
+                            <td>@row.WorkspaceName <span class="text-secondary">#@row.WorkspaceId</span></td>
+                            <td>
+                                <div>@(string.IsNullOrEmpty(row.OwnerEmail) ? "—" : row.OwnerEmail)</div>
+                                <div class="text-secondary">@row.OwnerUserName</div>
+                            </td>
+                            <td>@row.Status <span class="text-secondary">(@row.PlanCode)</span></td>
+                            <td>@(row.TrialEndsAt?.ToUniversalTime().ToString("u") ?? "—")</td>
+                            <td>@(row.GraceUntil?.ToUniversalTime().ToString("u") ?? "—")</td>
+                            <td>
+                                <div>@(row.StripeCustomerId ?? "—")</div>
+                                <div class="text-secondary">@(row.StripeSubscriptionId ?? "—")</div>
+                            </td>
+                            <td>
+                                <form method="post" asp-page-handler="Extend" class="d-flex gap-1 mb-1">
+                                    <input type="hidden" name="WorkspaceId" value="@row.WorkspaceId" />
+                                    <input class="form-control form-control-sm" style="width: 5rem;" type="number" name="Days" min="1" max="366" value="14" aria-label="Days to extend the trial" />
+                                    <input class="form-control form-control-sm" name="Note" maxlength="200" placeholder="Note" aria-label="Note for the trial extension" />
+                                    <button type="submit" class="btn btn-sm btn-outline-light">Extend trial</button>
+                                </form>
+                                <form method="post" asp-page-handler="Comped" class="d-flex gap-1">
+                                    <input type="hidden" name="WorkspaceId" value="@row.WorkspaceId" />
+                                    <input class="form-control form-control-sm" name="Note" maxlength="200" placeholder="Comp note" aria-label="Note for the comp" />
+                                    <button type="submit" class="btn btn-sm btn-outline-warning">Mark comped</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <h2 class="h5">Recent audit</h2>
+        <ul class="list-unstyled">
+            @foreach (var audit in Model.RecentAudit)
+            {
+                <li class="mb-1"><span class="text-secondary">@audit.OccurredUtc.ToString("u")</span> @audit.EventType — @audit.Summary</li>
+            }
+        </ul>
+        <p class="mt-4"><a href="/">Back to the budget</a></p>
+    </div>
+</body>
+</html>

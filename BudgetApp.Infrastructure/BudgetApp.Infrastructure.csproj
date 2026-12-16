@@ -15,8 +15,16 @@
     <PackageReference Include="Going.Plaid" Version="6.51.0" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="9.0.8" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="9.0.10" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.8">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="9.0.8" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.4" />
+    <PackageReference Include="Stripe.net" Version="53.2.1">
+      <!-- Runtime copies to Web and the tests. Compile stays here so Web cannot call Stripe. -->
+      <PrivateAssets>compile;build;native;contentfiles;analyzers;buildtransitive</PrivateAssets>
+    </PackageReference>
   </ItemGroup>
 
   <ItemGroup>

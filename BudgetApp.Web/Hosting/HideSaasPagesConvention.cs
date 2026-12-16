@@ -14,7 +14,9 @@ public sealed class HideSaasPagesConvention : IPageRouteModelConvention
         "/ForgotPassword",
         "/ResetPassword",
         "/Terms",
-        "/Privacy"
+        "/Privacy",
+        "/Billing",
+        "/Admin/Tenants"
     };
 
     /// <summary>Request paths that must 404 when SaaS mode is off. Login stays mapped.</summary>
@@ -25,7 +27,10 @@ public sealed class HideSaasPagesConvention : IPageRouteModelConvention
         "/forgot-password",
         "/reset-password",
         "/terms",
-        "/privacy"
+        "/privacy",
+        "/billing",
+        "/admin/tenants",
+        "/api/stripe/webhook"
     ];
 
     public static bool IsHiddenPath(PathString path) =>

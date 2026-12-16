@@ -13,7 +13,7 @@ public class SaasOptions
     /// <summary>Placeholder until Matthew sets the trial. Read when signup creates a workspace.</summary>
     public int TrialDays { get; set; } = 14;
 
-    /// <summary>Placeholder for the past-due grace window. Billing uses it in a later slice.</summary>
+    /// <summary>Days of write access after the first transition into past_due. Placeholder until Matthew sets it.</summary>
     public int GraceDays { get; set; } = 7;
 
     /// <summary>
@@ -27,6 +27,21 @@ public class SaasOptions
     public SaasSmtpOptions Smtp { get; set; } = new();
 
     public SaasRateLimitOptions RateLimits { get; set; } = new();
+
+    public SaasStripeOptions Stripe { get; set; } = new();
+}
+
+/// <summary>
+/// Stripe settings. Committed config leaves these empty. Tests and the local compose file
+/// use obvious fakes (<c>sk_test_fake_...</c>, <c>whsec_test_fake_...</c>). <see cref="ApiBase"/>
+/// points at stripe-mock; empty uses Stripe's own API host.
+/// </summary>
+public class SaasStripeOptions
+{
+    public string SecretKey { get; set; } = "";
+    public string WebhookSecret { get; set; } = "";
+    public string PriceId { get; set; } = "";
+    public string ApiBase { get; set; } = "";
 }
 
 public class SaasSmtpOptions

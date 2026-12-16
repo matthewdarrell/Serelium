@@ -19,15 +19,17 @@
             <div class="page-header">
                 <h1>Expenses</h1>
                 <div class="page-header-actions">
-                    <button class="btn btn-primary" @onclick="ShowAddExpenseModal">
-                        <i class="bi bi-plus-circle"></i> Add Expense
-                    </button>
-                    <button class="btn btn-outline-secondary" @onclick="ShowImportModal">
-                        <i class="bi bi-upload"></i> Import
-                    </button>
-                    <button class="btn btn-outline-danger" @onclick="ShowDeleteAllModal">
-                        <i class="bi bi-trash"></i> Delete All
-                    </button>
+                    <WriteGate>
+                        <button class="btn btn-primary" @onclick="ShowAddExpenseModal">
+                            <i class="bi bi-plus-circle"></i> Add Expense
+                        </button>
+                        <button class="btn btn-outline-secondary" @onclick="ShowImportModal">
+                            <i class="bi bi-upload"></i> Import
+                        </button>
+                        <button class="btn btn-outline-danger" @onclick="ShowDeleteAllModal">
+                            <i class="bi bi-trash"></i> Delete All
+                        </button>
+                    </WriteGate>
                 </div>
             </div>
 

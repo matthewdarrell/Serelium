@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using BudgetApp.Core.Entities;
 using BudgetApp.Infrastructure.Data;
 using BudgetApp.Infrastructure.Identity;
@@ -16,7 +17,7 @@ public class SaasDisabledTests
         using var factory = new BudgetApiFactory();
         using var client = ApiTestUsers.Client(factory, null);
 
-        foreach (var path in new[] { "/signup", "/verify-email", "/forgot-password", "/reset-password", "/terms", "/privacy" })
+        foreach (var path in new[] { "/signup", "/verify-email", "/forgot-password", "/reset-password", "/terms", "/privacy", "/billing", "/admin/tenants", "/api/stripe/webhook" })
         {
             Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path)).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync(path, new FormUrlEncodedContent(new Dictionary<string, string>()))).StatusCode);
@@ -109,5 +110,24 @@ public class SaasDisabledTests
 
         Assert.True(first.Succeeded, string.Join("; ", first.Errors.Select(error => error.Description)));
         Assert.True(second.Succeeded, string.Join("; ", second.Errors.Select(error => error.Description)));
+    }
+
+    [Fact]
+    public async Task Billing_IsInert_WhenSaasIsOff()
+    {
+        using var factory = new BudgetApiFactory();
+        var user = await ApiTestUsers.SeedAsync(factory, "personal-billing");
+        using var client = ApiTestUsers.Client(factory, user.ApiKey);
+
+        var me = await client.GetStringAsync("/api/v1/me");
+        Assert.DoesNotContain("subscriptionStatus", me, StringComparison.Ordinal);
+        Assert.DoesNotContain("writesAllowed", me, StringComparison.Ordinal);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/v1/billing")).StatusCode);
+
+        var gated = await client.PostAsJsonAsync("/api/v1/expenses", new { });
+        Assert.NotEqual(HttpStatusCode.PaymentRequired, gated.StatusCode);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/api/stripe/webhook", new StringContent("{}"))).StatusCode);
     }
 }

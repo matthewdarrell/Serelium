@@ -1,0 +1,18 @@
+@if (Access is { SaasEnabled: true, WritesAllowed: false })
+{
+    <fieldset disabled class="saas-write-gate" data-writes-allowed="false">
+        @ChildContent
+    </fieldset>
+}
+else
+{
+    @ChildContent
+}
+
+@code {
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    [CascadingParameter]
+    public BillingAccess? Access { get; set; }
+}

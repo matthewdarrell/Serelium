@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Serialization;
 using BudgetApp.Application;
 using BudgetApp.Core.Configuration;
+using BudgetApp.Core.Interfaces;
 using BudgetApp.Infrastructure;
 using BudgetApp.Infrastructure.Data;
 using BudgetApp.Infrastructure.Identity;
@@ -393,10 +394,27 @@ app.MapOpenApi("/api/v1/openapi.json");
 
 app.UseMiddleware<ApiWorkspaceMiddleware>();
 
+if (saas.Enabled)
+{
+    app.MapPost("/api/stripe/webhook", async (HttpRequest request, IStripeWebhookHandler handler, CancellationToken cancellationToken) =>
+    {
+        string payload;
+        using (var reader = new StreamReader(request.Body))
+            payload = await reader.ReadToEndAsync(cancellationToken);
+
+        var signature = request.Headers["Stripe-Signature"].ToString();
+        var result = await handler.HandleAsync(payload, string.IsNullOrWhiteSpace(signature) ? null : signature, cancellationToken);
+        return Results.StatusCode(result.StatusCode);
+    })
+    .AllowAnonymous()
+    .DisableAntiforgery();
+}
+
 var budgetApi = app.MapGroup("/api/v1")
     .RequireAuthorization(ApiKeyDefaults.Policy)
     .DisableAntiforgery()
     .AddEndpointFilter(ApiFilters.Exceptions)
+    .AddEndpointFilter(ApiFilters.Billing)
     .AddEndpointFilter(ApiFilters.Validate);
 if (saas.Enabled)
     budgetApi.RequireRateLimiting("saas-api");

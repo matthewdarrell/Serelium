@@ -5,7 +5,7 @@ using BudgetApp.Core.Entities;
 
 namespace BudgetApp.Web.Api.V1;
 
-public sealed class MeResponse
+public class MeResponse
 {
     public string UserId { get; set; } = "";
     public string UserName { get; set; } = "";
@@ -14,6 +14,26 @@ public sealed class MeResponse
     public bool IsWorkspaceOwner { get; set; }
     public int? ActivePlanId { get; set; }
     public string? ActivePlanName { get; set; }
+}
+
+/// <summary>
+/// Extra fields exist only when SaaS mode is on. Flag-off responses stay <see cref="MeResponse"/>
+/// so the JSON shape does not grow.
+/// </summary>
+public sealed class SaasMeResponse : MeResponse
+{
+    public string SubscriptionStatus { get; set; } = "";
+    public bool WritesAllowed { get; set; }
+}
+
+public sealed class BillingStatusResponse
+{
+    public string Status { get; set; } = "";
+    public DateTime? TrialEndsAt { get; set; }
+    public DateTime? GraceUntil { get; set; }
+    public string Plan { get; set; } = "";
+    public bool WritesAllowed { get; set; }
+    public string ManageUrl { get; set; } = "";
 }
 
 public sealed class CreateApiKeyRequest

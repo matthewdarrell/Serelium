@@ -77,6 +77,8 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>, IDataProtecti
 
     public DbSet<AuditEvent> AuditEvents { get; set; }
 
+    public DbSet<ProcessedStripeEvent> ProcessedStripeEvents { get; set; }
+
     public DbSet<DataProtectionKey> DataProtectionKeys { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -537,6 +539,29 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>, IDataProtecti
             entity.Property(e => e.StripeCustomerId).HasMaxLength(255);
             entity.Property(e => e.StripeSubscriptionId).HasMaxLength(255);
             entity.Property(e => e.StripePriceId).HasMaxLength(255);
+
+            // Filtered unique indexes are PostgreSQL-only. EF InMemory treats multiple nulls
+            // as duplicates and ignores HasFilter, so the InMemory test model omits them.
+            // The application also rejects a customer or subscription id that already belongs
+            // to a different workspace.
+            if (Database.IsNpgsql())
+            {
+                entity.HasIndex(e => e.StripeCustomerId)
+                    .IsUnique()
+                    .HasFilter("\"StripeCustomerId\" IS NOT NULL");
+                entity.HasIndex(e => e.StripeSubscriptionId)
+                    .IsUnique()
+                    .HasFilter("\"StripeSubscriptionId\" IS NOT NULL");
+            }
+        });
+
+        modelBuilder.Entity<ProcessedStripeEvent>(entity =>
+        {
+            entity.HasKey(e => e.EventId);
+            entity.Property(e => e.EventId).HasMaxLength(255);
+            entity.Property(e => e.EventType).IsRequired().HasMaxLength(128);
+            entity.Property(e => e.Outcome).IsRequired().HasMaxLength(32);
+            entity.HasIndex(e => e.WorkspaceId);
         });
 
         // Not workspace-scoped. There is no /api/v1 route for this table.

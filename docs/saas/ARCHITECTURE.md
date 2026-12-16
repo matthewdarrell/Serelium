@@ -269,7 +269,7 @@ ECS Fargate cluster per environment. Tasks in the private subnets, `assignPublic
 | Mailpit | `axllent/mailpit` | UI 8026 → 8025, SMTP only on the compose network |
 | stripe-mock | `stripe/stripe-mock` | 12111 → 12111 |
 
-The app's Stripe API base points at `http://stripe-mock:12111`. SMTP points at Mailpit. Secrets in that file are the fake values above. `Saas:MigrateOnStartup=true` for this one-container stack. Data-protection keys use the database, so the compose file does not need a key volume. Webhook signature tests still run in xUnit. A developer can also POST a fixture through the app if they compute the signature with the fake webhook secret.
+The app's Stripe API base points at `http://stripe-mock:12111`. SMTP points at Mailpit. Secrets in that file are the fake values above. `Saas:MigrateOnStartup=true` for this one-container stack. Data-protection keys use the database, so the compose file does not need a key volume. Webhook signature tests still run in xUnit. `scripts/saas/send-test-webhook.ps1` signs a fixture with the fake local webhook secret and POSTs it to a localhost URL. It refuses any other host.
 
 `Dockerfile` and `docker-compose.yml` are the personal prod and staging build. Slice (c) does not modify them. The hosted image is `Dockerfile.saas`, and the local SaaS stack is `docker-compose.saas.yml` only. Personal volumes, the root process, and the file key ring stay as they are.
 

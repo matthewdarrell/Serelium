@@ -1,4 +1,8 @@
 using System.ComponentModel.DataAnnotations;
+using BudgetApp.Core.Common;
+using BudgetApp.Core.Configuration;
+using BudgetApp.Core.Interfaces;
+using Microsoft.Extensions.Options;
 
 namespace BudgetApp.Web.Api;
 
@@ -24,6 +28,10 @@ internal static class ApiFilters
         try
         {
             return await next(context);
+        }
+        catch (SubscriptionRequiredException ex)
+        {
+            return PaymentRequired(ex.Message);
         }
         catch (InvalidOperationException ex)
         {
@@ -68,4 +76,33 @@ internal static class ApiFilters
 
         return await next(context);
     }
+
+    /// <summary>
+    /// Runs after <see cref="Exceptions"/> and before <see cref="Validate"/> so a gated
+    /// empty POST is 402, not a validation 400. GET, HEAD, and OPTIONS stay open.
+    /// <c>POST /api/v1/feedback</c> stays open. The whole filter is a no-op when SaaS mode is off.
+    /// </summary>
+    public static async ValueTask<object?> Billing(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var method = context.HttpContext.Request.Method;
+        if (HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsOptions(method))
+            return await next(context);
+
+        var path = (context.HttpContext.Request.PathBase + context.HttpContext.Request.Path).ToString().TrimEnd('/');
+        if (path.Equals("/api/v1/feedback", StringComparison.OrdinalIgnoreCase))
+            return await next(context);
+
+        var options = context.HttpContext.RequestServices.GetRequiredService<IOptions<SaasOptions>>().Value;
+        if (!options.Enabled)
+            return await next(context);
+
+        var entitlements = context.HttpContext.RequestServices.GetRequiredService<IEntitlementService>();
+        if (await entitlements.WritesAllowedAsync(context.HttpContext.RequestAborted))
+            return await next(context);
+
+        return PaymentRequired("This workspace is read-only until billing is active.");
+    }
+
+    private static IResult PaymentRequired(string detail) =>
+        Results.Problem(title: "Payment required", detail: detail, statusCode: StatusCodes.Status402PaymentRequired);
 }
