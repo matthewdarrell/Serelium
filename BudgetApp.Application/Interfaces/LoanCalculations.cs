@@ -11,6 +11,12 @@ public sealed class LoanPayment
     public decimal InterestPortion { get; set; }
     public decimal PrincipalPortion { get; set; }
     public decimal RemainingBalance { get; set; }
+
+    /// <summary>True on rows rebuilt from the original terms for dates on or before as-of.</summary>
+    public bool IsPast { get; set; }
+
+    /// <summary>True on the first remaining payment.</summary>
+    public bool IsNext { get; set; }
 }
 
 /// <summary>
@@ -68,6 +74,67 @@ public sealed class LoanInterestEstimate
     public string Note { get; init; } = "";
 }
 
+public static class LoanInterestMethods
+{
+    public const string Monthly = "Monthly";
+    public const string DailySimple = "DailySimple";
+
+    public static bool IsDailySimple(string? method) =>
+        string.Equals(method?.Trim(), DailySimple, StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsAllowed(string? method)
+    {
+        if (string.IsNullOrWhiteSpace(method))
+            return true;
+        var trimmed = method.Trim();
+        return string.Equals(trimmed, Monthly, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, DailySimple, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Null or whitespace becomes null. Known names become the canonical spelling. Unknown text is returned trimmed.</summary>
+    public static string? Canonical(string? method)
+    {
+        if (string.IsNullOrWhiteSpace(method))
+            return null;
+        var trimmed = method.Trim();
+        if (string.Equals(trimmed, Monthly, StringComparison.OrdinalIgnoreCase))
+            return Monthly;
+        if (string.Equals(trimmed, DailySimple, StringComparison.OrdinalIgnoreCase))
+            return DailySimple;
+        return trimmed;
+    }
+}
+
+public sealed class LoanNextPayment
+{
+    public DateTime Date { get; init; }
+    public decimal Amount { get; init; }
+    public decimal Interest { get; init; }
+    public decimal Principal { get; init; }
+}
+
+public sealed class LoanAccrual
+{
+    public decimal Principal { get; init; }
+    public decimal AccruedInterest { get; init; }
+    public bool AccruedInterestEstimated { get; init; }
+    public DateTime? BalanceAsOfDate { get; init; }
+    public decimal PayoffBalance { get; init; }
+    public string? InterestMethod { get; init; }
+}
+
+public sealed class LoanHistorySchedule
+{
+    public IReadOnlyList<LoanPayment> PastPayments { get; init; } = [];
+    public LoanAmortizationResult Remaining { get; init; } = new();
+    public decimal? OriginalScheduleExpectedPrincipal { get; init; }
+    public decimal? ActualPrincipal { get; init; }
+    public decimal? Difference { get; init; }
+    public string Note { get; init; } = "";
+    public decimal? LifetimeInterestPaidEstimate { get; init; }
+    public string LifetimeInterestPaidNote { get; init; } = "";
+}
+
 public static class LoanWarningCodes
 {
     public const string PaymentDoesNotCoverInterest = "PaymentDoesNotCoverInterest";
@@ -97,6 +164,13 @@ public sealed class LoanSummary
     public string Name { get; init; } = "";
     public bool IsActive { get; init; }
     public decimal LoanBalance { get; init; }
+    public decimal Principal { get; init; }
+    public decimal AccruedInterest { get; init; }
+    public bool AccruedInterestEstimated { get; init; }
+    public DateTime? BalanceAsOfDate { get; init; }
+    public decimal PayoffBalance { get; init; }
+    public string? InterestMethod { get; init; }
+    public LoanNextPayment? NextPayment { get; init; }
     public decimal InterestRate { get; init; }
     public decimal MonthlyPayment { get; init; }
     public int PaymentDay { get; init; }

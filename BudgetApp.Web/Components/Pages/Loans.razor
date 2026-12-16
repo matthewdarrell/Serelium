@@ -80,6 +80,7 @@
                                                     </td>
                                                     <td>
                                                         <strong>@loan.LoanBalance.ToString("C")</strong>
+                                                        <div class="small text-muted">@BalanceLine(loan)</div>
                                                     </td>
                                                     <td>@loan.MonthlyPayment.ToString("C")</td>
                                                     <td>
@@ -199,9 +200,9 @@
                         <div class="row">
                             <div class="col-md-6">
                                 <div class="mb-3">
-                                    <label class="form-label">Current Balance *</label>
-                                    <input type="number" step="0.01" class="form-control" @bind="editingLoan.LoanBalance" required />
-                                    <div class="form-text">Current principal owed</div>
+                                    <label class="form-label">Principal *</label>
+                                    <input type="number" step="0.01" min="0" class="form-control" @bind="editingLoan.LoanBalance" required />
+                                    <div class="form-text">Principal owed, not the payoff balance</div>
                                 </div>
                             </div>
                             <div class="col-md-6">
@@ -217,14 +218,51 @@
                                 <div class="mb-3">
                                     <label class="form-label">Interest Rate (APR) *</label>
                                     <input type="number" step="0.01" class="form-control" @bind="editingLoan.InterestRate" required />
-                                    <div class="form-text">Annual interest rate (e.g., 5.5 for 5.5%)</div>
+                                    <div class="form-text">Annual percent. 5.5 means 5.5%.</div>
                                 </div>
                             </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Interest method</label>
+                                    <select class="form-select" @bind="editingLoan.InterestMethod">
+                                        <option value="">Monthly</option>
+                                        <option value="DailySimple">Daily simple interest</option>
+                                    </select>
+                                    <div class="form-text">Monthly uses APR/12. Daily simple uses APR/365 and the actual days between payments.</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
                             <div class="col-md-6">
                                 <div class="mb-3">
                                     <label class="form-label">Payment Day *</label>
                                     <input type="number" min="1" max="31" class="form-control" @bind="editingLoan.PaymentDay" required />
                                     <div class="form-text">Day of month (1-31)</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Accrued interest</label>
+                                    <input type="number" step="0.01" min="0" class="form-control" @bind="editingLoan.AccruedInterest" />
+                                    <div class="form-text">Interest already earned on the principal. Leave blank to estimate a daily loan.</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">As of date</label>
+                                    <input type="date" class="form-control" @bind="editingLoan.BalanceAsOfDate" />
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Or enter payoff balance</label>
+                                    <div class="input-group">
+                                        <input type="number" step="0.01" min="0" class="form-control" @bind="payoffEntry" />
+                                        <button type="button" class="btn btn-outline-secondary" @onclick="ApplyPayoffEntry">Apply</button>
+                                    </div>
+                                    <div class="form-text">Fills principal and accrued interest using daily simple interest since the last payment day. APR 0 sets principal to the payoff.</div>
                                 </div>
                             </div>
                         </div>
@@ -312,7 +350,8 @@
                             </div>
                         }
                         <div class="row mb-3">
-                            <div class="col-md-3"><small class="text-muted">Balance left</small><div>@loanSummary.LoanBalance.ToString("C")</div></div>
+                            <div class="col-12 mb-2">@BalanceLine(loanSummary)</div>
+                            <div class="col-md-3"><small class="text-muted">Principal</small><div>@loanSummary.Principal.ToString("C")</div></div>
                             <div class="col-md-3"><small class="text-muted">APR</small><div>@loanSummary.InterestRate.ToString("F2")%</div></div>
                             <div class="col-md-3"><small class="text-muted">Payment</small><div>@loanSummary.MonthlyPayment.ToString("C") on day @loanSummary.PaymentDay</div></div>
                             <div class="col-md-3"><small class="text-muted">Paying account</small><div>@(loanSummary.PaymentAccountName ?? "None")</div></div>
@@ -336,6 +375,12 @@
                             <small class="text-muted">Interest paid this year</small><br />
                             @(loanSummary.InterestPaidThisYearEstimate?.ToString("C") ?? "—")
                             <span class="text-muted"> — @loanSummary.InterestPaidThisYearNote</span>
+                            @if (loanSchedule?.LifetimeInterestPaidEstimate is decimal lifetimePaid)
+                            {
+                                <br />
+                                <span>Lifetime interest paid (estimate): @lifetimePaid.ToString("C")</span>
+                                <span class="text-muted"> — @loanSchedule.LifetimeInterestPaidNote</span>
+                            }
                         </p>
                         <div class="card mb-3">
                             <div class="card-body">
@@ -364,14 +409,18 @@
                                 }
                             </div>
                         </div>
-                        @if (loanSchedule.Payments.Count == 0)
+                        @if (loanSchedule.PastPayments.Count == 0 && !string.IsNullOrEmpty(loanSchedule.Note))
                         {
-                            <div class="alert alert-info">No remaining payments. The full term is shown above.</div>
+                            <div class="alert alert-info">@loanSchedule.Note</div>
+                        }
+                        @if (loanSchedule.PastPayments.Count == 0 && loanSchedule.Remaining.Payments.Count == 0)
+                        {
+                            <div class="alert alert-info">No remaining payments.</div>
                         }
                         else
                         {
                             <div class="table-responsive">
-                                <table class="table table-sm table-striped">
+                                <table class="table table-sm">
                                     <thead>
                                         <tr>
                                             <th>#</th>
@@ -383,10 +432,33 @@
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        @foreach (var payment in loanSchedule.Payments)
+                                        @foreach (var payment in loanSchedule.PastPayments)
                                         {
-                                            <tr class="@(payment.RemainingBalance == 0 ? "table-success" : "")">
-                                                <td>@payment.PaymentNumber</td>
+                                            <tr class="text-muted">
+                                                <td>@payment.PaymentNumber <span class="badge bg-secondary">Paid (est.)</span></td>
+                                                <td>@payment.PaymentDate.ToString("MM/dd/yyyy")</td>
+                                                <td>@payment.PaymentAmount.ToString("C")</td>
+                                                <td>@payment.PrincipalPortion.ToString("C")</td>
+                                                <td>@payment.InterestPortion.ToString("C")</td>
+                                                <td>@payment.RemainingBalance.ToString("C")</td>
+                                            </tr>
+                                        }
+                                        @if (loanSchedule.PastPayments.Count > 0)
+                                        {
+                                            <tr>
+                                                <td colspan="6"><div class="alert alert-info mb-0">@loanSchedule.Note</div></td>
+                                            </tr>
+                                        }
+                                        @foreach (var payment in loanSchedule.Remaining.Payments)
+                                        {
+                                            <tr class="@(payment.IsNext ? "table-primary" : payment.RemainingBalance == 0 ? "table-success" : "")">
+                                                <td>
+                                                    @payment.PaymentNumber
+                                                    @if (payment.IsNext)
+                                                    {
+                                                        <span class="badge bg-primary">Next</span>
+                                                    }
+                                                </td>
                                                 <td>@payment.PaymentDate.ToString("MM/dd/yyyy")</td>
                                                 <td>@payment.PaymentAmount.ToString("C")</td>
                                                 <td class="text-success">@payment.PrincipalPortion.ToString("C")</td>
@@ -447,7 +519,8 @@
     private LoanAccount? deletingLoan;
     private LoanAccount? selectedLoan;
     private LoanSummary? loanSummary;
-    private LoanAmortizationResult? loanSchedule;
+    private LoanHistorySchedule? loanSchedule;
+    private decimal? payoffEntry;
     private decimal whatIfExtra;
     private decimal whatIfLump;
     private LoanWhatIfResult? whatIf;
@@ -502,6 +575,7 @@
             UpdatedDate = DateTime.UtcNow
         };
         loanSaveError = null;
+        payoffEntry = null;
         showLoanModal = true;
     }
 
@@ -520,6 +594,9 @@
             PaymentAccountId = loan.PaymentAccountId,
             OriginalAmount = loan.OriginalAmount,
             StartDate = loan.StartDate,
+            AccruedInterest = loan.AccruedInterest,
+            BalanceAsOfDate = loan.BalanceAsOfDate,
+            InterestMethod = loan.InterestMethod,
             IsActive = loan.IsActive,
             WorkspaceId = loan.WorkspaceId,
             BudgetPlanId = loan.BudgetPlanId,
@@ -527,7 +604,20 @@
             UpdatedDate = DateTime.UtcNow
         };
         loanSaveError = null;
+        payoffEntry = null;
         showLoanModal = true;
+    }
+
+    private void ApplyPayoffEntry()
+    {
+        if (editingLoan == null || payoffEntry is not decimal payoff)
+            return;
+        var asOf = editingLoan.BalanceAsOfDate ?? DateTime.Today;
+        var split = LoanAmortizationCalculator.PrincipalFromPayoff(
+            payoff, editingLoan.InterestRate, editingLoan.PaymentDay, asOf);
+        editingLoan.LoanBalance = split.Principal;
+        editingLoan.AccruedInterest = split.Accrued;
+        editingLoan.BalanceAsOfDate = asOf;
     }
 
     private void HideLoanModal()
@@ -548,6 +638,8 @@
             editingLoan.OriginalAmount,
             editingLoan.PaymentAccountId,
             editingLoan.Id);
+        loanSaveError ??= LoanAmortizationCalculator.ValidateAccrual(
+            editingLoan.AccruedInterest, editingLoan.InterestMethod, editingLoan.BalanceAsOfDate);
         if (loanSaveError != null)
             return;
 
@@ -557,6 +649,9 @@
             AccountBalanceRules.ApplyLoanBalanceSemantics(editingLoan);
             if (editingLoan.StartDate.HasValue)
                 editingLoan.StartDate = DateTime.SpecifyKind(editingLoan.StartDate.Value, DateTimeKind.Utc);
+            if (editingLoan.BalanceAsOfDate.HasValue)
+                editingLoan.BalanceAsOfDate = DateTime.SpecifyKind(editingLoan.BalanceAsOfDate.Value, DateTimeKind.Utc);
+            editingLoan.InterestMethod = LoanInterestMethods.Canonical(editingLoan.InterestMethod);
             editingLoan.UpdatedDate = DateTime.UtcNow;
 
             if (editingLoan.Id > 0)
@@ -619,14 +714,26 @@
         try
         {
             loanSummary = await LoanService.GetLoanSummaryAsync(loan.Id);
-            loanSchedule = await LoanService.GetLoanScheduleAsync(loan.Id);
+            loanSchedule = await LoanService.GetLoanHistoryAsync(loan.Id);
         }
         catch (Exception ex)
         {
             Console.WriteLine($"Error loading amortization schedule: {ex.Message}");
-            loanSchedule = new LoanAmortizationResult();
+            loanSchedule = new LoanHistorySchedule();
         }
     }
+
+    private static string BalanceLine(LoanAccount loan)
+    {
+        var accrual = LoanAmortizationCalculator.DescribeAccrual(
+            loan.LoanBalance, loan.InterestRate, loan.PaymentDay, DateTime.UtcNow,
+            loan.InterestMethod, loan.AccruedInterest, loan.BalanceAsOfDate);
+        return LoanAmortizationCalculator.FormatBalances(accrual);
+    }
+
+    private static string BalanceLine(LoanSummary summary) =>
+        LoanAmortizationCalculator.FormatBalances(
+            summary.Principal, summary.AccruedInterest, summary.AccruedInterestEstimated, summary.PayoffBalance);
 
     private async Task CalculateWhatIf()
     {

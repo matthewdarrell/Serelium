@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using BudgetApp.Application.Interfaces;
+using BudgetApp.Application.Services;
 using BudgetApp.Web.Api.V1;
 using Xunit;
 
@@ -387,6 +389,207 @@ public class ApiLoanTests
         Assert.True(checkingRow.Tracked);
         Assert.False(checkingRow.WillOverdraft);
         Assert.Null(checkingRow.RiskKind);
+    }
+
+    [Fact]
+    public async Task PayoffBalance_BacksOutPrincipal_AndLoanBalanceClearsTheSplit()
+    {
+        using var factory = new BudgetApiFactory();
+        var alice = await ApiTestUsers.SeedAsync(factory, "loan-payoff");
+        var bob = await ApiTestUsers.SeedAsync(factory, "loan-payoff-bob");
+        using var client = ApiTestUsers.Client(factory, alice.ApiKey);
+        using var bobClient = ApiTestUsers.Client(factory, bob.ApiKey);
+
+        var checking = await ApiTestUsers.PostAsync<AccountResponse>(client, "/api/v1/accounts", new
+        {
+            type = "Checking",
+            name = "Bills",
+            balance = 5000
+        });
+        var created = await ApiTestUsers.PostAsync<AccountResponse>(client, "/api/v1/accounts", new
+        {
+            type = "Loan",
+            name = "SoFi",
+            loanBalance = 56000,
+            monthlyPayment = 1291.99,
+            interestRate = 13.58,
+            loanPaymentDay = 5,
+            paymentAccountId = checking.Id,
+            originalAmount = 56000,
+            startDate = "2025-06-03",
+            interestMethod = "DailySimple"
+        });
+        Assert.Equal("DailySimple", created.InterestMethod);
+
+        var payoff = await client.PutAsJsonAsync($"/api/v1/accounts/{created.Id}/balance", new
+        {
+            payoffBalance = 43161.18m,
+            asOf = "2026-12-15"
+        });
+        Assert.Equal(HttpStatusCode.OK, payoff.StatusCode);
+        var after = await payoff.Content.ReadFromJsonAsync<AccountResponse>(ApiTestUsers.Json);
+        Assert.Equal(43001.19m, after!.LoanBalance);
+        Assert.Equal(159.99m, after.AccruedInterest);
+        Assert.Equal(-43001.19m, after.Balance);
+        Assert.Equal(2026, after.BalanceAsOfDate!.Value.Year);
+        Assert.Equal(12, after.BalanceAsOfDate.Value.Month);
+        Assert.Equal(15, after.BalanceAsOfDate.Value.Day);
+        Assert.Equal("DailySimple", after.InterestMethod);
+
+        var summary = await client.GetFromJsonAsync<LoanSummaryResponse>($"/api/v1/loans/{created.Id}/summary", ApiTestUsers.Json);
+        Assert.Equal(43001.19m, summary!.Principal);
+        Assert.Equal(43001.19m, summary.LoanBalance);
+        Assert.Equal(159.99m, summary.AccruedInterest);
+        Assert.False(summary.AccruedInterestEstimated);
+        Assert.Equal(43161.18m, summary.PayoffBalance);
+        Assert.Equal("DailySimple", summary.InterestMethod);
+        var expectedNext = LoanAmortizationCalculator.Calculate(
+            43001.19m, 1291.99m, 13.58m, 5, DateTime.UtcNow.Date,
+            interestMethod: LoanInterestMethods.DailySimple,
+            accruedInterest: 159.99m,
+            balanceAsOfDate: new DateTime(2026, 12, 15)).Payments[0];
+        Assert.NotNull(summary.NextPayment);
+        Assert.Equal(expectedNext.PaymentDate, summary.NextPayment!.Date.Date);
+        Assert.Equal(expectedNext.InterestPortion, summary.NextPayment.Interest);
+        Assert.Equal(expectedNext.PrincipalPortion, summary.NextPayment.Principal);
+        Assert.Equal(expectedNext.PaymentAmount, summary.NextPayment.Amount);
+
+        var schedule = await client.GetFromJsonAsync<LoanScheduleResponse>($"/api/v1/loans/{created.Id}/schedule", ApiTestUsers.Json);
+        Assert.NotEmpty(schedule!.PastPayments);
+        Assert.All(schedule.PastPayments, row => Assert.True(row.IsPast));
+        Assert.True(schedule.Payments[0].IsNext);
+        Assert.NotNull(schedule.LifetimeInterestPaidEstimate);
+        Assert.False(string.IsNullOrWhiteSpace(schedule.History.Note));
+
+        var omitted = await client.GetFromJsonAsync<LoanScheduleResponse>(
+            $"/api/v1/loans/{created.Id}/schedule?includePast=false", ApiTestUsers.Json);
+        Assert.Empty(omitted!.PastPayments);
+        Assert.Equal(schedule.LifetimeInterestPaidEstimate, omitted.LifetimeInterestPaidEstimate);
+        Assert.Equal(schedule.History.Note, omitted.History.Note);
+        Assert.Equal(schedule.Payments.Count, omitted.Payments.Count);
+
+        var both = await client.PutAsync(
+            $"/api/v1/accounts/{created.Id}/balance",
+            Json("{\"loanBalance\":1,\"payoffBalance\":2}"));
+        Assert.Equal(HttpStatusCode.BadRequest, both.StatusCode);
+        Assert.Contains("Send loanBalance or payoffBalance, not both.", await both.Content.ReadAsStringAsync());
+
+        var otherWorkspace = await bobClient.PutAsJsonAsync($"/api/v1/accounts/{created.Id}/balance", new
+        {
+            payoffBalance = 100m
+        });
+        Assert.Equal(HttpStatusCode.NotFound, otherWorkspace.StatusCode);
+
+        var plan = await ApiTestUsers.PostAsync<PlanResponse>(client, "/api/v1/plans", new { name = "What if" });
+        using var planClient = ApiTestUsers.Client(factory, alice.ApiKey);
+        planClient.DefaultRequestHeaders.Add("X-Budget-Plan", plan.Id.ToString());
+        var planPayoff = await planClient.PutAsJsonAsync($"/api/v1/accounts/{created.Id}/balance", new
+        {
+            payoffBalance = 100m,
+            asOf = "2026-12-15"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, planPayoff.StatusCode);
+        Assert.Contains(
+            "payoffBalance is set on the real loan; send this request without X-Budget-Plan",
+            await planPayoff.Content.ReadAsStringAsync());
+
+        var unchanged = await client.GetFromJsonAsync<AccountResponse>($"/api/v1/accounts/{created.Id}", ApiTestUsers.Json);
+        Assert.Equal(43001.19m, unchanged!.LoanBalance);
+        Assert.Equal(159.99m, unchanged.AccruedInterest);
+
+        var principalOnly = await client.PutAsJsonAsync($"/api/v1/accounts/{created.Id}/balance", new
+        {
+            loanBalance = 42000m
+        });
+        Assert.Equal(HttpStatusCode.OK, principalOnly.StatusCode);
+        var cleared = await client.GetFromJsonAsync<AccountResponse>($"/api/v1/accounts/{created.Id}", ApiTestUsers.Json);
+        Assert.Equal(42000m, cleared!.LoanBalance);
+        Assert.Equal(-42000m, cleared.Balance);
+        Assert.Null(cleared.AccruedInterest);
+        Assert.Null(cleared.BalanceAsOfDate);
+        Assert.Equal("DailySimple", cleared.InterestMethod);
+
+        var zeroApr = await ApiTestUsers.PostAsync<AccountResponse>(client, "/api/v1/accounts", new
+        {
+            type = "Loan",
+            name = "Zero",
+            loanBalance = 100,
+            monthlyPayment = 10,
+            interestRate = 0,
+            loanPaymentDay = 5
+        });
+        var zeroPayoff = await client.PutAsJsonAsync($"/api/v1/accounts/{zeroApr.Id}/balance", new
+        {
+            payoffBalance = 500m,
+            asOf = "2026-12-15"
+        });
+        Assert.Equal(HttpStatusCode.OK, zeroPayoff.StatusCode);
+        var zeroAfter = await zeroPayoff.Content.ReadFromJsonAsync<AccountResponse>(ApiTestUsers.Json);
+        Assert.Equal(500m, zeroAfter!.LoanBalance);
+        Assert.Equal(0m, zeroAfter.AccruedInterest);
+        Assert.Equal(-500m, zeroAfter.Balance);
+    }
+
+    [Fact]
+    public async Task Patch_SetsClearsAndLeavesAccrual_AndRejectsItInAPlan()
+    {
+        using var factory = new BudgetApiFactory();
+        var user = await ApiTestUsers.SeedAsync(factory, "loan-accrual-patch");
+        using var client = ApiTestUsers.Client(factory, user.ApiKey);
+        var loan = await CreateBareLoan(client);
+
+        var set = await client.PatchAsync(
+            $"/api/v1/accounts/{loan.Id}",
+            Json("{\"accruedInterest\":159.99,\"balanceAsOfDate\":\"2026-12-15\",\"interestMethod\":\"DailySimple\"}"));
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        var afterSet = await client.GetFromJsonAsync<AccountResponse>($"/api/v1/accounts/{loan.Id}", ApiTestUsers.Json);
+        Assert.Equal(159.99m, afterSet!.AccruedInterest);
+        Assert.Equal(2026, afterSet.BalanceAsOfDate!.Value.Year);
+        Assert.Equal(12, afterSet.BalanceAsOfDate.Value.Month);
+        Assert.Equal(15, afterSet.BalanceAsOfDate.Value.Day);
+        Assert.Equal("DailySimple", afterSet.InterestMethod);
+        Assert.Equal(1000m, afterSet.LoanBalance);
+
+        var absent = await client.PatchAsync($"/api/v1/accounts/{loan.Id}", Json("{\"name\":\"Auto renamed\"}"));
+        Assert.Equal(HttpStatusCode.OK, absent.StatusCode);
+        var afterAbsent = await client.GetFromJsonAsync<AccountResponse>($"/api/v1/accounts/{loan.Id}", ApiTestUsers.Json);
+        Assert.Equal("Auto renamed", afterAbsent!.Name);
+        Assert.Equal(159.99m, afterAbsent.AccruedInterest);
+        Assert.Equal(15, afterAbsent.BalanceAsOfDate!.Value.Day);
+        Assert.Equal("DailySimple", afterAbsent.InterestMethod);
+
+        var clear = await client.PatchAsync(
+            $"/api/v1/accounts/{loan.Id}",
+            Json("{\"accruedInterest\":null,\"balanceAsOfDate\":null,\"interestMethod\":null}"));
+        Assert.Equal(HttpStatusCode.OK, clear.StatusCode);
+        var afterClear = await client.GetFromJsonAsync<AccountResponse>($"/api/v1/accounts/{loan.Id}", ApiTestUsers.Json);
+        Assert.Null(afterClear!.AccruedInterest);
+        Assert.Null(afterClear.BalanceAsOfDate);
+        Assert.Null(afterClear.InterestMethod);
+
+        var negative = await client.PatchAsync($"/api/v1/accounts/{loan.Id}", Json("{\"accruedInterest\":-1}"));
+        Assert.Equal(HttpStatusCode.BadRequest, negative.StatusCode);
+        var badMethod = await client.PatchAsync($"/api/v1/accounts/{loan.Id}", Json("{\"interestMethod\":\"Compound\"}"));
+        Assert.Equal(HttpStatusCode.BadRequest, badMethod.StatusCode);
+        var stillClear = await client.GetFromJsonAsync<AccountResponse>($"/api/v1/accounts/{loan.Id}", ApiTestUsers.Json);
+        Assert.Null(stillClear!.AccruedInterest);
+        Assert.Null(stillClear.InterestMethod);
+
+        var plan = await ApiTestUsers.PostAsync<PlanResponse>(client, "/api/v1/plans", new { name = "What if" });
+        using var planClient = ApiTestUsers.Client(factory, user.ApiKey);
+        planClient.DefaultRequestHeaders.Add("X-Budget-Plan", plan.Id.ToString());
+        const string message =
+            "accruedInterest, balanceAsOfDate, and interestMethod are set on the real loan; send this request without X-Budget-Plan";
+        var rejected = await planClient.PatchAsync(
+            $"/api/v1/accounts/{loan.Id}",
+            Json("{\"accruedInterest\":10,\"interestMethod\":\"DailySimple\"}"));
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Contains(message, await rejected.Content.ReadAsStringAsync());
+
+        var real = await client.GetFromJsonAsync<AccountResponse>($"/api/v1/accounts/{loan.Id}", ApiTestUsers.Json);
+        Assert.Null(real!.AccruedInterest);
+        Assert.Null(real.InterestMethod);
+        Assert.Equal("Auto renamed", real.Name);
     }
 
     private static async Task<AccountResponse> CreateBareLoan(HttpClient client) =>

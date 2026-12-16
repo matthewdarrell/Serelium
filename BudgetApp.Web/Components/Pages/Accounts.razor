@@ -239,9 +239,9 @@
                         @if (editingAccount is LoanAccount loanEdit)
                         {
                             <div class="mb-3">
-                                <label class="form-label">Loan Balance</label>
+                                <label class="form-label">Principal</label>
                                 <InputNumber class="form-control" @bind-Value="loanEdit.LoanBalance" />
-                                <div class="form-text">Principal owed</div>
+                                <div class="form-text">Principal owed, not the payoff balance</div>
                             </div>
                             <div class="row">
                                 <div class="col-md-6">
@@ -268,6 +268,41 @@
                                 </div>
                                 <div class="col-md-6">
                                     <div class="mb-3">
+                                        <label class="form-label">Interest method</label>
+                                        <select class="form-select" @bind="loanEdit.InterestMethod">
+                                            <option value="">Monthly</option>
+                                            <option value="DailySimple">Daily simple interest</option>
+                                        </select>
+                                        <div class="form-text">Monthly uses APR/12. Daily simple uses APR/365 and the actual days between payments.</div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label class="form-label">Accrued interest</label>
+                                        <InputNumber class="form-control" @bind-Value="loanEdit.AccruedInterest" />
+                                        <div class="form-text">Interest already earned on the principal. Leave blank to estimate a daily loan.</div>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label class="form-label">As of date</label>
+                                        <InputDate class="form-control" @bind-Value="loanEdit.BalanceAsOfDate" />
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Or enter payoff balance</label>
+                                <div class="input-group">
+                                    <input type="number" step="0.01" min="0" class="form-control" @bind="payoffEntry" />
+                                    <button type="button" class="btn btn-outline-secondary" @onclick="ApplyPayoffEntry">Apply</button>
+                                </div>
+                                <div class="form-text">Fills principal and accrued interest using daily simple interest since the last payment day. APR 0 sets principal to the payoff.</div>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <div class="mb-3">
                                         <label class="form-label">Paid From</label>
                                         <select class="form-select" @bind="loanEdit.PaymentAccountId">
                                             <option value="">None</option>
@@ -278,8 +313,6 @@
                                         </select>
                                     </div>
                                 </div>
-                            </div>
-                            <div class="row">
                                 <div class="col-md-6">
                                     <div class="mb-3">
                                         <label class="form-label">Original Amount</label>
@@ -287,12 +320,10 @@
                                         <div class="form-text">Optional.</div>
                                     </div>
                                 </div>
-                                <div class="col-md-6">
-                                    <div class="mb-3">
-                                        <label class="form-label">Start Date</label>
-                                        <InputDate class="form-control" @bind-Value="loanEdit.StartDate" />
-                                    </div>
-                                </div>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Start Date</label>
+                                <InputDate class="form-control" @bind-Value="loanEdit.StartDate" />
                             </div>
                         }
 
@@ -343,6 +374,7 @@
     private AccountTypeSelection selectedAccountType = AccountTypeSelection.Checking;
     private bool isEditMode = false;
     private string? accountFormError;
+    private decimal? payoffEntry;
     private string? refreshMessage = null;
 
     // Inline editing state
@@ -669,6 +701,10 @@
                               @onclick="() => EnterEditMode(account.Id, account)">
                             @account.Balance.ToString("C")
                         </span>
+                        @if (account is LoanAccount loanCard)
+                        {
+                            <div class="small text-muted">@BalanceLine(loanCard)</div>
+                        }
                     }
                 </div>
             </div>
@@ -782,6 +818,10 @@
                                           @onclick="() => EnterEditMode(account.Id, account)">
                                         @account.Balance.ToString("C")
                                     </span>
+                                    @if (account is LoanAccount loanRow)
+                                    {
+                                        <div class="small text-muted">@BalanceLine(loanRow)</div>
+                                    }
                                 }
                             </td>
                             <td>
@@ -1064,6 +1104,7 @@
     {
         isEditMode = false;
         accountFormError = null;
+        payoffEntry = null;
         selectedAccountType = AccountTypeSelection.Checking;
         editingAccount = new CheckingAccount { IsActive = true };
         showModal = true;
@@ -1082,6 +1123,7 @@
 
         editingAccount = account;
         accountFormError = null;
+        payoffEntry = null;
         showModal = true;
     }
 
@@ -1114,6 +1156,26 @@
         accounts.Where(a => a.Id != loan.Id && a is not LoanAccount && (a.IsActive || a.Id == loan.PaymentAccountId))
             .OrderBy(a => a.Name);
 
+    private void ApplyPayoffEntry()
+    {
+        if (editingAccount is not LoanAccount loan || payoffEntry is not decimal payoff)
+            return;
+        var asOf = loan.BalanceAsOfDate ?? DateTime.Today;
+        var split = LoanAmortizationCalculator.PrincipalFromPayoff(
+            payoff, loan.InterestRate, loan.PaymentDay, asOf);
+        loan.LoanBalance = split.Principal;
+        loan.AccruedInterest = split.Accrued;
+        loan.BalanceAsOfDate = asOf;
+    }
+
+    private static string BalanceLine(LoanAccount loan)
+    {
+        var accrual = LoanAmortizationCalculator.DescribeAccrual(
+            loan.LoanBalance, loan.InterestRate, loan.PaymentDay, DateTime.UtcNow,
+            loan.InterestMethod, loan.AccruedInterest, loan.BalanceAsOfDate);
+        return LoanAmortizationCalculator.FormatBalances(accrual);
+    }
+
     private void HideModal()
     {
         showModal = false;
@@ -1132,6 +1194,9 @@
             {
                 if (loanToSave.StartDate.HasValue)
                     loanToSave.StartDate = DateTime.SpecifyKind(loanToSave.StartDate.Value, DateTimeKind.Utc);
+                if (loanToSave.BalanceAsOfDate.HasValue)
+                    loanToSave.BalanceAsOfDate = DateTime.SpecifyKind(loanToSave.BalanceAsOfDate.Value, DateTimeKind.Utc);
+                loanToSave.InterestMethod = LoanInterestMethods.Canonical(loanToSave.InterestMethod);
                 accountFormError = LoanAmortizationCalculator.ValidateLoanFields(
                     loanToSave.LoanBalance,
                     loanToSave.MonthlyPayment,
@@ -1140,6 +1205,8 @@
                     loanToSave.OriginalAmount,
                     loanToSave.PaymentAccountId,
                     loanToSave.Id);
+                accountFormError ??= LoanAmortizationCalculator.ValidateAccrual(
+                    loanToSave.AccruedInterest, loanToSave.InterestMethod, loanToSave.BalanceAsOfDate);
                 if (accountFormError != null)
                     return;
                 AccountBalanceRules.ApplyLoanBalanceSemantics(loanToSave);
@@ -1175,6 +1242,9 @@
                     newLoan.PaymentAccountId = editLoan.PaymentAccountId;
                     newLoan.OriginalAmount = editLoan.OriginalAmount;
                     newLoan.StartDate = editLoan.StartDate;
+                    newLoan.AccruedInterest = editLoan.AccruedInterest;
+                    newLoan.BalanceAsOfDate = editLoan.BalanceAsOfDate;
+                    newLoan.InterestMethod = editLoan.InterestMethod;
                     AccountBalanceRules.ApplyLoanBalanceSemantics(newLoan);
                 }
 

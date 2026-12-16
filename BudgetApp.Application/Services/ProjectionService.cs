@@ -697,7 +697,10 @@ public class ProjectionService : IProjectionService
                 loan.MonthlyPayment,
                 loan.InterestRate,
                 loan.PaymentDay,
-                loanAsOf);
+                loanAsOf,
+                interestMethod: loan.InterestMethod,
+                accruedInterest: loan.AccruedInterest,
+                balanceAsOfDate: loan.BalanceAsOfDate);
 
             Account? paying = null;
             if (loan.PaymentAccountId is int payId && payId != loan.Id)

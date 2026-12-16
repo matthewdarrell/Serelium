@@ -31,6 +31,12 @@ public interface ILoanService
     /// </summary>
     Task<LoanAmortizationResult?> GetLoanScheduleAsync(int loanId, int? maxPayments = null, DateTime? asOf = null);
 
+    /// <summary>
+    /// Remaining schedule plus estimated past rows from the original terms.
+    /// <paramref name="includePast"/> false leaves <see cref="LoanHistorySchedule.PastPayments"/> empty.
+    /// </summary>
+    Task<LoanHistorySchedule?> GetLoanHistoryAsync(int loanId, DateTime? asOf = null, bool includePast = true);
+
     /// <summary>Extra-payment comparison. Throws <see cref="ArgumentOutOfRangeException"/> when an amount is negative.</summary>
     Task<LoanWhatIfResult?> GetLoanWhatIfAsync(int loanId, decimal extraMonthly, decimal lumpSum, DateTime? asOf = null);
 }

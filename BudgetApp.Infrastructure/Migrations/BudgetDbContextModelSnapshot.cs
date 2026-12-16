@@ -1851,6 +1851,16 @@ namespace BudgetApp.Infrastructure.Migrations
                 {
                     b.HasBaseType("BudgetApp.Core.Entities.Account");
 
+                    b.Property<decimal?>("AccruedInterest")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("BalanceAsOfDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("InterestMethod")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<decimal>("InterestRate")
                         .HasColumnType("decimal(5,2)");
 

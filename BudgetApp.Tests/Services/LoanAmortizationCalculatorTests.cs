@@ -346,6 +346,152 @@ public class LoanAmortizationCalculatorTests
         Assert.Equal(0, LoanAmortizationCalculator.ResolveCategoryId(new[] { new Category { Id = 1, Name = "Groceries", IsActive = true } }));
     }
 
+    private static readonly DateTime SoFiAsOf = new(2026, 12, 15);
+    private const decimal SoFiPrincipal = 43001.19m;
+    private const decimal SoFiPayment = 1291.99m;
+    private const decimal SoFiApr = 13.58m;
+
+    [Fact]
+    public void DailySimple_SoFiNextPayment_SplitsInterestAndPrincipal()
+    {
+        var result = LoanAmortizationCalculator.Calculate(
+            SoFiPrincipal, SoFiPayment, SoFiApr, 5, SoFiAsOf,
+            interestMethod: LoanInterestMethods.DailySimple);
+
+        var next = Assert.Single(result.Payments, payment => payment.PaymentNumber == 1);
+        Assert.Equal(new DateTime(2027, 1, 5), next.PaymentDate);
+        Assert.Equal(495.96m, next.InterestPortion);
+        Assert.Equal(796.03m, next.PrincipalPortion);
+        Assert.Equal(SoFiPayment, next.PaymentAmount);
+        Assert.Equal(SoFiPrincipal, result.Payments.Sum(payment => payment.PrincipalPortion));
+        Assert.Equal(0m, result.Payments[^1].RemainingBalance);
+        Assert.Equal(result.Payments[^1].PrincipalPortion + result.Payments[^1].InterestPortion, result.Payments[^1].PaymentAmount);
+        Assert.True(result.PaysOff);
+        Assert.Equal(new DateTime(2030, 7, 5), result.PayoffDate);
+        Assert.Equal(43, result.PaymentCount);
+        Assert.Equal(11274.70m, result.TotalInterest);
+
+        var withAccrued = LoanAmortizationCalculator.Calculate(
+            SoFiPrincipal, SoFiPayment, SoFiApr, 5, SoFiAsOf,
+            interestMethod: LoanInterestMethods.DailySimple,
+            accruedInterest: 159.99m,
+            balanceAsOfDate: SoFiAsOf);
+        Assert.Equal(result.PayoffDate, withAccrued.PayoffDate);
+        Assert.Equal(result.PaymentCount, withAccrued.PaymentCount);
+        Assert.Equal(result.TotalInterest, withAccrued.TotalInterest);
+        Assert.Equal(495.96m, withAccrued.Payments[0].InterestPortion);
+        Assert.Equal(796.03m, withAccrued.Payments[0].PrincipalPortion);
+    }
+
+    [Fact]
+    public void DailySimple_BacksPrincipalOutOfPayoff_AndEstimatesAccrued()
+    {
+        var (principal, accrued) = LoanAmortizationCalculator.PrincipalFromPayoff(43161.18m, SoFiApr, 5, SoFiAsOf);
+        Assert.Equal(43001.19m, principal);
+        Assert.Equal(159.99m, accrued);
+
+        var estimated = LoanAmortizationCalculator.DescribeAccrual(
+            SoFiPrincipal, SoFiApr, 5, SoFiAsOf, LoanInterestMethods.DailySimple, null, null);
+        Assert.True(estimated.AccruedInterestEstimated);
+        Assert.Equal(159.99m, estimated.AccruedInterest);
+        Assert.Equal(43161.18m, estimated.PayoffBalance);
+
+        var monthly = LoanAmortizationCalculator.DescribeAccrual(1000m, 6m, 15, SoFiAsOf, null, null, null);
+        Assert.False(monthly.AccruedInterestEstimated);
+        Assert.Equal(0m, monthly.AccruedInterest);
+        Assert.Equal(1000m, monthly.PayoffBalance);
+
+        var zero = LoanAmortizationCalculator.PrincipalFromPayoff(500m, 0m, 5, SoFiAsOf);
+        Assert.Equal(500m, zero.Principal);
+        Assert.Equal(0m, zero.Accrued);
+    }
+
+    [Fact]
+    public void DailySimple_StoredAccrual_MatchesLastPaymentInterest_WhenConsistent()
+    {
+        var fromLastPayment = LoanAmortizationCalculator.Calculate(
+            SoFiPrincipal, SoFiPayment, SoFiApr, 5, SoFiAsOf,
+            interestMethod: LoanInterestMethods.DailySimple);
+
+        var exactAccrued = SoFiPrincipal * SoFiApr / 100m / 365m * 10m;
+        var fromStoredExact = LoanAmortizationCalculator.Calculate(
+            SoFiPrincipal, SoFiPayment, SoFiApr, 5, SoFiAsOf,
+            interestMethod: LoanInterestMethods.DailySimple,
+            accruedInterest: exactAccrued,
+            balanceAsOfDate: SoFiAsOf);
+
+        var fromRounded = LoanAmortizationCalculator.Calculate(
+            SoFiPrincipal, SoFiPayment, SoFiApr, 5, SoFiAsOf,
+            interestMethod: LoanInterestMethods.DailySimple,
+            accruedInterest: 159.99m,
+            balanceAsOfDate: SoFiAsOf);
+
+        Assert.Equal(fromLastPayment.Payments[0].InterestPortion, fromStoredExact.Payments[0].InterestPortion);
+        Assert.Equal(495.96m, fromRounded.Payments[0].InterestPortion);
+        Assert.Equal(495.96m, fromLastPayment.Payments[0].InterestPortion);
+    }
+
+    [Fact]
+    public void DailySimple_History_PastRowsStartAfterTheStartDate()
+    {
+        var history = LoanAmortizationCalculator.BuildHistory(
+            SoFiPrincipal, SoFiPayment, SoFiApr, 5, SoFiAsOf,
+            56000m, new DateTime(2025, 6, 3),
+            LoanInterestMethods.DailySimple,
+            159.99m, SoFiAsOf);
+
+        Assert.Equal(new DateTime(2025, 6, 5), history.PastPayments[0].PaymentDate);
+        Assert.All(history.PastPayments, payment => Assert.True(payment.IsPast));
+        Assert.Equal(new DateTime(2026, 12, 5), history.PastPayments[^1].PaymentDate);
+        Assert.Equal(19, history.PastPayments.Count);
+        Assert.True(history.Remaining.Payments[0].IsNext);
+        Assert.DoesNotContain(history.Remaining.Payments.Skip(1), payment => payment.IsNext);
+        Assert.Equal(SoFiPrincipal, history.ActualPrincipal);
+        Assert.Equal(41419.37m, history.OriginalScheduleExpectedPrincipal);
+        Assert.Equal(1581.82m, history.Difference);
+        Assert.Contains("Original schedule expected $41,419.37", history.Note);
+        Assert.Contains("actual principal is $43,001.19", history.Note);
+        Assert.Contains("$1,581.82 more", history.Note);
+        Assert.Contains("Past rows are estimates", history.Note);
+        Assert.Equal(history.PastPayments.Sum(payment => payment.InterestPortion), history.LifetimeInterestPaidEstimate);
+
+        var omitted = LoanAmortizationCalculator.BuildHistory(
+            SoFiPrincipal, SoFiPayment, SoFiApr, 5, SoFiAsOf,
+            56000m, new DateTime(2025, 6, 3),
+            LoanInterestMethods.DailySimple, 159.99m, SoFiAsOf, includePast: false);
+        Assert.Empty(omitted.PastPayments);
+        Assert.Equal(history.LifetimeInterestPaidEstimate, omitted.LifetimeInterestPaidEstimate);
+        Assert.Equal(history.OriginalScheduleExpectedPrincipal, omitted.OriginalScheduleExpectedPrincipal);
+
+        var missing = LoanAmortizationCalculator.BuildHistory(
+            SoFiPrincipal, SoFiPayment, SoFiApr, 5, SoFiAsOf, null, null, LoanInterestMethods.DailySimple);
+        Assert.Empty(missing.PastPayments);
+        Assert.Equal(LoanAmortizationCalculator.HistoryNeedsStart, missing.Note);
+        Assert.Null(missing.LifetimeInterestPaidEstimate);
+    }
+
+    [Fact]
+    public void Drift_ComparesPrincipal_NotPayoff()
+    {
+        var history = LoanAmortizationCalculator.BuildHistory(
+            0m, SoFiPayment, SoFiApr, 5, SoFiAsOf,
+            56000m, new DateTime(2025, 6, 3), LoanInterestMethods.DailySimple);
+        var expected = history.OriginalScheduleExpectedPrincipal!.Value;
+        var onSchedule = LoanAmortizationCalculator.Drift(
+            expected, 56000m, new DateTime(2025, 6, 3), SoFiPayment, SoFiApr, 5, SoFiAsOf,
+            LoanInterestMethods.DailySimple);
+        Assert.True(onSchedule.CanEvaluate);
+        Assert.False(onSchedule.IsDrift);
+        Assert.Equal(expected, onSchedule.ExpectedBalance);
+
+        var payoffWouldDiffer = expected + 159.99m;
+        var stillPrincipal = LoanAmortizationCalculator.Drift(
+            expected, 56000m, new DateTime(2025, 6, 3), SoFiPayment, SoFiApr, 5, SoFiAsOf,
+            LoanInterestMethods.DailySimple);
+        Assert.False(stillPrincipal.IsDrift);
+        Assert.NotEqual(payoffWouldDiffer, stillPrincipal.ExpectedBalance);
+    }
+
     private static LoanDriftCheck Drift(decimal stored, decimal original) =>
         LoanAmortizationCalculator.Drift(
             stored,

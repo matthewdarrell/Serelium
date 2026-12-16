@@ -117,18 +117,21 @@ public static class BudgetApiEndpoints
             return Results.Ok(ApiMapping.Account(updated));
         }).WithName("UpdateAccount");
 
-        accounts.MapPut("/{id:int}/balance", async (int id, UpdateBalanceRequest request, IAccountService service) =>
+        accounts.MapPut("/{id:int}/balance", async (int id, UpdateBalanceRequest request, IAccountService service, IPlanContextService plans) =>
         {
             var existing = await service.GetAccountByIdAsync(id);
             if (existing == null)
                 return ApiProblems.NotFound("Account was not found in this workspace.");
+            if (plans.IsViewingPlan && request.PayoffBalance is not null)
+            {
+                return ApiProblems.BadRequest(
+                    "payoffBalance is set on the real loan; send this request without X-Budget-Plan");
+            }
 
             Account? updated = existing switch
             {
                 CreditCardAccount => await service.UpdateCreditCardBalancesAsync(id, request.CurrentBalance, request.StatementBalance),
-                LoanAccount => request.LoanBalance is decimal principal
-                    ? await service.UpdateLoanPrincipalAsync(id, principal)
-                    : throw new ArgumentException("Loan principal is updated with loanBalance. Balance is the principal negated and is derived."),
+                LoanAccount => await UpdateReportedLoanBalance(id, request, service),
                 _ => request.Balance is decimal cash
                     ? await service.UpdateCashBalanceAsync(id, cash)
                     : throw new ArgumentException("Checking and savings balances are updated with balance.")
@@ -139,7 +142,7 @@ public static class BudgetApiEndpoints
                 : Results.Ok(ApiMapping.Account(updated));
         })
             .WithName("UpdateAccountBalance")
-            .WithSummary("Update a reported balance. Credit-card Balance is derived as available credit. Loan Balance is the negated principal.");
+            .WithSummary("Update a reported balance. Credit-card Balance is derived as available credit. Loan loanBalance sets principal and clears accrued interest. Loan payoffBalance backs principal out of the payoff.");
 
         accounts.MapGet("/{id:int}/amortization", async (int id, IAccountService accountsService, ILoanService loans, int maxPayments = 360) =>
         {
@@ -181,6 +184,11 @@ public static class BudgetApiEndpoints
                 return ApiProblems.BadRequest(
                     "originalAmount and startDate are set on the real loan; send this request without X-Budget-Plan");
             }
+            if (plans.IsViewingPlan && (JsonPatch.Has(body, "accruedInterest") || JsonPatch.Has(body, "balanceAsOfDate") || JsonPatch.Has(body, "interestMethod")))
+            {
+                return ApiProblems.BadRequest(
+                    "accruedInterest, balanceAsOfDate, and interestMethod are set on the real loan; send this request without X-Budget-Plan");
+            }
 
             var nullProblem = RejectExplicitNulls(body, AccountNonNullable);
             if (nullProblem != null)
@@ -212,7 +220,7 @@ public static class BudgetApiEndpoints
             return Results.Ok(ApiMapping.Account(updated));
         })
             .WithName("PatchAccount")
-            .WithSummary("Partial update. Only properties present in the JSON body change. Explicit null clears a nullable field. Type cannot change. In a plan, originalAmount and startDate are rejected: set them on the real loan.");
+            .WithSummary("Partial update. Only properties present in the JSON body change. Explicit null clears a nullable field. Type cannot change. In a plan, originalAmount, startDate, accruedInterest, balanceAsOfDate, and interestMethod are rejected: set them on the real loan.");
     }
 
     private static void MapLoans(RouteGroupBuilder api)
@@ -248,20 +256,20 @@ public static class BudgetApiEndpoints
             .WithName("GetLoanSummary")
             .WithSummary("Balance, payoff, interest left, original amount, the interest-this-year estimate, and warnings.");
 
-        loans.MapGet("/{id:int}/schedule", async (int id, IAccountService accounts, ILoanService service) =>
+        loans.MapGet("/{id:int}/schedule", async (int id, IAccountService accounts, ILoanService service, bool includePast = true) =>
         {
             var missing = await MissingLoanAsync(id, accounts);
             if (missing != null)
                 return missing;
 
             var asOf = DateTime.UtcNow.Date;
-            var schedule = await service.GetLoanScheduleAsync(id, null, asOf);
-            return schedule == null
+            var history = await service.GetLoanHistoryAsync(id, asOf, includePast);
+            return history == null
                 ? ApiProblems.NotFound("Loan was not found in this workspace.")
-                : Results.Ok(ApiMapping.LoanSchedule(id, asOf, schedule));
+                : Results.Ok(ApiMapping.LoanSchedule(id, asOf, history));
         })
             .WithName("GetLoanSchedule")
-            .WithSummary("Full remaining amortization. The 1200-payment safety cap is the only truncation. neverPaysOff and hitSafetyCap say why a schedule stopped.");
+            .WithSummary("Remaining amortization plus estimated past rows from the original terms. includePast=false omits pastPayments. The 1200-payment safety cap is the only truncation.");
 
         loans.MapGet("/{id:int}/what-if", async (
             int id,
@@ -1048,6 +1056,22 @@ public static class BudgetApiEndpoints
         "paymentDate", "statementDay", "autoPay", "fixedRemaining", "flexibleRemaining",
         "paymentsPending", "loanBalance", "monthlyPayment", "interestRate", "loanPaymentDay"
     ];
+
+    private static async Task<Account?> UpdateReportedLoanBalance(
+        int id, UpdateBalanceRequest request, IAccountService service)
+    {
+        if (request.PayoffBalance is decimal payoff)
+        {
+            var asOf = request.AsOf ?? DateTime.UtcNow.Date;
+            return await service.UpdateLoanFromPayoffAsync(id, payoff, asOf);
+        }
+
+        if (request.LoanBalance is decimal principal)
+            return await service.UpdateLoanPrincipalAsync(id, principal);
+
+        throw new ArgumentException(
+            "Loan principal is updated with loanBalance, or with payoffBalance. Balance is the principal negated and is derived.");
+    }
 
     private static IResult? RejectPlanScopedMatch(IPlanContextService plans)
     {

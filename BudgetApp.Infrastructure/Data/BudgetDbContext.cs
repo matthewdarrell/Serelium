@@ -115,6 +115,8 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(e => e.MonthlyPayment).HasColumnType("decimal(18,2)");
             entity.Property(e => e.InterestRate).HasColumnType("decimal(5,2)");
             entity.Property(e => e.OriginalAmount).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.AccruedInterest).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.InterestMethod).HasMaxLength(20);
 
             entity.HasOne(e => e.PaymentAccount)
                   .WithMany()

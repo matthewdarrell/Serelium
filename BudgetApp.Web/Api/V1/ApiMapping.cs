@@ -77,6 +77,9 @@ internal static class ApiMapping
             response.PaymentAccountId = loan.PaymentAccountId;
             response.OriginalAmount = loan.OriginalAmount;
             response.StartDate = loan.StartDate;
+            response.AccruedInterest = loan.AccruedInterest;
+            response.BalanceAsOfDate = loan.BalanceAsOfDate;
+            response.InterestMethod = loan.InterestMethod;
         }
 
         return response;
@@ -88,6 +91,19 @@ internal static class ApiMapping
         Name = summary.Name,
         IsActive = summary.IsActive,
         LoanBalance = summary.LoanBalance,
+        Principal = summary.Principal,
+        AccruedInterest = summary.AccruedInterest,
+        AccruedInterestEstimated = summary.AccruedInterestEstimated,
+        BalanceAsOfDate = summary.BalanceAsOfDate,
+        PayoffBalance = summary.PayoffBalance,
+        InterestMethod = summary.InterestMethod,
+        NextPayment = summary.NextPayment == null ? null : new LoanNextPaymentResponse
+        {
+            Date = summary.NextPayment.Date,
+            Amount = summary.NextPayment.Amount,
+            Interest = summary.NextPayment.Interest,
+            Principal = summary.NextPayment.Principal
+        },
         InterestRate = summary.InterestRate,
         MonthlyPayment = summary.MonthlyPayment,
         PaymentDay = summary.PaymentDay,
@@ -110,24 +126,38 @@ internal static class ApiMapping
         AsOf = summary.AsOf
     };
 
-    public static LoanScheduleResponse LoanSchedule(int loanId, DateTime asOf, LoanAmortizationResult schedule) => new()
+    public static LoanScheduleResponse LoanSchedule(int loanId, DateTime asOf, LoanHistorySchedule history) => new()
     {
         LoanId = loanId,
         AsOf = asOf,
-        NeverPaysOff = schedule.NeverPaysOff,
-        HitSafetyCap = schedule.HitSafetyCap,
-        PayoffDate = schedule.PayoffDate,
-        PaymentCount = schedule.PaymentCount,
-        TotalInterest = schedule.TotalInterest,
-        Payments = schedule.Payments.Select(p => new LoanSchedulePaymentResponse
+        NeverPaysOff = history.Remaining.NeverPaysOff,
+        HitSafetyCap = history.Remaining.HitSafetyCap,
+        PayoffDate = history.Remaining.PayoffDate,
+        PaymentCount = history.Remaining.PaymentCount,
+        TotalInterest = history.Remaining.TotalInterest,
+        Payments = history.Remaining.Payments.Select(MapPayment).ToList(),
+        PastPayments = history.PastPayments.Select(MapPayment).ToList(),
+        History = new LoanScheduleHistoryResponse
         {
-            PaymentNumber = p.PaymentNumber,
-            PaymentDate = p.PaymentDate,
-            PaymentAmount = p.PaymentAmount,
-            InterestPortion = p.InterestPortion,
-            PrincipalPortion = p.PrincipalPortion,
-            RemainingBalance = p.RemainingBalance
-        }).ToList()
+            OriginalScheduleExpectedPrincipal = history.OriginalScheduleExpectedPrincipal,
+            ActualPrincipal = history.ActualPrincipal,
+            Difference = history.Difference,
+            Note = history.Note
+        },
+        LifetimeInterestPaidEstimate = history.LifetimeInterestPaidEstimate,
+        LifetimeInterestPaidNote = history.LifetimeInterestPaidNote
+    };
+
+    private static LoanSchedulePaymentResponse MapPayment(LoanPayment payment) => new()
+    {
+        PaymentNumber = payment.PaymentNumber,
+        PaymentDate = payment.PaymentDate,
+        PaymentAmount = payment.PaymentAmount,
+        InterestPortion = payment.InterestPortion,
+        PrincipalPortion = payment.PrincipalPortion,
+        RemainingBalance = payment.RemainingBalance,
+        IsPast = payment.IsPast,
+        IsNext = payment.IsNext
     };
 
     public static LoanWhatIfResponse LoanWhatIf(DateTime asOf, decimal extraMonthly, decimal lumpSum, LoanWhatIfResult result) => new()
@@ -180,7 +210,10 @@ internal static class ApiMapping
                 PaymentDay = request.LoanPaymentDay,
                 PaymentAccountId = request.PaymentAccountId,
                 OriginalAmount = request.OriginalAmount,
-                StartDate = ToUtc(request.StartDate)
+                StartDate = ToUtc(request.StartDate),
+                AccruedInterest = request.AccruedInterest,
+                BalanceAsOfDate = ToUtc(request.BalanceAsOfDate),
+                InterestMethod = BudgetApp.Application.Interfaces.LoanInterestMethods.Canonical(request.InterestMethod)
             },
             _ => new CheckingAccount()
         };
@@ -306,6 +339,9 @@ internal static class ApiMapping
             request.PaymentAccountId = loan.PaymentAccountId;
             request.OriginalAmount = loan.OriginalAmount;
             request.StartDate = loan.StartDate;
+            request.AccruedInterest = loan.AccruedInterest;
+            request.BalanceAsOfDate = loan.BalanceAsOfDate;
+            request.InterestMethod = loan.InterestMethod;
         }
 
         return request;
