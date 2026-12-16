@@ -1,0 +1,40 @@
+# Hosted SaaS image. Do not change the personal Dockerfile.
+# Multi-stage, non-root, and a health check on /healthz.
+
+FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
+WORKDIR /src
+
+COPY BudgetApp.sln ./
+COPY BudgetApp.Core/BudgetApp.Core.csproj BudgetApp.Core/
+COPY BudgetApp.Application/BudgetApp.Application.csproj BudgetApp.Application/
+COPY BudgetApp.Infrastructure/BudgetApp.Infrastructure.csproj BudgetApp.Infrastructure/
+COPY BudgetApp.Web/BudgetApp.Web.csproj BudgetApp.Web/
+
+RUN dotnet restore BudgetApp.Web/BudgetApp.Web.csproj
+
+COPY BudgetApp.Core/ BudgetApp.Core/
+COPY BudgetApp.Application/ BudgetApp.Application/
+COPY BudgetApp.Infrastructure/ BudgetApp.Infrastructure/
+COPY BudgetApp.Web/ BudgetApp.Web/
+
+WORKDIR /src/BudgetApp.Web
+RUN dotnet publish -c Release -o /app/publish /p:UseAppHost=false
+
+FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS final
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV ASPNETCORE_URLS=http://+:8080
+EXPOSE 8080
+
+COPY --from=build /app/publish .
+
+USER $APP_UID
+
+HEALTHCHECK --interval=10s --timeout=3s --start-period=40s --retries=5 \
+    CMD curl -fsS http://127.0.0.1:8080/healthz || exit 1
+
+ENTRYPOINT ["dotnet", "BudgetApp.Web.dll"]

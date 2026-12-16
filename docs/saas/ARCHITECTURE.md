@@ -267,11 +267,21 @@ ECS Fargate cluster per environment. Tasks in the private subnets, `assignPublic
 | Service | Image | Host port |
 |---|---|---|
 | App, `Saas:Enabled=true` | `Dockerfile.saas` (non-root, `HEALTHCHECK` on `/healthz`) | 8095 → 8080 |
-| Postgres 14 | `postgres:14-alpine` | not published |
+| Postgres 16 | `postgres:16` | not published |
 | Mailpit | `axllent/mailpit` | UI 8026 → 8025, SMTP only on the compose network |
 | stripe-mock | `stripe/stripe-mock` | 12111 → 12111 |
 
 The app's Stripe API base points at `http://stripe-mock:12111`. SMTP points at Mailpit. Secrets in that file are the fake values above. `Saas:MigrateOnStartup=true` for this one-container stack. Data-protection keys use the database, so the compose file does not need a key volume. Webhook signature tests still run in xUnit. `scripts/saas/send-test-webhook.ps1` signs a fixture with the fake local webhook secret and POSTs it to a localhost URL. It refuses any other host. The compose file sets `Saas:AllowInsecureLocalhost` so the browser and the smoke script can keep a session on plain HTTP. `Saas:LocalSmoke` registers `POST /api/local-smoke/api-key` for that script only: the caller must already be signed in with the cookie, an API key is rejected, and the route is absent from `/api/v1` and from the onboarding document. Startup throws if either switch is on without the loopback HTTP URL above. Driving the Blazor circuit to click "Create key" is not required.
+
+Bring the stack up, prove it, and stop it:
+
+```
+docker compose -f docker-compose.saas.yml up -d --build
+powershell -File scripts/saas/smoke-local.ps1
+docker compose -f docker-compose.saas.yml down
+```
+
+`scripts/check-all.ps1` runs the xUnit suite and, when the file exists, `scripts/check-infra.ps1`.
 
 `Dockerfile` and `docker-compose.yml` are the personal prod and staging build. Slice (c) does not modify them. The hosted image is `Dockerfile.saas`, and the local SaaS stack is `docker-compose.saas.yml` only. Personal volumes, the root process, and the file key ring stay as they are.
 

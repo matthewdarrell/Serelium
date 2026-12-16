@@ -1,0 +1,85 @@
+# Local SaaS stack. Project name budget-saas-local.
+# Does not attach to budget_proxy and does not use ports 8090 or 8091.
+# Saas:AllowInsecureLocalhost is safe here because PublicBaseUrl is http://localhost:8095.
+# The app refuses to start if that flag is paired with any other public URL.
+# Values below are fake local credentials, not production secrets.
+
+name: budget-saas-local
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: budget_saas
+      POSTGRES_USER: budget
+      POSTGRES_PASSWORD: budget_saas_local
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U budget -d budget_saas"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - internal
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8026:8025"
+    networks:
+      - internal
+    restart: unless-stopped
+
+  stripe-mock:
+    image: stripe/stripe-mock:latest
+    ports:
+      - "12111:12111"
+    networks:
+      - internal
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.saas
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=budget_saas;Username=budget;Password=budget_saas_local
+      ADMIN_BOOTSTRAP_PASSWORD: LocalSmoke-1
+      Saas__Enabled: "true"
+      Saas__MigrateOnStartup: "true"
+      Saas__TrialDays: "14"
+      Saas__GraceDays: "7"
+      Saas__PublicBaseUrl: http://localhost:8095
+      Saas__AllowInsecureLocalhost: "true"
+      Saas__LocalSmoke: "true"
+      Saas__Smtp__Host: mailpit
+      Saas__Smtp__Port: "1025"
+      Saas__Smtp__From: noreply@localhost
+      Saas__Smtp__UseSsl: "false"
+      Saas__Stripe__SecretKey: sk_test_fake_budget_saas
+      Saas__Stripe__WebhookSecret: whsec_test_fake_budget_saas
+      Saas__Stripe__PriceId: price_fake_budget_saas
+      Saas__Stripe__ApiBase: http://stripe-mock:12111
+    ports:
+      - "8095:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+      stripe-mock:
+        condition: service_started
+    networks:
+      - internal
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+
+networks:
+  internal:
+    driver: bridge
