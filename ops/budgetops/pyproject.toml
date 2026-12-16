@@ -1,0 +1,30 @@
+[project]
+name = "budgetops"
+version = "0.1.0"
+description = "Operator CLI for the hosted Budget SaaS on AWS."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "boto3>=1.35",
+  "click>=8.1",
+]
+
+[project.optional-dependencies]
+test = [
+  "pytest>=8.3",
+  "moto>=5.0",
+]
+
+[project.scripts]
+budgetops = "budgetops.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["budgetops*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
