@@ -23,7 +23,6 @@ public static class DependencyInjection
         services.AddTransient<ITransferService, TransferService>();
         services.AddTransient<IProjectionService, ProjectionService>();
         services.AddTransient<IImportExportService, ImportExportService>();
-        services.AddTransient<IBalanceSyncService, BalanceSyncService>();
         services.AddTransient<IBudgetAnalysisService, BudgetAnalysisService>();
         services.AddTransient<IPlanOverlayService, PlanOverlayService>();
         services.AddTransient<IHouseholdService, HouseholdService>();

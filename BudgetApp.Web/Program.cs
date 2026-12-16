@@ -49,8 +49,6 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
 });
 
-builder.Services.Configure<PlaidConfiguration>(
-    builder.Configuration.GetSection("Plaid"));
 
 // InMemory is only for the xUnit host (environment Testing). Docker sets Staging or Production.
 var useInMemory = builder.Environment.IsEnvironment("Testing")

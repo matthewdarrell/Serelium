@@ -3,7 +3,7 @@ using BudgetApp.Core.Interfaces;
 namespace BudgetApp.Core.Entities;
 
 /// <summary>
-/// A bank or card transaction ingested from an outside feed (Plaid via a script).
+/// A bank or card transaction submitted by an agent through POST /bank-transactions/ingest.
 /// Amount uses the app sign: negative is money out, positive is money in.
 /// Real-world state: not plan-scoped.
 /// </summary>

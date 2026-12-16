@@ -8,7 +8,7 @@
 #
 # The Makefile wraps these (make prod-up / make staging-up / make up-all).
 # The same env file is used both for ${VAR} interpolation below AND injected
-# into the app container via env_file, so ConnectionStrings__*, Plaid__*, and
+# into the app container via env_file, so ConnectionStrings__* and
 # ASPNETCORE_ENVIRONMENT reach the running process.
 
 services:

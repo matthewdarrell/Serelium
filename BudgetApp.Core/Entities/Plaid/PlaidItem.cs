@@ -2,9 +2,7 @@ using BudgetApp.Core.Interfaces;
 
 namespace BudgetApp.Core.Entities.Plaid;
 
-/// <summary>
-/// Represents a Plaid Item - a connection to a financial institution
-/// </summary>
+/// <summary>LEGACY: kept only so the EF model and existing database table stay unchanged. Unused since the in-app Plaid integration was removed.</summary>
 public class PlaidItem : IWorkspaceScoped
 {
     public int Id { get; set; }

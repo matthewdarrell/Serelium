@@ -108,9 +108,6 @@ public class UnitOfWork : IUnitOfWork
         PantryItems = new PantryItemRepository(_context);
         Recipes = new RecipeRepository(_context);
         RecipeIngredients = new Repository<RecipeIngredient>(_context);
-        PlaidItems = new PlaidItemRepository(_context);
-        PlaidAccounts = new PlaidAccountRepository(_context);
-        AccountPlaidMappings = new AccountPlaidMappingRepository(_context);
         ApiKeys = new ApiKeyRepository(_context);
         BankTransactions = new Repository<BankTransaction>(_context);
         TransactionMatches = new Repository<TransactionMatch>(_context);
@@ -134,9 +131,6 @@ public class UnitOfWork : IUnitOfWork
     public IPantryItemRepository PantryItems { get; private set; } = null!;
     public IRecipeRepository Recipes { get; private set; } = null!;
     public IRepository<RecipeIngredient> RecipeIngredients { get; private set; } = null!;
-    public IPlaidItemRepository PlaidItems { get; private set; } = null!;
-    public IPlaidAccountRepository PlaidAccounts { get; private set; } = null!;
-    public IAccountPlaidMappingRepository AccountPlaidMappings { get; private set; } = null!;
     public IApiKeyRepository ApiKeys { get; private set; } = null!;
     public IRepository<BankTransaction> BankTransactions { get; private set; } = null!;
     public IRepository<TransactionMatch> TransactionMatches { get; private set; } = null!;

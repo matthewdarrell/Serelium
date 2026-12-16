@@ -2,9 +2,7 @@ using BudgetApp.Core.Interfaces;
 
 namespace BudgetApp.Core.Entities.Plaid;
 
-/// <summary>
-/// Maps a BudgetApp Account to a Plaid Account for balance syncing
-/// </summary>
+/// <summary>LEGACY: kept only so the EF model and existing database table stay unchanged. Unused since the in-app Plaid integration was removed.</summary>
 public class AccountPlaidMapping : IWorkspaceScoped
 {
     public int Id { get; set; }

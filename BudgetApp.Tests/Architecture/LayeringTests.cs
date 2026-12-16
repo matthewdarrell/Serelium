@@ -18,7 +18,6 @@ public class LayeringTests
                 "BudgetApp.Web",
                 "Microsoft.EntityFrameworkCore",
                 "Microsoft.AspNetCore.Identity",
-                "Going.Plaid",
                 "Stripe")
             .GetResult();
 
@@ -35,7 +34,6 @@ public class LayeringTests
                 "BudgetApp.Web",
                 "Microsoft.EntityFrameworkCore",
                 "Microsoft.AspNetCore.Identity",
-                "Going.Plaid",
                 "Stripe")
             .GetResult();
 

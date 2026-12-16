@@ -25,10 +25,6 @@ public interface IUnitOfWork : IDisposable
     IRecipeRepository Recipes { get; }
     IRepository<RecipeIngredient> RecipeIngredients { get; }
 
-    // Plaid repositories
-    IPlaidItemRepository PlaidItems { get; }
-    IPlaidAccountRepository PlaidAccounts { get; }
-    IAccountPlaidMappingRepository AccountPlaidMappings { get; }
 
     IApiKeyRepository ApiKeys { get; }
 

@@ -2,9 +2,7 @@ using BudgetApp.Core.Interfaces;
 
 namespace BudgetApp.Core.Entities.Plaid;
 
-/// <summary>
-/// Represents an account from Plaid (bank account, credit card, etc.)
-/// </summary>
+/// <summary>LEGACY: kept only so the EF model and existing database table stay unchanged. Unused since the in-app Plaid integration was removed.</summary>
 public class PlaidAccount : IWorkspaceScoped
 {
     public int Id { get; set; }

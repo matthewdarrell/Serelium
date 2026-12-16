@@ -3,7 +3,6 @@ using BudgetApp.Core.Interfaces;
 using BudgetApp.Infrastructure.Billing;
 using BudgetApp.Infrastructure.Data;
 using BudgetApp.Infrastructure.Identity;
-using BudgetApp.Infrastructure.Plaid;
 using BudgetApp.Infrastructure.Repositories;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -62,7 +61,6 @@ public static class DependencyInjection
 
         services.AddScoped<IUserAdministrationService, UserAdministrationService>();
         services.AddScoped<IApiKeyUserLookup, ApiKeyUserLookup>();
-        services.AddTransient<IPlaidService, PlaidService>();
         services.AddOptions<SaasOptions>();
         services.AddScoped<IAuditLog, AuditLog>();
         services.AddScoped<ISaasAccountService, SaasAccountService>();

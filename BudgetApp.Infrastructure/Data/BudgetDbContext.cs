@@ -56,7 +56,9 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>, IDataProtecti
     public DbSet<TransferOverride> TransferOverrides { get; set; }
     public DbSet<AccountOverride> AccountOverrides { get; set; }
 
-    // Plaid entities
+    // LEGACY Plaid tables. The in-app Plaid integration was removed; agents now submit bank data through
+    // POST /bank-transactions/ingest. These mappings stay so the EF model (and the prod tables and their rows)
+    // are unchanged and no dropping migration is generated. Nothing in the app reads or writes them.
     // Pantry & meal planning (not plan-scoped — see the query filter block in OnModelCreating)
     public DbSet<HouseholdMember> HouseholdMembers { get; set; }
     public DbSet<PantryItem> PantryItems { get; set; }
