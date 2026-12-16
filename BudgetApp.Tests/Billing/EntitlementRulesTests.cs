@@ -212,6 +212,27 @@ public class EntitlementRulesTests
         Assert.Null(existing.TrialEndsAt);
     }
 
+    [Fact]
+    public void CheckoutDescription_OmitsTrialEnd_UnderFortyEightHours()
+    {
+        var now = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var under = StripeBillingGateway.DescribeCheckout(Checkout(now.AddHours(48).AddTicks(-1)), now);
+        var exact = StripeBillingGateway.DescribeCheckout(Checkout(now.AddHours(48)), now);
+
+        Assert.Null(under.TrialEndsAt);
+        Assert.Equal(now.AddHours(48), exact.TrialEndsAt);
+    }
+
+    private static CheckoutRequest Checkout(DateTime? trialEnds) => new()
+    {
+        WorkspaceId = 4,
+        OwnerEmail = "owner@example.com",
+        PriceId = "price_fake_budget_saas",
+        TrialEndsAt = trialEnds,
+        SuccessUrl = "https://localhost/billing?checkout=success",
+        CancelUrl = "https://localhost/billing?checkout=cancel"
+    };
+
     private sealed class SingleDbContextFactory : IDbContextFactory<BudgetDbContext>
     {
         private readonly DbContextOptions<BudgetDbContext> _options;

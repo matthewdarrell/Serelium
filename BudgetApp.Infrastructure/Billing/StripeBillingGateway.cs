@@ -12,6 +12,9 @@ public sealed class StripeBillingGateway : IBillingGateway
     public const string SubscriptionMode = "subscription";
     public const string WorkspaceMetadataKey = "workspace_id";
 
+    /// <summary>Stripe rejects <c>trial_end</c> when it is less than 48 hours ahead.</summary>
+    public static readonly TimeSpan MinimumCheckoutTrial = TimeSpan.FromHours(48);
+
     private readonly IOptions<SaasOptions> _options;
     private readonly ILogger<StripeBillingGateway> _logger;
 
@@ -25,7 +28,7 @@ public sealed class StripeBillingGateway : IBillingGateway
     {
         var hasCustomer = !string.IsNullOrWhiteSpace(request.ExistingCustomerId);
         DateTime? trial = null;
-        if (request.TrialEndsAt is DateTime ends && ends > utcNow)
+        if (request.TrialEndsAt is DateTime ends && ends - utcNow >= MinimumCheckoutTrial)
             trial = ends;
 
         return new CheckoutDescription
@@ -58,12 +61,13 @@ public sealed class StripeBillingGateway : IBillingGateway
             Metadata = WorkspaceMetadata(plan.WorkspaceId),
             SubscriptionData = new Stripe.Checkout.SessionSubscriptionDataOptions
             {
-                // Stripe can reject a trial_end under 48 hours. Phase 1 still sends the local
-                // trial end so the customer is not billed twice for the same days.
-                TrialEnd = plan.TrialEndsAt,
                 Metadata = WorkspaceMetadata(plan.WorkspaceId)
             }
         };
+        // A remaining trial under 48 hours is omitted so Checkout bills immediately.
+        // Stripe rejects trial_end in that window. A longer local trial is sent as-is.
+        if (plan.TrialEndsAt is DateTime trialEnd)
+            options.SubscriptionData.TrialEnd = trialEnd;
 
         try
         {
