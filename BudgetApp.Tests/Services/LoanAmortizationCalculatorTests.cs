@@ -683,6 +683,90 @@ public class LoanAmortizationCalculatorTests
     }
 
     [Fact]
+    public void TotalLifetimeInterest_NewLoan_EqualsInterestLeft_AndIsExact()
+    {
+        var asOf = new DateTime(2026, 3, 1);
+        var history = LoanAmortizationCalculator.BuildHistory(
+            10000m, 200m, 5m, 1, asOf, 10000m, asOf);
+
+        Assert.Empty(history.PastPayments);
+        Assert.Equal(0m, history.LifetimeInterestPaidEstimate);
+        Assert.NotNull(history.Remaining.TotalInterest);
+        Assert.Equal(history.Remaining.TotalInterest, history.TotalLifetimeInterest);
+        Assert.Equal(LoanAmortizationCalculator.TotalLifetimeInterestExactNote, history.TotalLifetimeInterestNote);
+    }
+
+    [Fact]
+    public void TotalLifetimeInterest_MidTerm_AddsEstimatedPastToInterestLeft()
+    {
+        var asOf = new DateTime(2026, 6, 15);
+        var start = new DateTime(2025, 1, 1);
+        var history = LoanAmortizationCalculator.BuildHistory(
+            8000m, 250m, 7m, 10, asOf, 12000m, start);
+
+        Assert.NotEmpty(history.PastPayments);
+        Assert.True(history.LifetimeInterestPaidEstimate > 0m);
+        Assert.NotNull(history.Remaining.TotalInterest);
+        Assert.Equal(
+            history.LifetimeInterestPaidEstimate + history.Remaining.TotalInterest,
+            history.TotalLifetimeInterest);
+        Assert.Equal(LoanAmortizationCalculator.TotalLifetimeInterestEstimatedNote, history.TotalLifetimeInterestNote);
+
+        var omitted = LoanAmortizationCalculator.BuildHistory(
+            8000m, 250m, 7m, 10, asOf, 12000m, start, includePast: false);
+        Assert.Empty(omitted.PastPayments);
+        Assert.Equal(history.LifetimeInterestPaidEstimate, omitted.LifetimeInterestPaidEstimate);
+        Assert.Equal(history.TotalLifetimeInterest, omitted.TotalLifetimeInterest);
+        Assert.Equal(history.TotalLifetimeInterestNote, omitted.TotalLifetimeInterestNote);
+    }
+
+    [Fact]
+    public void TotalLifetimeInterest_WhenTheLoanDoesNotPayOff_IsNull()
+    {
+        var history = LoanAmortizationCalculator.BuildHistory(
+            10000m, 10m, 12m, 15, new DateTime(2026, 6, 15), 10000m, new DateTime(2024, 1, 1));
+
+        Assert.True(history.Remaining.NeverPaysOff);
+        Assert.Null(history.Remaining.TotalInterest);
+        Assert.Null(history.TotalLifetimeInterest);
+        Assert.Equal(LoanAmortizationCalculator.TotalLifetimeInterestDoesNotPayOffNote, history.TotalLifetimeInterestNote);
+    }
+
+    [Fact]
+    public void TotalLifetimeInterest_MissingOriginalTerms_StaysNullUnlessNoPaymentIsDue()
+    {
+        var asOf = new DateTime(2026, 6, 15);
+        var midTerm = LoanAmortizationCalculator.BuildHistory(
+            8000m, 250m, 7m, 10, asOf, null, null);
+
+        Assert.Null(midTerm.LifetimeInterestPaidEstimate);
+        Assert.NotNull(midTerm.Remaining.TotalInterest);
+        Assert.Null(midTerm.TotalLifetimeInterest);
+        Assert.Equal(LoanAmortizationCalculator.TotalLifetimeInterestUnknownPastNote, midTerm.TotalLifetimeInterestNote);
+        Assert.Equal(LoanAmortizationCalculator.HistoryNeedsStart, midTerm.Note);
+
+        var notDue = LoanAmortizationCalculator.BuildHistory(
+            5000m, 200m, 6m, 15, new DateTime(2026, 6, 1), null, new DateTime(2026, 6, 1));
+        Assert.Null(notDue.LifetimeInterestPaidEstimate);
+        Assert.NotNull(notDue.Remaining.TotalInterest);
+        Assert.Equal(notDue.Remaining.TotalInterest, notDue.TotalLifetimeInterest);
+        Assert.Equal(LoanAmortizationCalculator.TotalLifetimeInterestExactNote, notDue.TotalLifetimeInterestNote);
+
+        var startedUnknown = LoanAmortizationCalculator.BuildHistory(
+            5000m, 200m, 6m, 15, asOf, 9000m, null);
+        Assert.Null(startedUnknown.LifetimeInterestPaidEstimate);
+        Assert.NotNull(startedUnknown.Remaining.TotalInterest);
+        Assert.Null(startedUnknown.TotalLifetimeInterest);
+        Assert.Equal(LoanAmortizationCalculator.TotalLifetimeInterestUnknownPastNote, startedUnknown.TotalLifetimeInterestNote);
+
+        var doesNotPayOff = LoanAmortizationCalculator.BuildHistory(
+            10000m, 10m, 12m, 15, asOf, null, null);
+        Assert.Null(doesNotPayOff.Remaining.TotalInterest);
+        Assert.Null(doesNotPayOff.TotalLifetimeInterest);
+        Assert.Equal(LoanAmortizationCalculator.TotalLifetimeInterestDoesNotPayOffNote, doesNotPayOff.TotalLifetimeInterestNote);
+    }
+
+    [Fact]
     public void ValidateScheduleDates_RequiresFirstAfterStart_AndMaturityOnOrAfterFirst()
     {
         Assert.Null(LoanAmortizationCalculator.ValidateScheduleDates(

@@ -601,6 +601,18 @@ public static class LoanAmortizationCalculator
     public const string LifetimeInterestNote =
         "Estimated from the original terms. Past rows are not a record of payments that posted.";
 
+    public const string TotalLifetimeInterestExactNote =
+        "Exact. No past payments, so this is the interest on the remaining schedule.";
+
+    public const string TotalLifetimeInterestEstimatedNote =
+        "The past portion is estimated from the original terms. Interest left uses the current schedule.";
+
+    public const string TotalLifetimeInterestUnknownPastNote =
+        "Past interest is unknown without an original amount and a start date, so total lifetime interest is not available. Interest left is the remaining schedule only.";
+
+    public const string TotalLifetimeInterestDoesNotPayOffNote =
+        "This loan does not pay off, so total lifetime interest is not available.";
+
     /// <summary>
     /// Most recent payment day on or before <paramref name="asOf"/>.
     /// </summary>
@@ -775,11 +787,20 @@ public static class LoanAmortizationCalculator
 
         if (originalAmount is null || startDate is null)
         {
+            // A first payment still ahead of as-of means nothing has been paid, even without both original terms.
+            var noPaymentDueYet = effectiveFirst is DateTime due && due > asOfDate;
+            var totalWhenTermsAreMissing = DescribeTotalLifetimeInterest(
+                noPaymentDueYet ? 0m : null,
+                remaining.TotalInterest,
+                pastInterestKnown: noPaymentDueYet,
+                pastPaymentsElapsed: false);
             return new LoanHistorySchedule
             {
                 Remaining = remaining,
                 ActualPrincipal = RoundCents(principal),
-                Note = HistoryNeedsStart
+                Note = HistoryNeedsStart,
+                TotalLifetimeInterest = totalWhenTermsAreMissing.Amount,
+                TotalLifetimeInterestNote = totalWhenTermsAreMissing.Note
             };
         }
 
@@ -810,6 +831,11 @@ public static class LoanAmortizationCalculator
         }
 
         var lifetime = elapsed.Count == 0 ? 0m : elapsed.Sum(payment => payment.InterestPortion);
+        var totalLifetime = DescribeTotalLifetimeInterest(
+            lifetime,
+            remaining.TotalInterest,
+            pastInterestKnown: true,
+            pastPaymentsElapsed: elapsed.Count > 0);
 
         return new LoanHistorySchedule
         {
@@ -821,7 +847,46 @@ public static class LoanAmortizationCalculator
             AdjustmentApplied = adjustment,
             Note = HistoryNote(expected, actual, difference, adjustment),
             LifetimeInterestPaidEstimate = lifetime,
-            LifetimeInterestPaidNote = LifetimeInterestNote
+            LifetimeInterestPaidNote = LifetimeInterestNote,
+            TotalLifetimeInterest = totalLifetime.Amount,
+            TotalLifetimeInterestNote = totalLifetime.Note
+        };
+    }
+
+    /// <summary>
+    /// Paid interest plus interest still due. A null paid estimate means the past is unknown,
+    /// which is not the same as zero past payments.
+    /// </summary>
+    private static LoanInterestEstimate DescribeTotalLifetimeInterest(
+        decimal? lifetimeInterestPaidEstimate,
+        decimal? totalInterestLeft,
+        bool pastInterestKnown,
+        bool pastPaymentsElapsed)
+    {
+        if (totalInterestLeft is not decimal left)
+        {
+            return new LoanInterestEstimate
+            {
+                Amount = null,
+                Note = TotalLifetimeInterestDoesNotPayOffNote
+            };
+        }
+
+        if (!pastInterestKnown || lifetimeInterestPaidEstimate is null)
+        {
+            return new LoanInterestEstimate
+            {
+                Amount = null,
+                Note = TotalLifetimeInterestUnknownPastNote
+            };
+        }
+
+        return new LoanInterestEstimate
+        {
+            Amount = RoundCents(lifetimeInterestPaidEstimate.Value + left),
+            Note = pastPaymentsElapsed
+                ? TotalLifetimeInterestEstimatedNote
+                : TotalLifetimeInterestExactNote
         };
     }
 

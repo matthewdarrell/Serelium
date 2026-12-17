@@ -157,6 +157,20 @@ public class LoanService : ILoanService
 
         var date = (asOf ?? DateTime.UtcNow).Date;
         var schedule = Calculate(loan, date);
+        var history = LoanAmortizationCalculator.BuildHistory(
+            loan.LoanBalance,
+            loan.MonthlyPayment,
+            loan.InterestRate,
+            loan.PaymentDay,
+            date,
+            loan.OriginalAmount,
+            loan.StartDate,
+            loan.InterestMethod,
+            loan.AccruedInterest,
+            loan.BalanceAsOfDate,
+            includePast: false,
+            firstPaymentDate: loan.FirstPaymentDate,
+            maturityDate: loan.MaturityDate);
         var accrual = LoanAmortizationCalculator.DescribeAccrual(
             loan.LoanBalance,
             loan.InterestRate,
@@ -238,6 +252,8 @@ public class LoanService : ILoanService
             PayoffDate = schedule.PayoffDate,
             PaymentsLeft = schedule.PaymentCount,
             TotalInterestLeft = schedule.TotalInterest,
+            TotalLifetimeInterest = history.TotalLifetimeInterest,
+            TotalLifetimeInterestNote = history.TotalLifetimeInterestNote,
             TotalLeftToPay = schedule.TotalPaid,
             OriginalAmount = loan.OriginalAmount,
             StartDate = loan.StartDate,

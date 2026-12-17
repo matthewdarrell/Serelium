@@ -209,6 +209,8 @@ public sealed class LoanSummaryResponse
     public DateTime? PayoffDate { get; set; }
     public int? PaymentsLeft { get; set; }
     public decimal? TotalInterestLeft { get; set; }
+    public decimal? TotalLifetimeInterest { get; set; }
+    public string TotalLifetimeInterestNote { get; set; } = "";
     public decimal? TotalLeftToPay { get; set; }
     public decimal? OriginalAmount { get; set; }
     public DateTime? StartDate { get; set; }
@@ -272,6 +274,8 @@ public sealed class LoanScheduleResponse
     public LoanScheduleHistoryResponse History { get; set; } = new();
     public decimal? LifetimeInterestPaidEstimate { get; set; }
     public string LifetimeInterestPaidNote { get; set; } = "";
+    public decimal? TotalLifetimeInterest { get; set; }
+    public string TotalLifetimeInterestNote { get; set; } = "";
 }
 
 public sealed class LoanScenarioResponse

@@ -310,7 +310,7 @@ public static class BudgetApiEndpoints
                 : Results.Ok(ApiMapping.LoanSummary(summary));
         })
             .WithName("GetLoanSummary")
-            .WithSummary("Balance, payoff, interest left, original amount, the interest-this-year estimate, and warnings.");
+            .WithSummary("Balance, payoff, interest left, total lifetime interest, original amount, the interest-this-year estimate, and warnings.");
 
         loans.MapGet("/{id:int}/schedule", async (int id, IAccountService accounts, ILoanService service, bool includePast = true) =>
         {
@@ -325,7 +325,7 @@ public static class BudgetApiEndpoints
                 : Results.Ok(ApiMapping.LoanSchedule(id, asOf, history));
         })
             .WithName("GetLoanSchedule")
-            .WithSummary("Remaining amortization plus estimated past rows from the original terms. includePast=false omits pastPayments. The 1200-payment safety cap is the only truncation.");
+            .WithSummary("Remaining amortization, estimated past rows, and total lifetime interest. includePast=false omits pastPayments. The 1200-payment safety cap is the only truncation.");
 
         loans.MapGet("/{id:int}/what-if", async (
             int id,

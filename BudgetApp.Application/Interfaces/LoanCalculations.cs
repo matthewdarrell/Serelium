@@ -153,6 +153,15 @@ public sealed class LoanHistorySchedule
     public string Note { get; init; } = "";
     public decimal? LifetimeInterestPaidEstimate { get; init; }
     public string LifetimeInterestPaidNote { get; init; } = "";
+
+    /// <summary>
+    /// Interest already paid plus interest still due.
+    /// Null when the loan does not pay off, or when past interest cannot be reconstructed.
+    /// </summary>
+    public decimal? TotalLifetimeInterest { get; init; }
+
+    /// <summary>Says whether <see cref="TotalLifetimeInterest"/> is exact, includes an estimated past portion, or is unavailable.</summary>
+    public string TotalLifetimeInterestNote { get; init; } = "";
 }
 
 public static class LoanWarningCodes
@@ -209,6 +218,16 @@ public sealed class LoanSummary
     public DateTime? PayoffDate { get; init; }
     public int? PaymentsLeft { get; init; }
     public decimal? TotalInterestLeft { get; init; }
+
+    /// <summary>
+    /// Interest already paid plus <see cref="TotalInterestLeft"/>.
+    /// Null when the loan does not pay off, or when past interest cannot be reconstructed.
+    /// </summary>
+    public decimal? TotalLifetimeInterest { get; init; }
+
+    /// <summary>Says whether <see cref="TotalLifetimeInterest"/> is exact, includes an estimated past portion, or is unavailable.</summary>
+    public string TotalLifetimeInterestNote { get; init; } = "";
+
     public decimal? TotalLeftToPay { get; init; }
     public decimal? OriginalAmount { get; init; }
     public DateTime? StartDate { get; init; }

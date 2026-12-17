@@ -82,6 +82,14 @@ public class ApiLoanTests
         Assert.Equal(10000m, schedule.Payments.Sum(p => p.PrincipalPortion));
         Assert.Equal(193.21m, schedule.Payments[^1].PaymentAmount);
         Assert.False(schedule.HitSafetyCap);
+        Assert.Equal(summary.TotalInterestLeft, schedule.TotalInterest);
+        Assert.NotNull(schedule.LifetimeInterestPaidEstimate);
+        Assert.Equal(
+            schedule.LifetimeInterestPaidEstimate + schedule.TotalInterest,
+            schedule.TotalLifetimeInterest);
+        Assert.Equal(schedule.TotalLifetimeInterest, summary.TotalLifetimeInterest);
+        Assert.False(string.IsNullOrWhiteSpace(schedule.TotalLifetimeInterestNote));
+        Assert.Equal(schedule.TotalLifetimeInterestNote, summary.TotalLifetimeInterestNote);
 
         var whatIf = await client.GetFromJsonAsync<LoanWhatIfResponse>(
             $"/api/v1/loans/{created.Id}/what-if?extraMonthly=50&lumpSum=1000", ApiTestUsers.Json);
@@ -465,6 +473,8 @@ public class ApiLoanTests
             $"/api/v1/loans/{created.Id}/schedule?includePast=false", ApiTestUsers.Json);
         Assert.Empty(omitted!.PastPayments);
         Assert.Equal(schedule.LifetimeInterestPaidEstimate, omitted.LifetimeInterestPaidEstimate);
+        Assert.Equal(schedule.TotalLifetimeInterest, omitted.TotalLifetimeInterest);
+        Assert.Equal(schedule.TotalLifetimeInterestNote, omitted.TotalLifetimeInterestNote);
         Assert.Equal(schedule.History.Note, omitted.History.Note);
         Assert.Equal(schedule.Payments.Count, omitted.Payments.Count);
 

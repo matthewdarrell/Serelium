@@ -384,6 +384,25 @@
                             <div class="col-md-3"><small class="text-muted">Payments left</small><div>@(loanSummary.PaymentsLeft?.ToString() ?? "—")</div></div>
                             <div class="col-md-3"><small class="text-muted">Left to pay</small><div>@(loanSummary.TotalLeftToPay?.ToString("C") ?? "—")</div></div>
                         </div>
+                        <div class="row mb-3">
+                            <div class="col-md-6 mb-3 mb-md-0">
+                                <div class="border rounded p-3 h-100">
+                                    <div class="text-muted">Interest left</div>
+                                    <div class="fs-4 fw-semibold">@(loanSummary.TotalInterestLeft?.ToString("C") ?? "—")</div>
+                                    <div class="small text-muted">Remaining schedule</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="border rounded p-3 h-100">
+                                    <div class="text-muted">Total lifetime interest</div>
+                                    <div class="fs-4 fw-semibold">@(loanSummary.TotalLifetimeInterest?.ToString("C") ?? "—")</div>
+                                    @if (!string.IsNullOrWhiteSpace(loanSummary.TotalLifetimeInterestNote))
+                                    {
+                                        <div class="small text-muted">@loanSummary.TotalLifetimeInterestNote</div>
+                                    }
+                                </div>
+                            </div>
+                        </div>
                         @if (loanSummary.PercentPaidOff is decimal paidOff)
                         {
                             <div class="mb-3">

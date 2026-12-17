@@ -123,6 +123,8 @@ internal static class ApiMapping
         PayoffDate = summary.PayoffDate,
         PaymentsLeft = summary.PaymentsLeft,
         TotalInterestLeft = summary.TotalInterestLeft,
+        TotalLifetimeInterest = summary.TotalLifetimeInterest,
+        TotalLifetimeInterestNote = summary.TotalLifetimeInterestNote,
         TotalLeftToPay = summary.TotalLeftToPay,
         OriginalAmount = summary.OriginalAmount,
         StartDate = summary.StartDate,
@@ -156,7 +158,9 @@ internal static class ApiMapping
             Note = history.Note
         },
         LifetimeInterestPaidEstimate = history.LifetimeInterestPaidEstimate,
-        LifetimeInterestPaidNote = history.LifetimeInterestPaidNote
+        LifetimeInterestPaidNote = history.LifetimeInterestPaidNote,
+        TotalLifetimeInterest = history.TotalLifetimeInterest,
+        TotalLifetimeInterestNote = history.TotalLifetimeInterestNote
     };
 
     private static LoanSchedulePaymentResponse MapPayment(LoanPayment payment) => new()
