@@ -33,6 +33,7 @@ public static class DependencyInjection
         services.AddTransient<IBankTransactionService, BankTransactionService>();
         services.AddTransient<ITransactionMatchService, TransactionMatchService>();
         services.AddTransient<IFeedbackService, FeedbackService>();
+        services.AddTransient<ISpendReviewService, SpendReviewService>();
 
         return services;
     }

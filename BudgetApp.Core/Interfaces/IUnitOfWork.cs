@@ -34,6 +34,8 @@ public interface IUnitOfWork : IDisposable
 
     IFeedbackRepository FeedbackItems { get; }
 
+    ISpendReviewDismissalRepository SpendReviewDismissals { get; }
+
     Task<int> SaveChangesAsync();
     Task BeginTransactionAsync();
     Task CommitTransactionAsync();

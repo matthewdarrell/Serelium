@@ -26,6 +26,12 @@ public static class OnboardingMarkdown
         sb.Append(doc.Feedback.Include).Append("\n\n");
         sb.Append(doc.Feedback.LeaveOut).Append("\n\n");
         sb.Append(doc.Feedback.Status).Append("\n\n");
+        sb.Append("## Spend review\n\n");
+        sb.Append(doc.SpendReview.When).Append("\n\n");
+        sb.Append(doc.SpendReview.Review).Append("\n\n");
+        sb.Append(doc.SpendReview.Findings).Append("\n\n");
+        sb.Append(doc.SpendReview.Dismiss).Append("\n\n");
+        sb.Append(doc.SpendReview.Apply).Append("\n\n");
         sb.Append("baseUrl: ").Append(doc.BaseUrl).Append('\n');
         sb.Append("apiBaseUrl: ").Append(doc.ApiBaseUrl).Append("\n\n");
 
@@ -50,6 +56,7 @@ public static class OnboardingMarkdown
         Line(sb, "Projections", doc.App.Projections);
         Line(sb, "Overdraft forecast", doc.App.OverdraftForecast);
         Line(sb, "Bank matching", doc.App.BankMatching);
+        Line(sb, "Spend review", doc.App.SpendReview);
         Line(sb, "Amount signs", doc.App.AmountSigns);
 
         sb.Append("## Auth\n\n");

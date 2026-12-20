@@ -1319,6 +1319,53 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.ToTable("RecurringItemExceptions");
                 });
 
+            modelBuilder.Entity("BudgetApp.Core.Entities.SpendReviewDismissal", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("ExpenseId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("SnoozeUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TargetKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("WorkspaceId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.HasIndex("WorkspaceId", "Kind", "TargetKey")
+                        .IsUnique();
+
+                    b.ToTable("SpendReviewDismissals");
+                });
+
             modelBuilder.Entity("BudgetApp.Core.Entities.Transaction", b =>
                 {
                     b.Property<int>("Id")
@@ -2392,6 +2439,15 @@ namespace BudgetApp.Infrastructure.Migrations
                         .HasForeignKey("BudgetPlanId")
                         .OnDelete(DeleteBehavior.Cascade);
 
+                    b.HasOne("BudgetApp.Core.Entities.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BudgetApp.Core.Entities.SpendReviewDismissal", b =>
+                {
                     b.HasOne("BudgetApp.Core.Entities.Workspace", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")

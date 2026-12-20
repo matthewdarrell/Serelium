@@ -54,6 +54,10 @@ public static class OnboardingCatalog
         "accountId: int? (transfer side; omit to skip both sides of a transfer or a loan payment; required for lock and unlock). reason: string? max 500. amount: decimal? (required for lock). " +
         "A loan skip removes both sides of that date. A loan lock replaces both sides with that amount and does not re-amortize later payments. Unlock must repeat the accountId that was stored.";
 
+    private const string DismissalBody =
+        "kind: string required (Merchant|Category|Drift). targetKey: string? max 200 (required for Merchant and Category; the findingKey from the review). " +
+        "expenseId: int? (required for Drift). snoozeUntil: timestamp? (omit or null for a permanent dismiss; a future UTC time snoozes until then). reason: string? max 500.";
+
     private const string IngestBody =
         "transactions: array required, max 1000. Each item: providerTxnId: string required max 128. providerAccountId: string? max 128. " +
         "accountId: int? (real-budget account in this workspace). date: date required. amount: decimal (negative = money out). " +
@@ -374,6 +378,27 @@ public static class OnboardingCatalog
                 "none. X-Budget-Plan other than real is 400.",
                 "none",
                 "200 match, 404, or 400."),
+
+            R("GET", "/spend-review",
+                "Spend review over posted bank transactions. missingRecurring finds uncovered subscriptions and bills and returns a POST /expenses body. unbudgetedCategories flags bank categories whose monthly-equivalent spend meets unbudgetedCategoryMinMonthly and returns an Estimate expense body. budgetDrift compares active expenses to actual spend and returns a PATCH /expenses/{id} body. Income, refunds, credits, internal transfers, and credit-card payments are excluded. Active dismissals and unexpired snoozes are hidden unless includeDismissed=true. Expired snoozes resurface. Real budget only.",
+                "lookbackDays: int 30-365, default 90. unbudgetedCategoryMinMonthly: decimal default 100. driftMinPercent: decimal default 15. driftMinMonthlyAmount: decimal default 15. includeDismissed: bool default false.",
+                "none",
+                "200 { windowStart, windowEnd, lookbackDays, findingCount, suppressedDismissalCount, missingRecurring[], unbudgetedCategories[], budgetDrift[] }. 400 on a plan header or an out-of-range query."),
+            R("POST", "/spend-review/dismissals",
+                "Create or upsert a dismissal for this workspace. Permanent when snoozeUntil is omitted or null. A future snoozeUntil hides the finding until that instant.",
+                "none",
+                DismissalBody,
+                "201 dismissal and Location. 400 on validation or a plan header."),
+            R("GET", "/spend-review/dismissals",
+                "This workspace's dismissals, newest first. Expired snoozes stay hidden unless includeExpired=true.",
+                "includeExpired: bool default false.",
+                "none",
+                "200 dismissal array."),
+            R("DELETE", "/spend-review/dismissals/{id}",
+                "Remove a dismissal so the finding can appear again. 404 outside this workspace.",
+                "none",
+                "none",
+                "204, or 404."),
 
             R("POST", "/feedback",
                 "File a feature request, bug, or complaint for this workspace. Anonymous calls are rejected. Status starts at New and cannot be changed here.",

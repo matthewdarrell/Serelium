@@ -9,6 +9,7 @@ public sealed class OnboardingDocument
     public OnboardingHostedSection? Hosted { get; init; }
     public OnboardingWhyUse WhyUseThisApp { get; init; } = new();
     public OnboardingFeedbackSection Feedback { get; init; } = new();
+    public OnboardingSpendReviewSection SpendReview { get; init; } = new();
     public string BaseUrl { get; init; } = "";
     public string ApiBaseUrl { get; init; } = "";
     public OnboardingAppSection App { get; init; } = new();
@@ -37,6 +38,7 @@ public sealed class OnboardingAppSection
     public string Projections { get; init; } = "";
     public string OverdraftForecast { get; init; } = "";
     public string BankMatching { get; init; } = "";
+    public string SpendReview { get; init; } = "";
     public string AmountSigns { get; init; } = "";
 }
 
@@ -102,6 +104,15 @@ public sealed class OnboardingFeedbackSection
     public string Status { get; init; } = "";
 }
 
+public sealed class OnboardingSpendReviewSection
+{
+    public string When { get; init; } = "";
+    public string Review { get; init; } = "";
+    public string Findings { get; init; } = "";
+    public string Dismiss { get; init; } = "";
+    public string Apply { get; init; } = "";
+}
+
 public static class OnboardingDocumentBuilder
 {
     public static OnboardingDocument Build(string baseUrl, OnboardingConnection? connection, SaasOptions? saas = null)
@@ -115,6 +126,7 @@ public static class OnboardingDocumentBuilder
             Hosted = hosted,
             WhyUseThisApp = Why(),
             Feedback = Feedback(api),
+            SpendReview = SpendReview(api),
             BaseUrl = baseUrl,
             ApiBaseUrl = api,
             App = App(),
@@ -189,6 +201,15 @@ public static class OnboardingDocumentBuilder
         Status = "Check status with GET " + api + "/feedback (newest first) and GET " + api + "/feedback/{id}. Status is New, Triaged, Planned, Done, or WontFix. Only the app admin changes status. The API does not accept PUT, PATCH, or DELETE. A workspace may submit at most 20 items per rolling hour and 200 per rolling 24 hours (429 after that). The same type, title, and description within 24 hours is a duplicate and returns 409."
     };
 
+    private static OnboardingSpendReviewSection SpendReview(string api) => new()
+    {
+        When = "After ingest and match, or whenever the user asks what is missing from the budget, call GET " + api + "/spend-review. Default lookback is 90 days. Confirm every suggested create or amount change with the user before writing.",
+        Review = "GET " + api + "/spend-review?lookbackDays=90&unbudgetedCategoryMinMonthly=100&driftMinPercent=15&driftMinMonthlyAmount=15&includeDismissed=false. lookbackDays must be 30-365. The review uses posted bank rows only. It excludes income, refunds, credits, internal transfers, and credit-card payments. X-Budget-Plan other than real is 400.",
+        Findings = "missingRecurring: uncovered charges that repeat on a weekly, biweekly, monthly, quarterly, or similar cadence. Each row has typicalAmount, occurrenceCount, firstSeen, lastSeen, primaryAccountId, and suggestedExpense ready for POST " + api + "/expenses. unbudgetedCategories: leftover unmatched outflow grouped by bank category, kept only when monthly-equivalent spend is at least unbudgetedCategoryMinMonthly (default 100). suggestedExpense is an Estimate. budgetDrift: an active expense whose actual monthly spend differs by at least driftMinPercent and driftMinMonthlyAmount. direction is OverBudget or UnderBudget. suggestedUpdate is ready for PATCH " + api + "/expenses/{id}.",
+        Dismiss = "POST " + api + "/spend-review/dismissals with kind Merchant, Category, or Drift. Merchant and Category need targetKey (the findingKey). Drift needs expenseId. Omit snoozeUntil, or send null, for a permanent dismiss. A future snoozeUntil hides the finding until then; after it expires the finding resurfaces. Optional reason max 500. The same kind and target upserts. GET " + api + "/spend-review/dismissals lists active rows; includeExpired=true adds expired snoozes. DELETE " + api + "/spend-review/dismissals/{id} restores the finding. includeDismissed=true on the review shows currently hidden findings with dismissed true. suppressedDismissalCount counts findings hidden by an active dismissal.",
+        Apply = "Show the user each finding. After they agree, POST suggestedExpense or PATCH suggestedUpdate. Do not create an expense for a transfer or a credit-card payment. Prefer PATCH for drift. Then dismiss a finding the user does not want to see again."
+    };
+
     private static OnboardingAppSection App() => new()
     {
         WhatThisAppIs = "Projection-only household budget. It does not keep a spending ledger. Future balances are calculated on demand from current account balances plus recurring expenses, incomes, transfers, and loan payments. Nothing is pre-generated. An outside feed can post bank transactions; those rows are matched to expense occurrences so a real charge checks that occurrence off.",
@@ -230,6 +251,7 @@ public static class OnboardingDocumentBuilder
         Projections = "Calculated when you ask. The generator builds occurrences from UTC today-7 through today+daysAhead. The look-back lets a dynamic card payment see a statement close that already happened. The balance walk then starts at the stored balance and applies only occurrences dated today through the horizon. StatementClose rows are markers and are not amounts. A bill dated today or later is still subtracted even when the bank balance you just stored already includes that charge. Skip it, or match it, or the forecast counts it twice. Occurrences before today are not added to the running balance again. Each loan payment posts the principal portion on the loan, using that loan's interest method, first payment, and maturity date (so the projected loan balance tracks remaining principal) and, when paymentAccountId is set and that account is active, debits the scheduled payment there. The final payment is remaining principal plus that period's interest. Loan payments do not appear in upcoming bills. Do not also keep that payment as an expense.",
         OverdraftForecast = "GET /forecast/overdrafts is the Accounts-page warning in one call. asOf is UTC today. daysAhead defaults to 180 and must be 1-3650. atRiskOnly=true returns only flagged accounts; atRiskCount still counts every flagged account. Checking and savings start at balance and riskKind is Overdraft when the running balance goes below 0. A card's running balance is available credit; below 0 is OverLimit. A card with no limit is tracked false and is never flagged. Loans stay in the list with tracked false. A loan is never an overdraft: willOverdraft is false, riskKind is null, and the overdraft dates and amounts are null. projectedBalance is still the remaining principal negated. currentBalance is the stored balance (principal negated). A loan payment debited to a checking account can flag that checking account. Do not alert on the loan row. Alert the user immediately when atRiskCount is not zero.",
         BankMatching = "POST /bank-transactions/ingest upserts by providerTxnId (max 1000). Pending rows are stored and never matched. POST /bank-transactions/match considers posted debits (amount < 0) with an accountId, in a range of at most 120 days, default UTC today-10 through today. Statuses are Applied, Proposed, Rejected, and Undone. An Applied match skips the occurrence with reason auto-match <providerTxnId>. Undo unskips only when this match created that skip. Rejected and Undone triples are not proposed again. Manual link is kind Manual. These calls reject X-Budget-Plan other than real.",
+        SpendReview = "GET /spend-review looks back 90 days by default (lookbackDays 30-365) over posted bank transactions. It reports missing recurring subscriptions and bills, unbudgeted category spend at or above $100/mo by default, and material drift on existing expenses or estimates (default 15% and $15/mo). Each finding includes a ready-to-use expense create or update payload. Dismiss or snooze a finding with POST /spend-review/dismissals. Real budget only.",
         AmountSigns = "Store expense, income, and transfer amounts as positive magnitudes. The projection signs them: expense negative, income positive, transfer source negative, transfer destination positive. Bank rows use the app sign: negative = money out, positive = money in. Many aggregators report the opposite (positive = outflow). Convert those with appAmount = -providerAmount before ingest."
     };
 
@@ -269,7 +291,8 @@ public static class OnboardingDocumentBuilder
             "POST " + api + "/bank-transactions/ingest with posted and pending rows, at most 1000 per call. Same providerTxnId updates the row. App sign: negative = money out. If your provider reports positive = outflow, send amount = -providerAmount. Set accountId from your mapping. Pending rows are kept and are not matched.",
             "POST " + api + "/bank-transactions/match?dryRun=true first. Read the result to the user when anything would change an amount or check off a bill. Then call it again with dryRun=false. Default window is UTC today-10 through today. Do not exceed 120 days. Do not send X-Budget-Plan.",
             "GET " + api + "/matches?status=Proposed. For each row, POST " + api + "/matches/{id}/confirm or /reject. Confirm body is optional {\"updateAmount\": false}. Set updateAmount true only when the user accepts the new amount and the match note is \"amount differs\". Reject when the pair is wrong so it is not proposed again.",
-            "GET " + api + "/forecast/overdrafts?daysAhead=180&atRiskOnly=true. If atRiskCount is not zero, tell the user immediately which account, the date, and the amount. Checking below 0 is an overdraft. A card over its limit is OverLimit."
+            "GET " + api + "/forecast/overdrafts?daysAhead=180&atRiskOnly=true. If atRiskCount is not zero, tell the user immediately which account, the date, and the amount. Checking below 0 is an overdraft. A card over its limit is OverLimit.",
+            "GET " + api + "/spend-review. Read missingRecurring, unbudgetedCategories, and budgetDrift to the user. Create or update an expense only after they agree. Dismiss a finding they do not want with POST " + api + "/spend-review/dismissals."
         ],
         AliasesAndAmountPolicy = "matchAlias is a pipe-separated list of bank-descriptor fragments on the real expense. A case-insensitive substring hit on the transaction name or merchant counts as an alias. Confirming a Proposed match that has no name signal (AmountOnly, or a weak name score) appends the merchant name, or the transaction name with PPD/ACH ID: tails and runs of 6+ digits removed. Duplicates are skipped. The column stops at 200 characters. Fixed bills can auto-apply and, after two consecutive matching new amounts, auto-update. Estimate bills are only checked off by an alias, at any amount, and the amount never changes. Unset bills can be proposed but are not auto-updated. Set amountPolicy with PATCH /expenses/{id} after the user agrees. Prefer PATCH over PUT."
     };
@@ -283,12 +306,13 @@ public static class OnboardingDocumentBuilder
         "POST " + api + "/bank-transactions/match?dryRun=true. If the dry run would change amounts, show the user and wait. Otherwise POST the same range with dryRun=false.",
         "GET " + api + "/matches?status=Proposed and confirm or reject each one. Confirm with {\"updateAmount\": true} only after the user accepts an \"amount differs\" proposal.",
         "GET " + api + "/forecast/overdrafts?daysAhead=180&atRiskOnly=true. Alert immediately when atRiskCount is not zero.",
+        "GET " + api + "/spend-review after a longer ingest, or when the user asks what the budget is missing. Confirm suggested expenses and amount updates with the user. Dismiss findings they reject.",
         "Tell the user what changed, in plain language: balances updated, bills checked off, proposals waiting, and anything at risk."
     ];
 
     private static IReadOnlyList<string> Rules(string api) =>
     [
-        "Confirm with the user before you change an amount, create an account, apply a plan, or delete anything.",
+        "Confirm with the user before you change an amount, create an account, create an expense from spend review, apply a plan, or delete anything.",
         "Before you create a loan, or turn an expense into a loan, confirm the principal, accrued interest, APR, interest method, payment, payment day, paying account, original amount, start date, first payment date, and maturity date. After the loan exists with a paymentAccountId, deactivate or end the old expense only after the user says yes, so the payment is not counted twice. Sync a bank-feed loan balance with payoffBalance, never loanBalance, and watch BalanceDrift on the principal.",
         "When the user or you complain, wish the app did something, or hit API behavior that is wrong or confusing, POST " + api + "/feedback. source is User when they raised it and Agent when you did. Leave out API keys, passwords, full account numbers, full card numbers, and SSNs.",
         "Apply account and bill corrections only after the user says yes.",
@@ -315,6 +339,7 @@ public static class OnboardingDocumentBuilder
         "Dry-run match, then apply: curl -s -X POST -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/bank-transactions/match?dryRun=true\"",
         "Review proposals: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/matches?status=Proposed\"",
         "Forecast: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/forecast/overdrafts?daysAhead=180&atRiskOnly=true\"",
+        "Spend review: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/spend-review?lookbackDays=90\"",
         "First daily run is complete when balances are written, ingest has been called, match has run for real, proposals are confirmed or rejected, and any at-risk account has been told to the user.",
         "If something is wrong, missing, or confusing, tell the user you are filing it and POST " + api + "/feedback with type, source (User or Agent), title, and description. Leave out secrets and full account, card, or SSN numbers. Check later with GET " + api + "/feedback."
     ];
@@ -328,6 +353,7 @@ public static class OnboardingDocumentBuilder
         "Send dates as YYYY-MM-DD. Loan originalAmount and accruedInterest must be >= 0. Loan startDate, firstPaymentDate, maturityDate, and balanceAsOfDate, when set, must fall in 1970 through 2200. firstPaymentDate must be after startDate. maturityDate must be on or after the first payment. interestMethod is Monthly, DailySimple, or null. These fields are nullable: PATCH with the property absent leaves it, and JSON null clears it. They are not plan-overlay fields. A plan-context PATCH that includes any of them is 400, and the detail names which group was sent.",
         "Amounts: expense, income, and transfer amounts are positive magnitudes. Bank ingest uses the app sign, negative = money out. Negate provider amounts that report positive = outflow. Cash accounts use balance. Cards use currentBalance and never statementBalance on a balance sync. Loans synced from a bank feed use payoffBalance, because that provider balance is principal plus accrued interest. loanBalance means principal only and clears the stored split. The stored account balance is the principal negated.",
         "Ingest accepts at most 1000 transactions per call. Match accepts at most 120 days. Match defaults to UTC today-10 through today. removePendingOlderThanDays defaults to 10.",
-        "Fixed auto-updates only after two consecutive matching new amounts on a short cadence, and only within 25%. Estimate never auto-updates and matches only by alias. Unset is not auto-updated. Confirming a proposal that has no name signal appends a descriptor to matchAlias. updateAmount true on confirm works only when the note is \"amount differs\"."
+        "Fixed auto-updates only after two consecutive matching new amounts on a short cadence, and only within 25%. Estimate never auto-updates and matches only by alias. Unset is not auto-updated. Confirming a proposal that has no name signal appends a descriptor to matchAlias. updateAmount true on confirm works only when the note is \"amount differs\".",
+        "GET /spend-review defaults to 90 days (30-365). Unbudgeted categories must meet unbudgetedCategoryMinMonthly (default 100). Drift must meet both driftMinPercent (default 15) and driftMinMonthlyAmount (default 15). Dismissals hide findings until a snooze expires or the dismissal is deleted. Spend review rejects X-Budget-Plan other than real."
     ];
 }

@@ -113,6 +113,7 @@ public class UnitOfWork : IUnitOfWork
         TransactionMatches = new Repository<TransactionMatch>(_context);
         ExpenseAmountHistory = new Repository<ExpenseAmountHistory>(_context);
         FeedbackItems = new FeedbackRepository(_context);
+        SpendReviewDismissals = new SpendReviewDismissalRepository(_context);
     }
 
     public IAccountRepository Accounts { get; private set; } = null!;
@@ -136,6 +137,7 @@ public class UnitOfWork : IUnitOfWork
     public IRepository<TransactionMatch> TransactionMatches { get; private set; } = null!;
     public IRepository<ExpenseAmountHistory> ExpenseAmountHistory { get; private set; } = null!;
     public IFeedbackRepository FeedbackItems { get; private set; } = null!;
+    public ISpendReviewDismissalRepository SpendReviewDismissals { get; private set; } = null!;
 
     public async Task<int> SaveChangesAsync()
     {

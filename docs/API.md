@@ -37,7 +37,7 @@ A key cannot read or change another workspace: those ids look missing and return
 - Errors are ProblemDetails. Validation failures are `application/problem+json` with an `errors` object (400).
 - `PUT` replaces the editable fields. `PUT /accounts/{id}/balance` is the partial balance update. GET, change, PUT.
 - `PATCH /expenses/{id}` and `PATCH /accounts/{id}` change only JSON properties that are present. An explicit `null` clears a nullable field. `PUT /expenses/{id}` that omits `amountPolicy` or `matchAlias` (or sends them null) keeps the stored values.
-- Omit `X-Budget-Plan`, or send `real`, for the real budget. Send a plan id to read and write that plan's overlay. Categories are never plan-scoped. An unknown plan id is 400. Bank-transaction match, confirm, reject, undo, and manual link reject any plan id with 400. They always use the real budget.
+- Omit `X-Budget-Plan`, or send `real`, for the real budget. Send a plan id to read and write that plan's overlay. Categories are never plan-scoped. An unknown plan id is 400. Bank-transaction match, confirm, reject, undo, manual link, and spend review reject any plan id with 400. They always use the real budget.
 - Creates return 201 and a `Location` header. Deletes, apply, and skip/lock return 204.
 - `daysAhead` on projection routes is 1–3650. `GET /api/v1/forecast/overdrafts` uses that same check and defaults to 180, matching the Accounts page.
 
@@ -243,6 +243,37 @@ Success is 201 with a `Location` header and the created row. Status is always `N
 
 The API does not change status. PUT, PATCH, and DELETE on `/api/v1/feedback` and `/api/v1/feedback/{id}` are not registered. A system admin sets status and an admin note on the signed-in page `/admin/feedback`. That page lists every workspace. The nav link is visible only to a system admin.
 
+## Spend review
+
+`GET /api/v1/spend-review` reviews posted bank transactions over a lookback window and returns three finding lists plus summary counts. There is no Blazor page. The review always uses the real budget: `X-Budget-Plan` other than omitted or `real` is 400.
+
+| Query | Default | Bounds |
+|---|---|---|
+| `lookbackDays` | 90 | 30–365 |
+| `unbudgetedCategoryMinMonthly` | 100 | >= 0 |
+| `driftMinPercent` | 15 | >= 0 |
+| `driftMinMonthlyAmount` | 15 | >= 0 |
+| `includeDismissed` | false | Active permanent dismissals and unexpired snoozes stay hidden. Expired snoozes resurface. |
+
+The window is UTC today minus `lookbackDays` through UTC today. Pending rows are ignored. Income, refunds, credits (amount >= 0), internal transfers, and credit-card payments are excluded.
+
+- **`missingRecurring`**: uncovered outflows that repeat on a stable cadence (weekly, biweekly, monthly, quarterly, and similar) with a stable amount. Each row includes typical amount, occurrence count, first/last seen, primary account, and `suggestedExpense` ready for `POST /api/v1/expenses`.
+- **`unbudgetedCategories`**: leftover unmatched outflow grouped by bank category. A category is kept only when monthly-equivalent spend is at least `unbudgetedCategoryMinMonthly`. `suggestedExpense` is an `Estimate`.
+- **`budgetDrift`**: an active expense whose matched actual monthly spend differs from the budgeted monthly amount by at least both drift floors. `direction` is `OverBudget` or `UnderBudget`. `suggestedUpdate` is ready for `PATCH /api/v1/expenses/{id}`.
+
+`findingCount` is the number of visible findings. `suppressedDismissalCount` is how many findings an active dismissal hid.
+
+```bash
+curl -s -H "X-Api-Key: $BUDGET_API_KEY" \
+  "http://localhost:8091/api/v1/spend-review?lookbackDays=90"
+```
+
+Dismiss or snooze a finding with `POST /api/v1/spend-review/dismissals`. `kind` is `Merchant`, `Category`, or `Drift`. Merchant and Category need `targetKey` (the finding key). Drift needs `expenseId`. Omit `snoozeUntil`, or send null, for a permanent dismiss. A future timestamp snoozes until then. Optional `reason` max 500. The same workspace, kind, and target upserts.
+
+`GET /api/v1/spend-review/dismissals` lists this workspace. Expired snoozes are omitted unless `includeExpired=true`. `DELETE /api/v1/spend-review/dismissals/{id}` restores the finding. Another workspace's id is 404.
+
+Confirm every suggested create or amount change with the user before writing.
+
 Caps, enforced in `FeedbackService` from rows already stored for the workspace (not middleware): 20 submissions in a rolling hour, and 200 in a rolling 24 hours. The next create is 429 ProblemDetails and is not stored. The same workspace, type, title, and description within 24 hours is 409 ProblemDetails. The detail names the existing id. The original row is kept. Repeating that same payload does not add another row, so it does not by itself consume the cap. A different title does.
 
 ## Endpoints
@@ -301,6 +332,10 @@ Caps, enforced in `FeedbackService` from rows already stored for the workspace (
 | POST | `/api/v1/feedback` | API key required. 201, 400, 409 duplicate within 24 hours, 429 over 20/hour or 200/24 hours. |
 | GET | `/api/v1/feedback` | This workspace, newest first. Optional `status`. `limit` default 200 max 200. `offset` default 0. |
 | GET | `/api/v1/feedback/{id}` | 404 outside this workspace. No status change on the API. |
+| GET | `/api/v1/spend-review` | Real budget only. `lookbackDays` 30–365 default 90. Three finding lists plus dismissal counts. |
+| POST | `/api/v1/spend-review/dismissals` | Upsert a merchant, category, or drift dismissal. `snoozeUntil` null is permanent. |
+| GET | `/api/v1/spend-review/dismissals` | This workspace. `includeExpired=true` adds expired snoozes. |
+| DELETE | `/api/v1/spend-review/dismissals/{id}` | Restore a finding. 404 outside this workspace. |
 
 Skip, unskip, lock, and unlock return 404 ProblemDetails when the expense, income, transfer, or loan does not exist in the key's workspace and active plan. A plan-only item is visible only when `X-Budget-Plan` selects that plan. The existence check is on the endpoint.
 
@@ -326,5 +361,6 @@ A thin MCP server would be a client of this API, with the user's key in the MCP 
 | `list_loans` | `GET /api/v1/loans` and `/loans/{id}/summary`, `/schedule`, `/what-if` |
 | `ingest_bank_transactions` / `match_bank_transactions` | `POST /api/v1/bank-transactions/ingest` and `/match` |
 | `confirm_match` / `reject_match` | `POST /api/v1/matches/{id}/confirm` and `/reject` |
+| `spend_review` / `dismiss_finding` | `GET /api/v1/spend-review` and `/spend-review/dismissals` |
 
 The server should pass through ProblemDetails status and detail, and refuse to log the API key.
