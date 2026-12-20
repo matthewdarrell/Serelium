@@ -77,6 +77,8 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>, IDataProtecti
 
     public DbSet<FeedbackItem> FeedbackItems { get; set; }
 
+    public DbSet<SpendReviewDismissal> SpendReviewDismissals { get; set; }
+
     public DbSet<AuditEvent> AuditEvents { get; set; }
 
     public DbSet<ProcessedStripeEvent> ProcessedStripeEvents { get; set; }
@@ -694,6 +696,15 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>, IDataProtecti
             entity.HasIndex(e => new { e.WorkspaceId, e.CreatedUtc });
         });
 
+        modelBuilder.Entity<SpendReviewDismissal>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Kind).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.TargetKey).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.Reason).HasMaxLength(500);
+            entity.HasIndex(e => new { e.WorkspaceId, e.Kind, e.TargetKey }).IsUnique();
+        });
+
         // Workspace FK + index on every tenant table (skip TPT subclasses; they share Account).
         foreach (var entityType in modelBuilder.Model.GetEntityTypes().ToList())
         {
@@ -770,6 +781,8 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>, IDataProtecti
         modelBuilder.Entity<ExpenseAmountHistory>().HasQueryFilter(e =>
             CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
         modelBuilder.Entity<FeedbackItem>().HasQueryFilter(e =>
+            CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
+        modelBuilder.Entity<SpendReviewDismissal>().HasQueryFilter(e =>
             CurrentWorkspaceId != null && e.WorkspaceId == CurrentWorkspaceId);
     }
 

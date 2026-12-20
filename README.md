@@ -51,7 +51,7 @@ flowchart LR
 - **OpenAPI:** `GET /api/v1/openapi.json` (anonymous).
 - **API keys:** a signed-in workspace owner creates and revokes keys on the `/api-keys` page; the plaintext is shown once and only a SHA-256 hash is stored. Keys are sent as `X-Api-Key: bgt_...` or `Authorization: Bearer bgt_...`. A key is bound to one workspace and acts as that workspace's current owner. The API itself cannot mint or revoke keys (`POST`/`DELETE /api/v1/api-keys` always return 403).
 - **Workspace isolation:** a key cannot read or change another workspace's data; foreign ids look missing and return 404. Isolation is enforced by fail-closed Entity Framework Core query filters.
-- **Coverage:** accounts (checking, savings, credit card, loan), categories, expenses, incomes, transfers, plans, projections, the overdraft forecast, budget analysis, loans, bank transactions, matches, and feedback.
+- **Coverage:** accounts (checking, savings, credit card, loan), categories, expenses, incomes, transfers, plans, projections, the overdraft forecast, budget analysis, loans, bank transactions, matches, spend review, and feedback.
 
 A test (`ApiOnboardingTests`) fails if a registered `/api/v1` route is missing from the onboarding catalog, or if the catalog names a route that is not registered — so the agent's map of the API cannot silently drift from the API.
 
@@ -164,7 +164,7 @@ Clean Architecture: dependencies point inward.
 | Layer | Project | Responsibility |
 |---|---|---|
 | Entities / policy | `BudgetApp.Core` | Entities, domain calculators (recurrence, amortization, matching rules), repository and service ports |
-| Use cases | `BudgetApp.Application` | Application services (accounts, projections, loans, plans, matching, feedback, …) |
+| Use cases | `BudgetApp.Application` | Application services (accounts, projections, loans, plans, matching, spend review, feedback, …) |
 | Adapters | `BudgetApp.Infrastructure` | EF Core, ASP.NET Identity, Stripe, SES, repositories, migrations |
 | Adapters | `BudgetApp.Web` | Blazor Server UI, Razor Pages, the `/api/v1` endpoints, `Program.cs` |
 | Tests | `BudgetApp.Tests` | xUnit unit, integration, API, and architecture tests |

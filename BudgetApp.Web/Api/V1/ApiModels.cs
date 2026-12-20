@@ -756,3 +756,25 @@ public sealed class FeedbackResponse
         UpdatedUtc = item.UpdatedUtc
     };
 }
+
+public sealed class SpendReviewDismissalWriteRequest : IValidatableObject
+{
+    [Required, MaxLength(20)]
+    public string Kind { get; set; } = "";
+
+    [MaxLength(200)]
+    public string? TargetKey { get; set; }
+
+    public int? ExpenseId { get; set; }
+
+    public DateTime? SnoozeUntil { get; set; }
+
+    [MaxLength(500)]
+    public string? Reason { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (!string.IsNullOrWhiteSpace(Kind) && SpendReviewKinds.Canonical(Kind) == null)
+            yield return new ValidationResult("Kind must be Merchant, Category, or Drift.", [nameof(Kind)]);
+    }
+}
