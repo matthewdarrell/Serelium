@@ -43,6 +43,7 @@ public class SpendReviewService : ISpendReviewService
         var expenses = (await _unitOfWork.Expenses.GetAllAsync())
             .Where(e => e.IsActive && e.BudgetPlanId == null)
             .ToList();
+        var liveExpenses = expenses.Where(e => SpendReviewRules.IsCurrent(e, today)).ToList();
 
         var matches = (await _unitOfWork.TransactionMatches.GetAllAsync())
             .Where(m => MatchStatuses.IsActive(m.Status))
@@ -64,15 +65,21 @@ public class SpendReviewService : ISpendReviewService
             .Where(t => !SpendReviewRules.IsExcludedOutflow(t, t.AccountId is int id && cardIds.Contains(id)))
             .ToList();
 
+        var assigned = SpendReviewRules.AssignExclusive(
+            liveExpenses, eligible, matchesByExpense, txnById, today);
+        var assignedIds = assigned.Values.SelectMany(rows => rows.Select(t => t.Id)).ToHashSet();
+
         var uncovered = eligible
-            .Where(t => !matchedTxnIds.Contains(t.Id) && !expenses.Any(e => SpendReviewRules.CoversExpense(e, t)))
+            .Where(t => !matchedTxnIds.Contains(t.Id)
+                && !assignedIds.Contains(t.Id)
+                && !liveExpenses.Any(e => SpendReviewRules.CoversExpense(e, t, today)))
             .ToList();
 
         var missing = DetectMissingRecurring(uncovered, categories, accountNames);
         var clusteredIds = missing.SelectMany(f => f.TransactionIds).ToHashSet();
         var remaining = uncovered.Where(t => !clusteredIds.Contains(t.Id)).ToList();
         var unbudgeted = DetectUnbudgetedCategories(remaining, query, categories, accountNames);
-        var drift = DetectDrift(expenses, eligible, txnById, matchesByExpense, query);
+        var drift = DetectDrift(liveExpenses, assigned, query);
 
         var suppressed = 0;
         missing = FilterDismissed(missing, f => (SpendReviewKinds.Merchant, f.Finding.MerchantKey), dismissals, now, query.IncludeDismissed, ref suppressed);
@@ -340,47 +347,33 @@ public class SpendReviewService : ISpendReviewService
 
     private List<DriftCluster> DetectDrift(
         List<Expense> expenses,
-        List<BankTransaction> eligible,
-        Dictionary<int, BankTransaction> txnById,
-        Dictionary<int, HashSet<int>> matchesByExpense,
+        Dictionary<int, List<BankTransaction>> assigned,
         SpendReviewQuery query)
     {
         var findings = new List<DriftCluster>();
         foreach (var expense in expenses)
         {
-            var matched = new List<BankTransaction>();
-            if (matchesByExpense.TryGetValue(expense.Id, out var ids))
-            {
-                foreach (var id in ids)
-                {
-                    if (txnById.TryGetValue(id, out var txn) && txn.Amount < 0)
-                        matched.Add(txn);
-                }
-            }
-
-            foreach (var txn in eligible)
-            {
-                if (matched.Any(m => m.Id == txn.Id))
-                    continue;
-                if (SpendReviewRules.CoversExpense(expense, txn))
-                    matched.Add(txn);
-            }
-
-            if (matched.Count == 0)
+            if (!assigned.TryGetValue(expense.Id, out var matched) || matched.Count == 0)
                 continue;
 
-            var actualTotal = matched.Sum(t => TransactionMatchRules.Charge(t.Amount));
-            var actualMonthly = SpendReviewRules.MonthlyEquivalent(actualTotal, query.LookbackDays);
+            var charges = matched.Select(t => TransactionMatchRules.Charge(t.Amount)).ToList();
+            var actualTotal = charges.Sum();
+            var observed = SpendReviewRules.ObservedOccurrenceAmount(
+                expense, charges, actualTotal, query.LookbackDays);
             var budgetedMonthly = TransactionMatchRules.RoundMoney(
                 RecurrenceCalculator.NormalizeToMonthly(expense.Amount, expense.Frequency, expense.FrequencyInterval));
+            var actualMonthly = TransactionMatchRules.RoundMoney(
+                RecurrenceCalculator.NormalizeToMonthly(observed, expense.Frequency, expense.FrequencyInterval));
             if (!SpendReviewRules.IsMaterialDrift(
                     budgetedMonthly, actualMonthly, query.DriftMinPercent, query.DriftMinMonthlyAmount))
                 continue;
 
-            var typical = SpendReviewRules.Median(matched.Select(t => TransactionMatchRules.Charge(t.Amount)).ToList());
-            var suggestedAmount = string.IsNullOrWhiteSpace(expense.Frequency)
-                ? actualMonthly
-                : RecurrenceAmountFromMonthly(actualMonthly, expense.Frequency, expense.FrequencyInterval, typical);
+            var suggestedAmount = observed;
+            if (suggestedAmount <= 0m)
+            {
+                suggestedAmount = SpendReviewRules.OccurrenceAmountFromMonthly(
+                    actualMonthly, expense.Frequency, expense.FrequencyInterval);
+            }
 
             findings.Add(new DriftCluster(new BudgetDriftFinding
             {
@@ -419,19 +412,6 @@ public class SpendReviewService : ISpendReviewService
             .OrderByDescending(f => Math.Abs(f.Finding.VarianceAmount))
             .ThenBy(f => f.Finding.ExpenseName)
             .ToList();
-    }
-
-    private static decimal RecurrenceAmountFromMonthly(
-        decimal actualMonthly,
-        string frequency,
-        int? interval,
-        decimal typicalCharge)
-    {
-        var monthlyOfTypical = RecurrenceCalculator.NormalizeToMonthly(typicalCharge, frequency, interval);
-        if (monthlyOfTypical > 0m
-            && TransactionMatchRules.Relative(monthlyOfTypical, Math.Abs(monthlyOfTypical - actualMonthly)) <= 0.25m)
-            return typicalCharge;
-        return actualMonthly;
     }
 
     private static List<T> FilterDismissed<T>(

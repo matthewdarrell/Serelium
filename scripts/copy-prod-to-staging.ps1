@@ -5,8 +5,10 @@
 .DESCRIPTION
     Dumps budget-prod-db with pg_dump and restores it into budget-staging-db,
     replacing staging's data. Prod is only ever read; staging is the only target.
-    Uses `docker cp` to move the dump as raw bytes so the SQL is never re-encoded
-    by PowerShell.
+    Staging's public schema is dropped and recreated before the restore so a
+    staging database that is ahead of prod (extra tables and foreign keys) still
+    refreshes cleanly. Uses `docker cp` to move the dump as raw bytes so the SQL
+    is never re-encoded by PowerShell.
 
     Both stacks must be running (make prod-up / make staging-up).
 
@@ -50,7 +52,7 @@ $hostTmp = Join-Path ([System.IO.Path]::GetTempPath()) ("prod-to-staging-{0}.sql
 
 try {
     Write-Host "Dumping $ProdDb ..." -ForegroundColor Cyan
-    docker exec $ProdDb pg_dump -U $DbUser -d $DbName --clean --if-exists -f $InPath
+    docker exec $ProdDb pg_dump -U $DbUser -d $DbName -f $InPath
     if ($LASTEXITCODE -ne 0) { throw "pg_dump failed." }
 
     Write-Host "Transferring dump ..." -ForegroundColor Cyan
@@ -58,6 +60,16 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "docker cp from prod failed." }
     docker cp $hostTmp "${StagingDb}:${InPath}"
     if ($LASTEXITCODE -ne 0) { throw "docker cp to staging failed." }
+
+    Write-Host "Resetting staging public schema on $StagingDb only ..." -ForegroundColor Cyan
+    docker exec $StagingDb psql -U $DbUser -d $DbName -v ON_ERROR_STOP=1 -c "DROP SCHEMA IF EXISTS public CASCADE;"
+    if ($LASTEXITCODE -ne 0) { throw "staging schema drop failed." }
+    docker exec $StagingDb psql -U $DbUser -d $DbName -v ON_ERROR_STOP=1 -c "CREATE SCHEMA public;"
+    if ($LASTEXITCODE -ne 0) { throw "staging schema create failed." }
+    docker exec $StagingDb psql -U $DbUser -d $DbName -v ON_ERROR_STOP=1 -c "GRANT ALL ON SCHEMA public TO $DbUser;"
+    if ($LASTEXITCODE -ne 0) { throw "staging schema grant to $DbUser failed." }
+    docker exec $StagingDb psql -U $DbUser -d $DbName -v ON_ERROR_STOP=1 -c "GRANT ALL ON SCHEMA public TO public;"
+    if ($LASTEXITCODE -ne 0) { throw "staging schema grant to public failed." }
 
     Write-Host "Restoring into $StagingDb ..." -ForegroundColor Cyan
     docker exec $StagingDb psql -U $DbUser -d $DbName -v ON_ERROR_STOP=1 -f $InPath

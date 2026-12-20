@@ -4,7 +4,7 @@ using BudgetApp.Core.Entities;
 namespace BudgetApp.Core.Common;
 
 /// <summary>
-/// Pure spend-review rules: exclusions, merchant keys, cadence, coverage, and drift.
+/// Pure spend-review rules: exclusions, merchant keys, cadence, coverage, assignment, and drift.
 /// Orchestration lives in the application service.
 /// </summary>
 public static class SpendReviewRules
@@ -18,6 +18,8 @@ public static class SpendReviewRules
     public const decimal AmountStabilityRatio = 0.25m;
     public const int MaxReasonLength = 500;
     public const int MaxTargetKeyLength = 200;
+    public const int BurstCollapseDays = 4;
+    public const decimal GapConsistencyRatio = 0.40m;
 
     private static readonly Regex NonKey = new(@"[^a-z0-9]+", RegexOptions.Compiled);
 
@@ -140,25 +142,164 @@ public static class SpendReviewRules
         return txn.Amount >= 0m;
     }
 
-    public static bool CoversExpense(Expense expense, BankTransaction txn)
+    public static bool HasEnded(Expense expense, DateOnly asOf)
+    {
+        if (expense.EndDate is not DateTime end)
+            return false;
+        return DateOnly.FromDateTime(end) < asOf;
+    }
+
+    public static bool IsCurrent(Expense expense, DateOnly asOf) =>
+        expense.IsActive && !HasEnded(expense, asOf);
+
+    public static bool CadenceExceedsLookback(string? frequency, int? interval, int lookbackDays)
+    {
+        if (string.IsNullOrWhiteSpace(frequency))
+            return true;
+        return RecurrenceCalculator.PeriodDays(frequency, interval) > lookbackDays;
+    }
+
+    public static bool AmountClose(decimal expected, decimal charge)
+    {
+        if (expected <= 0m)
+            return false;
+        var abs = Math.Abs(charge - expected);
+        if (abs <= TransactionMatchRules.ExactTolerance)
+            return true;
+        return TransactionMatchRules.Relative(expected, abs) <= TransactionMatchRules.NearProposalRatio;
+    }
+
+    public static bool CoversExpense(Expense expense, BankTransaction txn, DateOnly? asOf = null)
+        => CoverageScore(expense, txn, asOf) > 0m;
+
+    /// <summary>
+    /// How strongly an expense covers a charge. 0 means no coverage.
+    /// Fixed/Unset bills require a name or alias signal and an amount near the budgeted occurrence.
+    /// Estimate bills match alias, name, description, merchant, or bank category.
+    /// </summary>
+    public static decimal CoverageScore(Expense expense, BankTransaction txn, DateOnly? asOf = null)
     {
         if (!expense.IsActive)
-            return false;
-        if (expense.PaymentAccountId is int pay && txn.AccountId is int acct && pay != acct)
-            return false;
+            return 0m;
+        if (asOf is DateOnly day && HasEnded(expense, day))
+            return 0m;
 
         var alias = TransactionMatchRules.HasAliasHit(expense.MatchAlias, txn.Name, txn.MerchantName);
+        var nameScore = Math.Max(
+            TransactionMatchRules.ScoreName(expense.Name, txn.Name, txn.MerchantName),
+            TransactionMatchRules.ScoreName(expense.Description, txn.Name, txn.MerchantName));
+        var nameHit = alias || nameScore >= TransactionMatchRules.NameSignalThreshold;
+        var charge = TransactionMatchRules.Charge(txn.Amount);
+        var amountClose = AmountClose(expense.Amount, charge);
+        var accountMatch = expense.PaymentAccountId is not int pay
+            || txn.AccountId is not int acct
+            || pay == acct;
         var policy = AmountPolicies.Canonical(expense.AmountPolicy) ?? AmountPolicies.Unset;
-        if (policy == AmountPolicies.Estimate)
-            return alias;
 
-        var score = TransactionMatchRules.ScoreName(expense.Name, txn.Name, txn.MerchantName);
-        return alias || score >= TransactionMatchRules.NameSignalThreshold;
+        if (policy == AmountPolicies.Estimate)
+        {
+            var categoryHit = EstimateCategoryHit(expense, txn);
+            var merchantHit = EstimateMerchantHit(expense, txn);
+            if (!alias && !nameHit && !categoryHit && !merchantHit)
+                return 0m;
+
+            var estimateScore = 1m;
+            if (alias) estimateScore += 4m;
+            if (nameHit) estimateScore += 2m + nameScore;
+            if (merchantHit) estimateScore += 2m;
+            if (categoryHit) estimateScore += 1.5m;
+            if (accountMatch) estimateScore += 1m;
+            return estimateScore;
+        }
+
+        // Cross-account coverage is allowed when the name/alias and amount clearly match,
+        // so a rent charge on a card still counts against the checking-account expense.
+        if (!nameHit || !amountClose)
+            return 0m;
+
+        var score = 2m + nameScore;
+        if (alias) score += 4m;
+        if (accountMatch) score += 2m;
+        var relative = expense.Amount <= 0m
+            ? 1m
+            : TransactionMatchRules.Relative(expense.Amount, Math.Abs(charge - expense.Amount));
+        score += 3m * (1m - Math.Min(relative, 1m));
+        return score;
+    }
+
+    /// <summary>
+    /// Assign each eligible charge to at most one expense. Database matches win first;
+    /// remaining charges go to the highest coverage score.
+    /// </summary>
+    public static Dictionary<int, List<BankTransaction>> AssignExclusive(
+        IReadOnlyList<Expense> expenses,
+        IReadOnlyList<BankTransaction> eligible,
+        IReadOnlyDictionary<int, HashSet<int>> matchesByExpense,
+        IReadOnlyDictionary<int, BankTransaction> txnById,
+        DateOnly asOf)
+    {
+        var live = expenses.Where(e => IsCurrent(e, asOf)).ToList();
+        var assigned = live.ToDictionary(e => e.Id, _ => new List<BankTransaction>());
+        var taken = new HashSet<int>();
+
+        foreach (var expense in live)
+        {
+            if (!matchesByExpense.TryGetValue(expense.Id, out var ids))
+                continue;
+            foreach (var id in ids)
+            {
+                if (!txnById.TryGetValue(id, out var txn) || txn.Amount >= 0m)
+                    continue;
+                if (!taken.Add(txn.Id))
+                    continue;
+                assigned[expense.Id].Add(txn);
+            }
+        }
+
+        var candidates = new List<(BankTransaction Txn, Expense Expense, decimal Score, decimal AmountDelta)>();
+        foreach (var txn in eligible)
+        {
+            if (taken.Contains(txn.Id))
+                continue;
+            foreach (var expense in live)
+            {
+                var score = CoverageScore(expense, txn, asOf);
+                if (score <= 0m)
+                    continue;
+                var delta = Math.Abs(TransactionMatchRules.Charge(txn.Amount) - expense.Amount);
+                candidates.Add((txn, expense, score, delta));
+            }
+        }
+
+        foreach (var candidate in candidates
+            .OrderByDescending(c => c.Score)
+            .ThenBy(c => c.AmountDelta)
+            .ThenBy(c => c.Expense.Id)
+            .ThenBy(c => c.Txn.Id))
+        {
+            if (!taken.Add(candidate.Txn.Id))
+                continue;
+            assigned[candidate.Expense.Id].Add(candidate.Txn);
+        }
+
+        return assigned;
+    }
+
+    public static List<DateOnly> CollapseBursts(IReadOnlyList<DateOnly> dates, int burstDays = BurstCollapseDays)
+    {
+        var ordered = dates.Distinct().OrderBy(d => d).ToList();
+        var cycles = new List<DateOnly>();
+        foreach (var date in ordered)
+        {
+            if (cycles.Count == 0 || date.DayNumber - cycles[^1].DayNumber > burstDays)
+                cycles.Add(date);
+        }
+        return cycles;
     }
 
     public static Cadence? DetectCadence(IReadOnlyList<DateOnly> dates)
     {
-        var ordered = dates.Distinct().OrderBy(d => d).ToList();
+        var ordered = CollapseBursts(dates);
         if (ordered.Count < 2)
             return null;
 
@@ -172,13 +313,23 @@ public static class SpendReviewRules
         if (hit == null)
             return null;
 
-        var inBand = gaps.Count(g => ClassifyGap(g)?.Frequency == hit.Value.Frequency
-            && ClassifyGap(g)?.FrequencyInterval == hit.Value.FrequencyInterval);
-        if (inBand * 2 < gaps.Count)
+        if (gaps.Any(g =>
+        {
+            var classified = ClassifyGap(g);
+            return classified?.Frequency != hit.Value.Frequency
+                || classified?.FrequencyInterval != hit.Value.FrequencyInterval;
+        }))
             return null;
 
-        var minCount = hit.Value.Frequency is "Weekly" or "Biweekly" ? 3 : 2;
+        if (median > 0 && gaps.Any(g => Math.Abs(g - median) / (decimal)median > GapConsistencyRatio))
+            return null;
+
+        var minCount = hit.Value.Frequency is "Weekly" or "Biweekly" or "Monthly" ? 3 : 2;
         if (ordered.Count < minCount)
+            return null;
+
+        var span = ordered[^1].DayNumber - ordered[0].DayNumber;
+        if (span < median)
             return null;
 
         return new Cadence(hit.Value.Frequency, hit.Value.FrequencyInterval, median);
@@ -234,6 +385,81 @@ public static class SpendReviewRules
 
     public static bool IsDismissalExpired(SpendReviewDismissal dismissal, DateTime utcNow) =>
         dismissal.SnoozeUntil != null && dismissal.SnoozeUntil <= utcNow;
+
+    /// <summary>
+    /// Observed per-occurrence amount in the expense's own cadence.
+    /// Long cadences and Fixed bills use the typical charge. Short-cadence Estimates
+    /// scale the window total onto one period of the expense.
+    /// </summary>
+    public static decimal ObservedOccurrenceAmount(
+        Expense expense,
+        IReadOnlyList<decimal> charges,
+        decimal windowTotal,
+        int lookbackDays)
+    {
+        var policy = AmountPolicies.Canonical(expense.AmountPolicy) ?? AmountPolicies.Unset;
+        var longCadence = CadenceExceedsLookback(expense.Frequency, expense.FrequencyInterval, lookbackDays);
+        if (policy != AmountPolicies.Estimate || longCadence)
+            return Median(charges);
+
+        var period = RecurrenceCalculator.PeriodDays(expense.Frequency, expense.FrequencyInterval);
+        if (lookbackDays <= 0 || period <= 0m)
+            return 0m;
+        return TransactionMatchRules.RoundMoney(windowTotal * period / lookbackDays);
+    }
+
+    public static decimal OccurrenceAmountFromMonthly(decimal monthly, string? frequency, int? interval) =>
+        TransactionMatchRules.RoundMoney(RecurrenceCalculator.AmountFromMonthly(monthly, frequency, interval));
+
+    private static bool EstimateCategoryHit(Expense expense, BankTransaction txn) =>
+        LabelHitsCategory(expense.Name, txn) || LabelHitsCategory(expense.Description, txn);
+
+    private static bool EstimateMerchantHit(Expense expense, BankTransaction txn) =>
+        LabelHitsMerchant(expense.Name, txn) || LabelHitsMerchant(expense.Description, txn);
+
+    private static bool LabelHitsCategory(string? label, BankTransaction txn)
+    {
+        var key = FoldPlural(NormalizeKey(label));
+        if (key.Length < 3)
+            return false;
+        return KeyContains(FoldPlural(NormalizeKey(txn.CategoryDetailed)), key)
+            || KeyContains(FoldPlural(NormalizeKey(txn.CategoryPrimary)), key);
+    }
+
+    private static bool LabelHitsMerchant(string? label, BankTransaction txn)
+    {
+        var key = FoldPlural(NormalizeKey(label));
+        if (key.Length < 3)
+            return false;
+        var merchant = FoldPlural(MerchantKey(txn.MerchantName, txn.Name));
+        var name = FoldPlural(NormalizeKey(txn.Name));
+        return merchant == key
+            || KeyContains(merchant, key)
+            || KeyContains(name, key)
+            || (merchant.Length >= 3 && KeyContains(key, merchant));
+    }
+
+    private static bool KeyContains(string haystack, string needle)
+    {
+        if (string.IsNullOrWhiteSpace(haystack) || string.IsNullOrWhiteSpace(needle))
+            return false;
+        if (haystack == needle)
+            return true;
+        return (" " + haystack + " ").Contains(" " + needle + " ", StringComparison.Ordinal);
+    }
+
+    private static string FoldPlural(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            return "";
+        var parts = key.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (parts[i].Length > 3 && parts[i].EndsWith('s') && !parts[i].EndsWith("ss"))
+                parts[i] = parts[i][..^1];
+        }
+        return string.Join(' ', parts);
+    }
 
     private static (string Frequency, int FrequencyInterval)? ClassifyGap(int days) => days switch
     {
