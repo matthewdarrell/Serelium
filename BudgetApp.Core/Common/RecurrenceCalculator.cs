@@ -61,6 +61,46 @@ public static class RecurrenceCalculator
     }
 
     /// <summary>
+    /// Inverse of <see cref="NormalizeToMonthly"/>: a monthly figure converted back
+    /// into the per-occurrence amount for the given frequency and interval.
+    /// Unknown/empty frequencies are assumed to already be monthly.
+    /// </summary>
+    public static decimal AmountFromMonthly(decimal monthly, string? frequency, int? interval)
+    {
+        var n = NormalizeInterval(interval);
+        return (frequency?.Trim().ToLower()) switch
+        {
+            "daily" => monthly * 12m / 365m * n,
+            "weekly" => monthly * 12m / 52m * n,
+            "biweekly" => monthly * 12m / 26m * n,
+            "monthly" => monthly * n,
+            "quarterly" => monthly * 3m * n,
+            "semiannually" => monthly * 6m * n,
+            "yearly" or "annually" => monthly * 12m * n,
+            _ => monthly
+        };
+    }
+
+    /// <summary>
+    /// Approximate days between occurrences. Empty/unknown frequencies use one month.
+    /// </summary>
+    public static decimal PeriodDays(string? frequency, int? interval)
+    {
+        var n = NormalizeInterval(interval);
+        return (frequency?.Trim().ToLower()) switch
+        {
+            "daily" => n,
+            "weekly" => 7m * n,
+            "biweekly" => 14m * n,
+            "monthly" => DaysPerMonth * n,
+            "quarterly" => 3m * DaysPerMonth * n,
+            "semiannually" => 6m * DaysPerMonth * n,
+            "yearly" or "annually" => DaysPerYear * n,
+            _ => DaysPerMonth
+        };
+    }
+
+    /// <summary>
     /// Converts a per-occurrence amount to its daily-equivalent rate. Used by pantry depletion,
     /// where "6 protein shakes per week" has to become a per-day consumption rate.
     ///

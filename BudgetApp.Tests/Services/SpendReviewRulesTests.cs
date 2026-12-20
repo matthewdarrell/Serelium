@@ -58,6 +58,48 @@ public class SpendReviewRulesTests
     }
 
     [Fact]
+    public void Cadence_RejectsTripBurstsAndTwoIrregularVisits()
+    {
+        Assert.Null(SpendReviewRules.DetectCadence(
+        [
+            new DateOnly(2026, 11, 1),
+            new DateOnly(2026, 11, 2),
+            new DateOnly(2026, 11, 3)
+        ]));
+
+        Assert.Null(SpendReviewRules.DetectCadence(
+        [
+            new DateOnly(2026, 10, 3),
+            new DateOnly(2026, 11, 2)
+        ]));
+
+        Assert.Null(SpendReviewRules.DetectCadence(
+        [
+            new DateOnly(2026, 11, 7),
+            new DateOnly(2026, 11, 7),
+            new DateOnly(2026, 11, 8),
+            new DateOnly(2026, 11, 8),
+            new DateOnly(2026, 11, 8),
+            new DateOnly(2026, 12, 6),
+            new DateOnly(2026, 12, 6),
+            new DateOnly(2026, 12, 7)
+        ]));
+    }
+
+    [Fact]
+    public void Cadence_KeepsAGenuineMonthlySubscription()
+    {
+        var cadence = SpendReviewRules.DetectCadence(
+        [
+            new DateOnly(2026, 9, 18),
+            new DateOnly(2026, 10, 18),
+            new DateOnly(2026, 11, 18)
+        ]);
+        Assert.NotNull(cadence);
+        Assert.Equal("Monthly", cadence!.Frequency);
+    }
+
+    [Fact]
     public void CategoryThreshold_UsesMonthlyEquivalentOverTheLookback()
     {
         var monthly = SpendReviewRules.MonthlyEquivalent(360m, 90);
@@ -76,17 +118,129 @@ public class SpendReviewRulesTests
     }
 
     [Fact]
-    public void Coverage_UsesNameOrAlias_AndEstimateRequiresAlias()
+    public void Coverage_UsesNameOrAlias_AndEstimateMatchesCategoryOrMerchant()
     {
-        var netflix = new Expense { Name = "Netflix", AmountPolicy = AmountPolicies.Fixed, IsActive = true, PaymentAccountId = 1 };
+        var netflix = new Expense { Name = "Netflix", Amount = 15.99m, AmountPolicy = AmountPolicies.Fixed, IsActive = true, PaymentAccountId = 1 };
         var groceries = new Expense { Name = "Groceries", AmountPolicy = AmountPolicies.Estimate, MatchAlias = "WHOLEFDS", IsActive = true };
+        var restaurants = new Expense { Name = "Restaurants", AmountPolicy = AmountPolicies.Estimate, IsActive = true };
+        var target = new Expense { Name = "Target", AmountPolicy = AmountPolicies.Estimate, IsActive = true };
         var charge = Txn(-15.99m, "NETFLIX.COM", merchant: "Netflix", accountId: 1);
         var food = Txn(-54m, "WHOLEFDS #123", merchant: "Whole Foods", accountId: 1);
         var other = Txn(-54m, "SAFEWAY", merchant: "Safeway", accountId: 1);
+        var dinner = Txn(-42m, "CHIPOTLE 123", merchant: "Chipotle", accountId: 1, category: "FOOD_AND_DRINK", detailed: "FOOD_AND_DRINK_RESTAURANT");
+        var shop = Txn(-38m, "TARGET T-1234", merchant: "Target", accountId: 2);
 
         Assert.True(SpendReviewRules.CoversExpense(netflix, charge));
         Assert.True(SpendReviewRules.CoversExpense(groceries, food));
         Assert.False(SpendReviewRules.CoversExpense(groceries, other));
+        Assert.True(SpendReviewRules.CoversExpense(restaurants, dinner));
+        Assert.True(SpendReviewRules.CoversExpense(target, shop));
+        Assert.False(SpendReviewRules.CoversExpense(netflix, Txn(-8.50m, "TESLA SUPERCHARGER", merchant: "Tesla", accountId: 1)));
+    }
+
+    [Fact]
+    public void Coverage_FixedBillIgnoresUnrelatedMicroChargesOnABroadAlias()
+    {
+        var fsd = new Expense
+        {
+            Name = "Full Self Driving",
+            Amount = 105.68m,
+            AmountPolicy = AmountPolicies.Fixed,
+            MatchAlias = "Tesla",
+            IsActive = true,
+            PaymentAccountId = 1
+        };
+        var subscription = Txn(-105.68m, "TESLA FSD", merchant: "Tesla", accountId: 1);
+        var charger = Txn(-12.40m, "TESLA SUPERCHARGER", merchant: "Tesla", accountId: 1);
+
+        Assert.True(SpendReviewRules.CoversExpense(fsd, subscription));
+        Assert.False(SpendReviewRules.CoversExpense(fsd, charger));
+    }
+
+    [Fact]
+    public void Coverage_AllowsCrossAccountWhenAliasAndAmountMatch()
+    {
+        var rent = new Expense
+        {
+            Name = "Astra Tower",
+            Amount = 4375m,
+            AmountPolicy = AmountPolicies.Fixed,
+            MatchAlias = "BILT CARD HOUSING",
+            IsActive = true,
+            PaymentAccountId = 1
+        };
+        var postedOnCard = Txn(-4375m, "BILT CARD HOUSING", merchant: "Bilt", accountId: 9);
+        Assert.True(SpendReviewRules.CoversExpense(rent, postedOnCard));
+    }
+
+    [Fact]
+    public void EndedExpense_DoesNotCoverLaterCharges()
+    {
+        var litter = new Expense
+        {
+            Name = "Litter",
+            Amount = 24m,
+            AmountPolicy = AmountPolicies.Fixed,
+            IsActive = true,
+            PaymentAccountId = 1,
+            EndDate = new DateTime(2026, 11, 29, 0, 0, 0, DateTimeKind.Utc)
+        };
+        var today = new DateOnly(2026, 12, 20);
+        Assert.True(SpendReviewRules.HasEnded(litter, today));
+        Assert.False(SpendReviewRules.IsCurrent(litter, today));
+        Assert.False(SpendReviewRules.CoversExpense(litter, Txn(-24m, "LITTER", accountId: 1), today));
+    }
+
+    [Fact]
+    public void AssignExclusive_GivesASharedAliasChargeToTheCloserFixedAmount()
+    {
+        var windshield = new Expense
+        {
+            Id = 1,
+            Name = "Windshield Insurance",
+            Amount = 17.08m,
+            AmountPolicy = AmountPolicies.Fixed,
+            MatchAlias = "Tesla",
+            IsActive = true
+        };
+        var fsd = new Expense
+        {
+            Id = 2,
+            Name = "Full Self Driving",
+            Amount = 105.68m,
+            AmountPolicy = AmountPolicies.Fixed,
+            MatchAlias = "Tesla",
+            IsActive = true
+        };
+        var insurance = Txn(-17.08m, "TESLA INSURANCE", merchant: "Tesla", id: 11);
+        var subscription = Txn(-105.68m, "TESLA FSD", merchant: "Tesla", id: 12);
+        var charger = Txn(-9.15m, "TESLA SUPERCHARGER", merchant: "Tesla", id: 13);
+        var assigned = SpendReviewRules.AssignExclusive(
+            [windshield, fsd],
+            [insurance, subscription, charger],
+            new Dictionary<int, HashSet<int>>(),
+            new Dictionary<int, BankTransaction> { [11] = insurance, [12] = subscription, [13] = charger },
+            new DateOnly(2026, 12, 20));
+
+        Assert.Equal(11, Assert.Single(assigned[1]).Id);
+        Assert.Equal(12, Assert.Single(assigned[2]).Id);
+        Assert.DoesNotContain(assigned.Values.SelectMany(v => v), t => t.Id == 13);
+    }
+
+    [Fact]
+    public void ObservedOccurrenceAmount_KeepsYearlyChargesInYearlyUnits()
+    {
+        var yearly = new Expense { Amount = 325m, Frequency = "Yearly", AmountPolicy = AmountPolicies.Fixed };
+        var observed = SpendReviewRules.ObservedOccurrenceAmount(yearly, [325m], 325m, 90);
+        Assert.Equal(325m, observed);
+        Assert.True(SpendReviewRules.CadenceExceedsLookback("Yearly", null, 90));
+
+        var monthly = new Expense { Amount = 128.84m, Frequency = "Monthly", AmountPolicy = AmountPolicies.Fixed };
+        Assert.Equal(158.99m, SpendReviewRules.ObservedOccurrenceAmount(monthly, [158.99m, 158.99m, 158.99m], 476.97m, 90));
+
+        var groceries = new Expense { Amount = 100m, Frequency = "Monthly", AmountPolicy = AmountPolicies.Estimate };
+        var scaled = SpendReviewRules.ObservedOccurrenceAmount(groceries, [180m, 190m, 200m], 570m, 90);
+        Assert.True(scaled > 100m);
     }
 
     [Fact]
@@ -108,13 +262,19 @@ public class SpendReviewRulesTests
         string name,
         string? merchant = null,
         int? accountId = 1,
-        bool pending = false) => new()
+        bool pending = false,
+        string? category = null,
+        string? detailed = null,
+        int id = 0) => new()
     {
+        Id = id,
         Amount = amount,
         Name = name,
         MerchantName = merchant,
         AccountId = accountId,
         Pending = pending,
+        CategoryPrimary = category,
+        CategoryDetailed = detailed,
         PostedDate = new DateOnly(2026, 12, 1)
     };
 }

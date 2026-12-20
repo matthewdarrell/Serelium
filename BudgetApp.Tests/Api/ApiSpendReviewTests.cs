@@ -160,6 +160,176 @@ public class ApiSpendReviewTests
     }
 
     [Fact]
+    public async Task BudgetDrift_YearlyCharge_IsComparedAsOneOccurrence_AndSuggestedStaysYearly()
+    {
+        await using var world = await World.Start("yearly");
+        var today = UtcToday();
+        var amex = await world.Expense("AMEX Gold Annual Fee", 325m, today.AddDays(-80), "Fixed", "AMEX GOLD", frequency: "Yearly");
+        var password = await world.Expense("1Password", 76.73m, today.AddDays(-70), "Fixed", "1PASSWORD", frequency: "Yearly");
+        await world.Ingest(
+            Charge("amex-1", world.AccountId, today.AddDays(-20), -325m, "AMEX GOLD ANNUAL FEE", "American Express", "GENERAL_SERVICES"),
+            Charge("pw-1", world.AccountId, today.AddDays(-12), -76.73m, "1PASSWORD", "1Password", "GENERAL_SERVICES"));
+
+        var review = await world.Review();
+        Assert.DoesNotContain(review.BudgetDrift, row => row.ExpenseId == amex.Id || row.ExpenseId == password.Id);
+
+        var jumped = await world.Expense("Domain Renewal", 1000m, today.AddDays(-60), "Fixed", "NAMECHEAP", frequency: "Yearly");
+        await world.Ingest(
+            Charge("nc-1", world.AccountId, today.AddDays(-8), -1200m, "NAMECHEAP DOMAIN", "Namecheap", "GENERAL_SERVICES"));
+        var drifted = await world.Review();
+        var finding = Assert.Single(drifted.BudgetDrift, row => row.ExpenseId == jumped.Id);
+        Assert.Equal("Yearly", finding.SuggestedUpdate.Frequency);
+        Assert.Equal(1200m, finding.SuggestedUpdate.Amount);
+        Assert.Equal(100m, finding.ActualMonthly);
+    }
+
+    [Fact]
+    public async Task BudgetDrift_MonthlyFixedBill_SuggestsTheObservedOccurrenceAmount()
+    {
+        await using var world = await World.Start("become");
+        var today = UtcToday();
+        var expense = await world.Expense("Become Health", 128.84m, today.AddDays(-80), "Fixed", "BECOME HEALTH");
+        await world.Ingest(
+            Charge("bh-1", world.AccountId, today.AddDays(-62), -158.99m, "BECOME HEALTH", "Become Health", "MEDICAL"),
+            Charge("bh-2", world.AccountId, today.AddDays(-31), -158.99m, "BECOME HEALTH", "Become Health", "MEDICAL"),
+            Charge("bh-3", world.AccountId, today.AddDays(-1), -158.99m, "BECOME HEALTH", "Become Health", "MEDICAL"));
+
+        var review = await world.Review();
+        var finding = Assert.Single(review.BudgetDrift, row => row.ExpenseId == expense.Id);
+        Assert.Equal("OverBudget", finding.Direction);
+        Assert.Equal(158.99m, finding.SuggestedUpdate.Amount);
+        Assert.Equal("Monthly", finding.SuggestedUpdate.Frequency);
+        Assert.NotEqual(128.84m, finding.SuggestedUpdate.Amount);
+    }
+
+    [Fact]
+    public async Task BudgetDrift_SharedAlias_DoesNotDoubleCountOrClaimMicroCharges()
+    {
+        await using var world = await World.Start("alias");
+        var today = UtcToday();
+        var windshield = await world.Expense("Windshield Insurance", 17.08m, today.AddDays(-80), "Fixed", "Tesla");
+        var fsd = await world.Expense("Full Self Driving", 105.68m, today.AddDays(-80), "Fixed", "Tesla");
+        var amazonPrime = await world.Expense("Amazon Prime", 16m, today.AddDays(-80), "Fixed", "Amazon");
+        var amazonHousehold = await world.Expense("GMA Amazon", 120m, today.AddDays(-80), "Fixed", "Amazon");
+
+        var charges = new List<object>
+        {
+            Charge("w-1", world.AccountId, today.AddDays(-50), -17.08m, "TESLA INSURANCE", "Tesla", "GENERAL_SERVICES"),
+            Charge("f-1", world.AccountId, today.AddDays(-48), -105.68m, "TESLA FSD", "Tesla", "GENERAL_SERVICES"),
+            Charge("p-1", world.AccountId, today.AddDays(-40), -16m, "AMAZON PRIME", "Amazon", "GENERAL_MERCHANDISE"),
+            Charge("g-1", world.AccountId, today.AddDays(-38), -120m, "AMAZON GMA", "Amazon", "GENERAL_MERCHANDISE")
+        };
+        for (var i = 0; i < 8; i++)
+        {
+            charges.Add(Charge($"sc-{i}", world.AccountId, today.AddDays(-30 + i), -4.25m - i * 0.40m, "TESLA SUPERCHARGER", "Tesla", "TRANSPORTATION"));
+            charges.Add(Charge($"az-{i}", world.AccountId, today.AddDays(-28 + i), -42.10m, "AMAZON MARKETPLACE", "Amazon", "GENERAL_MERCHANDISE"));
+        }
+        await world.Ingest(charges.ToArray());
+
+        var review = await world.Review("?driftMinMonthlyAmount=1&driftMinPercent=1");
+        Assert.DoesNotContain(review.BudgetDrift, row =>
+            row.ExpenseId == windshield.Id || row.ExpenseId == fsd.Id
+            || row.ExpenseId == amazonPrime.Id || row.ExpenseId == amazonHousehold.Id);
+    }
+
+    [Fact]
+    public async Task EstimateExpenses_CoverCategoriesAndMerchantsWithoutAnAlias()
+    {
+        await using var world = await World.Start("estimate");
+        var today = UtcToday();
+        await world.Expense("Restaurants", 150m, today.AddDays(-80), "Estimate", frequency: "Weekly");
+        await world.Expense("Fast Food", 50m, today.AddDays(-80), "Estimate", frequency: "Weekly");
+        await world.Expense("Groceries", 200m, today.AddDays(-80), "Estimate", frequency: "Weekly");
+        await world.Expense("Target", 80m, today.AddDays(-80), "Estimate");
+
+        await world.Ingest(
+            Charge("r1", world.AccountId, today.AddDays(-20), -46m, "CHIPOTLE", "Chipotle", "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT"),
+            Charge("r2", world.AccountId, today.AddDays(-12), -52m, "LOCAL BISTRO", "Bistro", "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT"),
+            Charge("r3", world.AccountId, today.AddDays(-4), -38m, "SUSHI PLACE", "Sushi", "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT"),
+            Charge("ff1", world.AccountId, today.AddDays(-18), -14m, "MCDONALDS", "McDonald's", "FOOD_AND_DRINK", "FOOD_AND_DRINK_FAST_FOOD"),
+            Charge("ff2", world.AccountId, today.AddDays(-9), -11m, "TACO BELL", "Taco Bell", "FOOD_AND_DRINK", "FOOD_AND_DRINK_FAST_FOOD"),
+            Charge("g1", world.AccountId, today.AddDays(-16), -88m, "SAFEWAY", "Safeway", "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"),
+            Charge("g2", world.AccountId, today.AddDays(-6), -92m, "KROGER", "Kroger", "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"),
+            Charge("t1", world.AccountId, today.AddDays(-14), -64m, "TARGET T-0999", "Target", "GENERAL_MERCHANDISE", "GENERAL_MERCHANDISE_SUPERSTORES"),
+            Charge("t2", world.AccountId, today.AddDays(-3), -71m, "TARGET T-0888", "Target", "GENERAL_MERCHANDISE", "GENERAL_MERCHANDISE_SUPERSTORES"));
+
+        var review = await world.Review("?unbudgetedCategoryMinMonthly=1");
+        Assert.DoesNotContain(review.UnbudgetedCategories, row =>
+            row.CategoryKey.Contains("restaurant")
+            || row.CategoryKey.Contains("fast food")
+            || row.CategoryKey.Contains("grocer")
+            || row.TopMerchants.Any(m => m.Contains("Target", StringComparison.OrdinalIgnoreCase)));
+        Assert.DoesNotContain(review.MissingRecurring, row =>
+            row.DisplayName.Contains("Target", StringComparison.OrdinalIgnoreCase)
+            || row.DisplayName.Contains("Safeway", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task MissingRecurring_HonorsCrossAccountCoverage_AndRejectsTripBursts()
+    {
+        await using var world = await World.Start("cross");
+        var today = UtcToday();
+        var card = await ApiTestUsers.PostAsync<AccountResponse>(world.Client, "/api/v1/accounts", new
+        {
+            type = "CreditCard",
+            name = "Bilt",
+            currentBalance = 0,
+            creditLimit = 10000
+        });
+        await world.Expense("Astra Tower", 4375m, today.AddDays(-80), "Fixed", "BILT CARD HOUSING");
+        await world.Ingest(
+            Charge("rent-1", card.Id, today.AddDays(-62), -4375m, "BILT CARD HOUSING", "Bilt", "RENT_AND_UTILITIES"),
+            Charge("rent-2", card.Id, today.AddDays(-31), -4375m, "BILT CARD HOUSING", "Bilt", "RENT_AND_UTILITIES"),
+            Charge("rent-3", card.Id, today.AddDays(-1), -4375m, "BILT CARD HOUSING", "Bilt", "RENT_AND_UTILITIES"),
+            Charge("cz-1", world.AccountId, today.AddDays(-40), -220m, "CAESARS LAS VEGAS", "Caesars", "TRAVEL"),
+            Charge("cz-2", world.AccountId, today.AddDays(-39), -85m, "CAESARS LAS VEGAS", "Caesars", "TRAVEL"),
+            Charge("cz-3", world.AccountId, today.AddDays(-38), -140m, "CAESARS LAS VEGAS", "Caesars", "TRAVEL"),
+            Charge("hs-1", world.AccountId, today.AddDays(-40), -60m, "HORSESHOE LAS VEGAS", "Horseshoe", "TRAVEL"),
+            Charge("hs-2", world.AccountId, today.AddDays(-10), -75m, "HORSESHOE LAS VEGAS", "Horseshoe", "TRAVEL"),
+            Charge("ub-1", world.AccountId, today.AddDays(-21), -18m, "UBER TRIP", "Uber", "TRANSPORTATION"),
+            Charge("ub-2", world.AccountId, today.AddDays(-21), -22m, "UBER TRIP", "Uber", "TRANSPORTATION"),
+            Charge("ub-3", world.AccountId, today.AddDays(-21), -16m, "UBER TRIP", "Uber", "TRANSPORTATION"),
+            Charge("ub-4", world.AccountId, today.AddDays(-20), -19m, "UBER TRIP", "Uber", "TRANSPORTATION"),
+            Charge("ub-5", world.AccountId, today.AddDays(-4), -24m, "UBER TRIP", "Uber", "TRANSPORTATION"),
+            Charge("ub-6", world.AccountId, today.AddDays(-4), -17m, "UBER TRIP", "Uber", "TRANSPORTATION"),
+            Charge("ub-7", world.AccountId, today.AddDays(-4), -21m, "UBER TRIP", "Uber", "TRANSPORTATION"),
+            Charge("ub-8", world.AccountId, today.AddDays(-3), -15m, "UBER TRIP", "Uber", "TRANSPORTATION"),
+            Charge("yt-1", world.AccountId, today.AddDays(-62), -13.99m, "YOUTUBE PREMIUM", "YouTube", "ENTERTAINMENT"),
+            Charge("yt-2", world.AccountId, today.AddDays(-31), -13.99m, "YOUTUBE PREMIUM", "YouTube", "ENTERTAINMENT"),
+            Charge("yt-3", world.AccountId, today.AddDays(-1), -13.99m, "YOUTUBE PREMIUM", "YouTube", "ENTERTAINMENT"));
+
+        var review = await world.Review();
+        Assert.DoesNotContain(review.MissingRecurring, row =>
+            row.DisplayName.Contains("Bilt", StringComparison.OrdinalIgnoreCase)
+            || row.MerchantKey.Contains("bilt")
+            || row.DisplayName.Contains("Caesars", StringComparison.OrdinalIgnoreCase)
+            || row.DisplayName.Contains("Horseshoe", StringComparison.OrdinalIgnoreCase)
+            || row.DisplayName.Contains("Uber", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(review.MissingRecurring, row => row.MerchantKey.Contains("youtube"));
+    }
+
+    [Fact]
+    public async Task BudgetDrift_IgnoresExpensesWhoseEndDateHasPassed()
+    {
+        await using var world = await World.Start("ended");
+        var today = UtcToday();
+        var litter = await world.Expense(
+            "Litter",
+            24m,
+            today.AddDays(-80),
+            "Fixed",
+            "LITTER",
+            endDate: today.AddDays(-21));
+        await world.Ingest(
+            Charge("lt-1", world.AccountId, today.AddDays(-50), -28m, "LITTER BOX", "Litter", "GENERAL_MERCHANDISE"),
+            Charge("lt-2", world.AccountId, today.AddDays(-20), -28m, "LITTER BOX", "Litter", "GENERAL_MERCHANDISE"),
+            Charge("lt-3", world.AccountId, today.AddDays(-5), -28m, "LITTER BOX", "Litter", "GENERAL_MERCHANDISE"));
+
+        var review = await world.Review("?driftMinMonthlyAmount=1&driftMinPercent=1");
+        Assert.DoesNotContain(review.BudgetDrift, row => row.ExpenseId == litter.Id);
+    }
+
+    [Fact]
     public async Task Dismissals_HideFindings_AndExpiredSnoozesResurface()
     {
         await using var world = await World.Start("dismiss");
@@ -279,7 +449,8 @@ public class ApiSpendReviewTests
         decimal amount,
         string name,
         string? merchant,
-        string category) => new
+        string category,
+        string? detailed = null) => new
     {
         providerTxnId = id,
         providerAccountId = "prov",
@@ -289,6 +460,7 @@ public class ApiSpendReviewTests
         name,
         merchantName = merchant,
         categoryPrimary = category,
+        categoryDetailed = detailed,
         pending = false
     };
 
@@ -338,14 +510,17 @@ public class ApiSpendReviewTests
             decimal amount,
             DateOnly start,
             string policy,
-            string? alias = null)
+            string? alias = null,
+            string frequency = "Monthly",
+            DateOnly? endDate = null)
         {
             return await ApiTestUsers.PostAsync<RecurringItemResponse>(Client, "/api/v1/expenses", new
             {
                 name,
                 amount,
                 startDate = start.ToString("yyyy-MM-dd"),
-                frequency = "Monthly",
+                endDate = endDate?.ToString("yyyy-MM-dd"),
+                frequency,
                 categoryId = CategoryId,
                 paymentAccountId = AccountId,
                 amountPolicy = policy,

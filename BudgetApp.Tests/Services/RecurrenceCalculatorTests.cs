@@ -118,6 +118,25 @@ public class RecurrenceCalculatorTests
         Assert.Equal(100m, result);
     }
 
+    [Theory]
+    [InlineData(100, "Monthly", null, 100)]
+    [InlineData(27.08, "Yearly", null, 324.96)]
+    [InlineData(100, "Quarterly", null, 300)]
+    [InlineData(433.33, "Weekly", null, 100)]
+    public void AmountFromMonthly_InvertsNormalizeToMonthly(double monthly, string frequency, int? interval, double expected)
+    {
+        var result = RecurrenceCalculator.AmountFromMonthly((decimal)monthly, frequency, interval);
+        Assert.Equal((decimal)expected, Math.Round(result, 2));
+    }
+
+    [Fact]
+    public void PeriodDays_YearlyExceedsANinetyDayLookback()
+    {
+        Assert.True(RecurrenceCalculator.PeriodDays("Yearly", null) > 90);
+        Assert.True(RecurrenceCalculator.PeriodDays("Quarterly", null) > 90);
+        Assert.True(RecurrenceCalculator.PeriodDays("Monthly", null) < 90);
+    }
+
     #endregion
 
     #region Entity CalculateNextDueDate — interval-aware
