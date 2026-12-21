@@ -9,7 +9,7 @@ namespace BudgetApp.Web.Api.V1;
 /// </summary>
 public static class ApiVersionInfo
 {
-    public const string DocsVersion = "2026-12-21.1";
+    public const string DocsVersion = "2026-12-21.2";
 
     public const string DocsVersionHeader = "X-Serelium-Docs-Version";
     public const string AppVersionHeader = "X-Serelium-App-Version";
@@ -23,6 +23,20 @@ public static class ApiVersionInfo
     /// <summary>Newest first. The first row is the current docs release.</summary>
     public static IReadOnlyList<DocsChangelogEntry> Changelog { get; } =
     [
+        new()
+        {
+            Version = "2026-12-21.2",
+            Date = "2026-12-21",
+            Summary = "GET /api/v1/spend-review now includes incomeReview and transferReview, those findings can be dismissed, and category coveredBy no longer attributes an expense from amount alone.",
+            NewEndpoints = [],
+            WorkflowChanges =
+            [
+                "Call GET /api/v1/spend-review and read incomeReview (missing recurring deposits, income drift, stale budgeted income) and transferReview (missing recurring transfers, transfer drift, stale budgeted transfers). Existing missingRecurring, unbudgetedCategories, and budgetDrift fields are unchanged.",
+                "Paired opposite-sign transfer legs across linked accounts appear as one transfer finding with fromAccountId and toAccountId when both sides match.",
+                "Dismiss an income or transfer finding with POST /api/v1/spend-review/dismissals using kind = findingType and targetKey = findingKey.",
+                "GET /api/v1/bank-transactions/categories coveredBy lists an expense only for an alias, a full expense or merchant name match, or an Estimate category match. A similar dollar amount alone no longer attributes an unrelated Fixed bill."
+            ]
+        },
         new()
         {
             Version = "2026-12-21.1",

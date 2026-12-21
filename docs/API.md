@@ -213,7 +213,7 @@ The response summary is `windowStart`, `windowEnd`, `categoryCount`, `totalSpend
 - `category` — the same humanized label spend review uses
 - `categoryPrimary` / `categoryDetailed` — raw Plaid values when present
 - `totalSpend`, `monthlyEquivalent`, `transactionCount`, `uniqueMerchantCount`
-- `isCovered`, `coveredByExpenseIds`, `coveredByExpenseNames` — an active real-budget expense covers the category when its normalized name, description, or alias matches the category itself, or when that expense covers a meaningful share of the category's charges (at least half the transactions or half the spend, and more than one charge when the category has several). A single unrelated merchant or a loose substring such as `Geico` on a hair-and-beauty charge, `X/Grok` on restaurants or groceries, or `Fast Food` on `Whole Foods` does not put that expense on `coveredBy`.
+- `isCovered`, `coveredByExpenseIds`, `coveredByExpenseNames` — an active real-budget expense covers the category when its normalized name, description, or alias matches the category itself, or when that expense covers a meaningful share of the category's charges (at least half the transactions or half the spend, and more than one charge when the category has several). Charge coverage requires an alias, a full expense or merchant name match, or an Estimate category match. A similar dollar amount alone does not count. A single unrelated merchant or a loose substring such as `Geico` on a hair-and-beauty charge, `X/Grok` on restaurants, groceries, or student-loan payments, `X1 Cardholder Fee` on ATM fees, or `Fast Food` on `Whole Foods` does not put that expense on `coveredBy`.
 - `merchants` — collapsed by the spend-review merchant key, ordered by `totalSpend` descending. Ten Cheesecake Factory charges become one row. Each merchant has `merchantName`, `sampleRawName` (a raw transaction `Name`), `transactionCount`, `totalSpend`, `averageAmount`, `firstSeen`, and `lastSeen`
 
 ```bash
@@ -286,7 +286,7 @@ The API does not change status. PUT, PATCH, and DELETE on `/api/v1/feedback` and
 
 ## Spend review
 
-`GET /api/v1/spend-review` reviews posted bank transactions over a lookback window and returns three finding lists plus summary counts. There is no Blazor page. The review always uses the real budget: `X-Budget-Plan` other than omitted or `real` is 400.
+`GET /api/v1/spend-review` reviews posted bank transactions over a lookback window and returns expense finding lists plus `incomeReview` and `transferReview`. There is no Blazor page. The review always uses the real budget: `X-Budget-Plan` other than omitted or `real` is 400.
 
 | Query | Default | Bounds |
 |---|---|---|
@@ -296,20 +296,23 @@ The API does not change status. PUT, PATCH, and DELETE on `/api/v1/feedback` and
 | `driftMinMonthlyAmount` | 15 | >= 0 |
 | `includeDismissed` | false | Active permanent dismissals and unexpired snoozes stay hidden. Expired snoozes resurface. |
 
-The window is UTC today minus `lookbackDays` through UTC today. Pending rows are ignored. Income, refunds, credits (amount >= 0), internal transfers, and credit-card payments are excluded.
+The window is UTC today minus `lookbackDays` through UTC today. Pending rows are ignored. Expense findings exclude income, refunds, credits (amount >= 0), internal transfers, and credit-card payments. `incomeReview` and `transferReview` analyze those inflows and transfer-like rows in the same window.
 
 - **`missingRecurring`**: uncovered outflows that repeat on a stable cadence (weekly, biweekly, monthly, quarterly, and similar) with a stable amount. Charges clustered within a few days count as one cycle. Monthly, weekly, and biweekly findings need three cycles. An active expense covers a charge across accounts when the alias or name and the amount match. Each row includes typical amount, occurrence count, first/last seen, primary account, and `suggestedExpense` ready for `POST /api/v1/expenses`.
 - **`unbudgetedCategories`**: leftover unmatched outflow grouped by bank category. An active Estimate expense covers a category or merchant by alias, name, or description. A category is kept only when monthly-equivalent spend is at least `unbudgetedCategoryMinMonthly`. `suggestedExpense` is an `Estimate`.
 - **`budgetDrift`**: an active expense whose matched actual monthly spend differs from the budgeted monthly amount by at least both drift floors. Expenses whose `EndDate` is before today are omitted. Each charge is assigned to at most one expense. Fixed bills match only when the amount is within 25% of the budgeted occurrence. Yearly and other cadences longer than the lookback compare the occurrence charge to the budgeted occurrence, and skip the expense when no charge landed in the window. `suggestedUpdate.Amount` is in the expense's own frequency. `direction` is `OverBudget` or `UnderBudget`. `suggestedUpdate` is ready for `PATCH /api/v1/expenses/{id}`.
 
-`findingCount` is the number of visible findings. `suppressedDismissalCount` is how many findings an active dismissal hid.
+- **`incomeReview`**: `missingRecurring` (uncovered deposits that repeat, or 2+ `INCOME_*` deposits), `drift` (active `Income` whose observed amount misses both drift floors), and `stale` (active `Income` expected in the window with no matching deposit). Refunds, reversals, card payments, loan-payment credits, and paired transfer legs are excluded. `suggestedCreate` is ready for `POST /api/v1/incomes`. `suggestedUpdate` is ready for `PUT /api/v1/incomes/{id}`.
+- **`transferReview`**: same three lists for transfers. `TRANSFER_IN` / `TRANSFER_OUT`, loan payments, card autopays, and opposite-sign same-amount pairs on two linked accounts within ±3 days are transfer-like. Paired legs become one finding with `fromAccountId` and `toAccountId` when both sides match. `suggestedCreate` is ready for `POST /api/v1/transfers`.
+
+`findingCount` is the number of visible expense findings (`missingRecurring` + `unbudgetedCategories` + `budgetDrift`). `incomeReviewCount` and `transferReviewCount` count the new sections. `suppressedDismissalCount` is how many findings an active dismissal hid, including income and transfer findings.
 
 ```bash
 curl -s -H "X-Api-Key: $BUDGET_API_KEY" \
   "http://localhost:8091/api/v1/spend-review?lookbackDays=90"
 ```
 
-Dismiss or snooze a finding with `POST /api/v1/spend-review/dismissals`. `kind` is `Merchant`, `Category`, or `Drift`. Merchant and Category need `targetKey` (the finding key). Drift needs `expenseId`. Omit `snoozeUntil`, or send null, for a permanent dismiss. A future timestamp snoozes until then. Optional `reason` max 500. The same workspace, kind, and target upserts.
+Dismiss or snooze a finding with `POST /api/v1/spend-review/dismissals`. `kind` is `Merchant`, `Category`, `Drift`, `Income`, `IncomeDrift`, `IncomeStale`, `Transfer`, `TransferDrift`, or `TransferStale`. Use the finding's `findingType` as `kind` and `findingKey` as `targetKey`. Drift needs `expenseId` (or the expense id as `targetKey`). Income drift and stale accept `incomeId`. Transfer drift and stale accept `transferId`. Omit `snoozeUntil`, or send null, for a permanent dismiss. A future timestamp snoozes until then. Optional `reason` max 500. The same workspace, kind, and target upserts.
 
 `GET /api/v1/spend-review/dismissals` lists this workspace. Expired snoozes are omitted unless `includeExpired=true`. `DELETE /api/v1/spend-review/dismissals/{id}` restores the finding. Another workspace's id is 404.
 
@@ -375,8 +378,8 @@ Caps, enforced in `FeedbackService` from rows already stored for the workspace (
 | POST | `/api/v1/feedback` | API key required. 201, 400, 409 duplicate within 24 hours, 429 over 20/hour or 200/24 hours. |
 | GET | `/api/v1/feedback` | This workspace, newest first. Optional `status`. `limit` default 200 max 200. `offset` default 0. |
 | GET | `/api/v1/feedback/{id}` | 404 outside this workspace. No status change on the API. |
-| GET | `/api/v1/spend-review` | Real budget only. `lookbackDays` 30–365 default 90. Three finding lists plus dismissal counts. |
-| POST | `/api/v1/spend-review/dismissals` | Upsert a merchant, category, or drift dismissal. `snoozeUntil` null is permanent. |
+| GET | `/api/v1/spend-review` | Real budget only. `lookbackDays` 30–365 default 90. Expense findings plus `incomeReview` and `transferReview`. |
+| POST | `/api/v1/spend-review/dismissals` | Upsert a merchant, category, drift, income, or transfer dismissal. `snoozeUntil` null is permanent. |
 | GET | `/api/v1/spend-review/dismissals` | This workspace. `includeExpired=true` adds expired snoozes. |
 | DELETE | `/api/v1/spend-review/dismissals/{id}` | Restore a finding. 404 outside this workspace. |
 

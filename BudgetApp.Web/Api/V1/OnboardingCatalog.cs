@@ -59,8 +59,8 @@ public static class OnboardingCatalog
         "A loan skip removes both sides of that date. A loan lock replaces both sides with that amount and does not re-amortize later payments. Unlock must repeat the accountId that was stored.";
 
     private const string DismissalBody =
-        "kind: string required (Merchant|Category|Drift). targetKey: string? max 200 (required for Merchant and Category; the findingKey from the review). " +
-        "expenseId: int? (required for Drift). snoozeUntil: timestamp? (omit or null for a permanent dismiss; a future UTC time snoozes until then). reason: string? max 500.";
+        "kind: string required (Merchant|Category|Drift|Income|IncomeDrift|IncomeStale|Transfer|TransferDrift|TransferStale). targetKey: string? max 200 (the findingKey from the review). " +
+        "expenseId: int? (Drift). incomeId: int? (IncomeDrift or IncomeStale). transferId: int? (TransferDrift or TransferStale). snoozeUntil: timestamp? (omit or null for a permanent dismiss; a future UTC time snoozes until then). reason: string? max 500.";
 
     private const string IngestBody =
         "transactions: array required, max 1000. Each item: providerTxnId: string required max 128. providerAccountId: string? max 128. " +
@@ -348,7 +348,7 @@ public static class OnboardingCatalog
                 IngestBody,
                 "200 ingest result. 400 when accountId is not a real-budget account in this workspace, or the batch is too large."),
             R("GET", "/bank-transactions/categories",
-                "Category audit of posted bank spending. Every Plaid category in the window is listed, including Uncategorized. Repeated merchant or transaction names collapse into one row with count, total spend, average, firstSeen, lastSeen, and a sample raw name. isCovered and coveredByExpenseIds/Names list an expense only when its name, description, or alias matches the category, or when it covers a meaningful share of that category's charges. Defaults to the last 90 days through today (UTC). Real budget only.",
+                "Category audit of posted bank spending. Every Plaid category in the window is listed, including Uncategorized. Repeated merchant or transaction names collapse into one row with count, total spend, average, firstSeen, lastSeen, and a sample raw name. isCovered and coveredByExpenseIds/Names list an expense only when its name, description, or alias matches the category, or when it covers a meaningful share of that category's charges through an alias, a full name match, or an Estimate category match. A similar dollar amount alone does not attribute the category. Defaults to the last 90 days through today (UTC). Real budget only.",
                 "from: date?. to: date?. When both omitted, UTC today-90 through today. from cannot be after to. Window max 365 days. accountId: int? (404 outside this workspace). includeExcluded: bool default false (pending, income, refunds, credits, internal transfers, and credit-card payments stay out).",
                 "none",
                 "200 { windowStart, windowEnd, categoryCount, totalSpend, totalTransactionCount, uniqueMerchantCount, categories[] }. Each category has category, categoryPrimary, categoryDetailed, totalSpend, monthlyEquivalent, transactionCount, uniqueMerchantCount, isCovered, coveredByExpenseIds, coveredByExpenseNames, merchants[]. 400 on a plan header or a bad window. 404 when accountId is missing."),
@@ -395,12 +395,12 @@ public static class OnboardingCatalog
                 "200 match, 404, or 400."),
 
             R("GET", "/spend-review",
-                "Spend review over posted bank transactions. missingRecurring finds uncovered subscriptions and bills and returns a POST /expenses body. unbudgetedCategories flags bank categories whose monthly-equivalent spend meets unbudgetedCategoryMinMonthly and returns an Estimate expense body. budgetDrift compares active expenses to actual spend and returns a PATCH /expenses/{id} body whose amount stays in that expense's frequency. Income, refunds, credits, internal transfers, and credit-card payments are excluded. Active dismissals and unexpired snoozes are hidden unless includeDismissed=true. Expired snoozes resurface. Real budget only.",
+                "Spend review over posted bank transactions. missingRecurring finds uncovered subscriptions and bills and returns a POST /expenses body. unbudgetedCategories flags bank categories whose monthly-equivalent spend meets unbudgetedCategoryMinMonthly and returns an Estimate expense body. budgetDrift compares active expenses to actual spend and returns a PATCH /expenses/{id} body whose amount stays in that expense's frequency. incomeReview reports missing recurring deposits, income drift, and stale budgeted income. transferReview reports missing recurring transfers, transfer drift, and stale budgeted transfers, with paired legs collapsed. Expense findings exclude income, refunds, credits, internal transfers, and credit-card payments. Active dismissals and unexpired snoozes are hidden unless includeDismissed=true. Expired snoozes resurface. Real budget only.",
                 "lookbackDays: int 30-365, default 90. unbudgetedCategoryMinMonthly: decimal default 100. driftMinPercent: decimal default 15. driftMinMonthlyAmount: decimal default 15. includeDismissed: bool default false.",
                 "none",
-                "200 { windowStart, windowEnd, lookbackDays, findingCount, suppressedDismissalCount, missingRecurring[], unbudgetedCategories[], budgetDrift[] }. 400 on a plan header or an out-of-range query."),
+                "200 { windowStart, windowEnd, lookbackDays, findingCount, incomeReviewCount, transferReviewCount, suppressedDismissalCount, missingRecurring[], unbudgetedCategories[], budgetDrift[], incomeReview, transferReview }. 400 on a plan header or an out-of-range query."),
             R("POST", "/spend-review/dismissals",
-                "Create or upsert a dismissal for this workspace. Permanent when snoozeUntil is omitted or null. A future snoozeUntil hides the finding until that instant.",
+                "Create or upsert a dismissal for this workspace. Permanent when snoozeUntil is omitted or null. A future snoozeUntil hides the finding until that instant. kind may be Merchant, Category, Drift, Income, IncomeDrift, IncomeStale, Transfer, TransferDrift, or TransferStale.",
                 "none",
                 DismissalBody,
                 "201 dismissal and Location. 400 on validation or a plan header."),

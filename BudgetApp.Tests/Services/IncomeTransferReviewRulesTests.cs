@@ -1,0 +1,195 @@
+using BudgetApp.Core.Common;
+using BudgetApp.Core.Entities;
+
+namespace BudgetApp.Tests.Services;
+
+public class IncomeTransferReviewRulesTests
+{
+    [Fact]
+    public void IncomeInflow_ExcludesRefundsTransfersCardPaymentsAndPairedLegs()
+    {
+        var payroll = Txn(2500m, "PAYROLL ACME", "Acme", 1, "INCOME", "INCOME_SALARY", 1);
+        var refund = Txn(18m, "TARGET REFUND", "Target", 1, "GENERAL_MERCHANDISE", null, 2);
+        var transferIn = Txn(400m, "TRANSFER FROM CHECKING", null, 2, "TRANSFER_IN", "TRANSFER_IN_ACCOUNT_TRANSFER", 3);
+        var cardPayment = Txn(180m, "PAYMENT THANK YOU", null, 9, "LOAN_PAYMENTS", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT", 4);
+        var loan = Txn(50m, "LOAN CREDIT", null, 1, "LOAN_PAYMENTS", "LOAN_PAYMENTS_OTHER", 5);
+
+        Assert.True(IncomeTransferReviewRules.IsIncomeInflow(payroll, false, false));
+        Assert.False(IncomeTransferReviewRules.IsIncomeInflow(refund, false, false));
+        Assert.False(IncomeTransferReviewRules.IsIncomeInflow(transferIn, false, false));
+        Assert.False(IncomeTransferReviewRules.IsIncomeInflow(cardPayment, true, false));
+        Assert.False(IncomeTransferReviewRules.IsIncomeInflow(loan, false, false));
+        Assert.False(IncomeTransferReviewRules.IsIncomeInflow(payroll, false, true));
+        Assert.False(IncomeTransferReviewRules.IsIncomeInflow(Txn(-20m, "SAFEWAY", "Safeway", 1, "FOOD", null, 6), false, false));
+    }
+
+    [Fact]
+    public void PairOppositeLegs_DedupesSameAmountMovesAcrossLinkedAccounts()
+    {
+        var rows = new[]
+        {
+            Txn(-500m, "TRANSFER TO SAVINGS", null, 1, "TRANSFER_OUT", "TRANSFER_OUT_ACCOUNT_TRANSFER", 1, new DateOnly(2026, 11, 1)),
+            Txn(500m, "TRANSFER FROM CHECKING", null, 2, "TRANSFER_IN", "TRANSFER_IN_ACCOUNT_TRANSFER", 2, new DateOnly(2026, 11, 2)),
+            Txn(-500m, "TRANSFER TO SAVINGS", null, 1, "TRANSFER_OUT", "TRANSFER_OUT_ACCOUNT_TRANSFER", 3, new DateOnly(2026, 12, 1)),
+            Txn(500m, "TRANSFER FROM CHECKING", null, 2, "TRANSFER_IN", "TRANSFER_IN_ACCOUNT_TRANSFER", 4, new DateOnly(2026, 12, 1)),
+            Txn(-42m, "SAFEWAY", "Safeway", 1, "FOOD_AND_DRINK", null, 5, new DateOnly(2026, 12, 3))
+        };
+
+        var legs = IncomeTransferReviewRules.BuildTransferLegs(rows, new HashSet<int>());
+        Assert.Equal(2, legs.Count);
+        Assert.All(legs, leg =>
+        {
+            Assert.Equal(1, leg.FromAccountId);
+            Assert.Equal(2, leg.ToAccountId);
+            Assert.Equal(500m, leg.Amount);
+            Assert.NotNull(leg.Inflow);
+        });
+        Assert.Equal(4, IncomeTransferReviewRules.PairedTransactionIds(legs).Count);
+    }
+
+    [Fact]
+    public void UnpairedCardAutopay_StaysASingleTransferLeg()
+    {
+        var rows = new[]
+        {
+            Txn(-180m, "CHASE CREDIT CRD AUTOPAY", null, 1, "LOAN_PAYMENTS", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT", 1, new DateOnly(2026, 11, 5)),
+            Txn(-180m, "CHASE CREDIT CRD AUTOPAY", null, 1, "LOAN_PAYMENTS", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT", 2, new DateOnly(2026, 12, 5))
+        };
+        var legs = IncomeTransferReviewRules.BuildTransferLegs(rows, new HashSet<int>());
+        Assert.Equal(2, legs.Count);
+        Assert.All(legs, leg =>
+        {
+            Assert.Equal(1, leg.FromAccountId);
+            Assert.Null(leg.ToAccountId);
+            Assert.Null(leg.Inflow);
+        });
+    }
+
+    [Fact]
+    public void CoversIncome_MatchesNameOrDepositAccountAndAmount()
+    {
+        var today = new DateOnly(2026, 12, 21);
+        var salary = new Income
+        {
+            Name = "Acme Salary",
+            Amount = 2500m,
+            DepositAccountId = 1,
+            IsActive = true,
+            StartDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            Frequency = "Monthly"
+        };
+        var payroll = Txn(2500m, "PAYROLL ACME SALARY", "Acme", 1, "INCOME", "INCOME_SALARY", 1);
+        var other = Txn(40m, "VENMO FROM PAT", "Venmo", 1, "TRANSFER_IN", null, 2);
+        Assert.True(IncomeTransferReviewRules.CoversIncome(salary, payroll, today));
+        Assert.False(IncomeTransferReviewRules.CoversIncome(salary, other, today));
+
+        var unrelated = new Income
+        {
+            Name = "Missing Pay",
+            Amount = 900m,
+            DepositAccountId = 1,
+            IsActive = true,
+            StartDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            Frequency = "Monthly"
+        };
+        Assert.False(IncomeTransferReviewRules.CoversIncome(unrelated, payroll, today));
+    }
+
+    [Fact]
+    public void CoversTransfer_MatchesAccountsAndAmount()
+    {
+        var today = new DateOnly(2026, 12, 21);
+        var transfer = new Transfer
+        {
+            Name = "Savings sweep",
+            Amount = 500m,
+            FromAccountId = 1,
+            ToAccountId = 2,
+            IsActive = true,
+            Frequency = "Monthly",
+            StartDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+        };
+        var outflow = Txn(-500m, "ONLINE TRANSFER", null, 1, "TRANSFER_OUT", null, 1);
+        var inflow = Txn(500m, "ONLINE TRANSFER", null, 2, "TRANSFER_IN", null, 2);
+        var legs = IncomeTransferReviewRules.BuildTransferLegs([outflow, inflow], new HashSet<int>());
+        Assert.True(IncomeTransferReviewRules.CoversTransfer(transfer, Assert.Single(legs), today));
+    }
+
+    [Fact]
+    public void IncomeCadence_AllowsTwoIncomeCategoryDeposits()
+    {
+        var cadence = IncomeTransferReviewRules.DetectIncomeCadence(
+        [
+            new DateOnly(2026, 10, 3),
+            new DateOnly(2026, 11, 2)
+        ], incomeCategory: true);
+        Assert.NotNull(cadence);
+
+        Assert.NotNull(IncomeTransferReviewRules.DetectIncomeCadence(
+        [
+            new DateOnly(2026, 10, 3),
+            new DateOnly(2026, 11, 2)
+        ], incomeCategory: false));
+        Assert.Null(IncomeTransferReviewRules.DetectIncomeCadence(
+        [
+            new DateOnly(2026, 10, 3)
+        ], incomeCategory: true));
+    }
+
+    [Fact]
+    public void Pairing_RequiresDifferentAccountsAndACloseDate()
+    {
+        Assert.True(IncomeTransferReviewRules.AmountsPair(-200m, 200m));
+        Assert.False(IncomeTransferReviewRules.AmountsPair(-200m, 80m));
+
+        var sameAccount = IncomeTransferReviewRules.BuildTransferLegs(
+        [
+            Txn(-200m, "TRANSFER OUT", null, 1, "TRANSFER_OUT", null, 1, new DateOnly(2026, 12, 1)),
+            Txn(200m, "TRANSFER IN", null, 1, "TRANSFER_IN", null, 2, new DateOnly(2026, 12, 1))
+        ], new HashSet<int>());
+        Assert.Equal(2, sameAccount.Count);
+        Assert.All(sameAccount, leg => Assert.Null(leg.Inflow));
+
+        var farApart = IncomeTransferReviewRules.BuildTransferLegs(
+        [
+            Txn(-200m, "TRANSFER OUT", null, 1, "TRANSFER_OUT", null, 1, new DateOnly(2026, 11, 1)),
+            Txn(200m, "TRANSFER IN", null, 2, "TRANSFER_IN", null, 2, new DateOnly(2026, 11, 10))
+        ], new HashSet<int>());
+        Assert.Equal(2, farApart.Count);
+    }
+
+    [Fact]
+    public void ExpectedInWindow_HonorsFrequencyAndEndDate()
+    {
+        var start = new DateOnly(2026, 9, 22);
+        var end = new DateOnly(2026, 12, 21);
+        Assert.True(SpendReviewRules.ExpectedInWindow(
+            new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc), null, "Monthly", null, start, end));
+        Assert.False(SpendReviewRules.ExpectedInWindow(
+            new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc),
+            new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc),
+            "Monthly", null, start, end));
+        Assert.False(SpendReviewRules.ExpectedInWindow(
+            new DateTime(2025, 3, 1, 0, 0, 0, DateTimeKind.Utc), null, "Yearly", null, start, end));
+    }
+
+    private static BankTransaction Txn(
+        decimal amount,
+        string name,
+        string? merchant,
+        int accountId,
+        string? category,
+        string? detailed,
+        int id,
+        DateOnly? date = null) => new()
+    {
+        Id = id,
+        Amount = amount,
+        Name = name,
+        MerchantName = merchant,
+        AccountId = accountId,
+        CategoryPrimary = category,
+        CategoryDetailed = detailed,
+        PostedDate = date ?? new DateOnly(2026, 12, 1)
+    };
+}
