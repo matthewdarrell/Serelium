@@ -24,164 +24,40 @@ public class ProjectionService : IProjectionService
     {
     }
 
+    // Occurrences are generated from this many days before today so a dynamic card payment
+    // can see a statement close that already happened. Stored balances are as of today, so
+    // nothing dated before today is ever applied to a balance.
+    private const int StatementLookbackDays = 7;
+
     public async Task<IEnumerable<ProjectionItem>> GetAllAccountsProjectionAsync(int daysAhead = 365)
     {
-        var allAccounts = await LoadMergedAccountsAsync();
-        var today = DateTime.UtcNow.Date;
-        var startDate = today.AddDays(-7);
-        var endDate = today.AddDays(daysAhead);
-
-        // Generate all projected transactions in-memory (calculates dynamic transfers correctly)
-        // This already includes statement close events for credit cards
-        var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(startDate, endDate);
-        var exceptions = (await LoadMergedExceptionsAsync()).ToList();
-
-        // Group transactions by account, sorted with statement closes first on same day
-        var transactionsByAccount = allProjectedTransactions
-            .Where(t => t.AccountId.HasValue)
-            .GroupBy(t => t.AccountId!.Value)
-            .ToDictionary(
-                g => g.Key,
-                g => g.OrderBy(t => t.TransactionDate)
-                      .ThenBy(t => SameDayOrder(t.TransactionType))
-                      .ToList());
-
-        var allProjectionItems = new List<ProjectionItem>();
-
-        // Process each account
-        foreach (var account in allAccounts.Where(a => a.IsActive))
-        {
-            var accountTransactions = transactionsByAccount.ContainsKey(account.Id)
-                ? transactionsByAccount[account.Id]
-                : new List<Transaction>();
-
-            // Create initial row with database balances
-            var previousRow = CreateInitialRow(account, startDate);
-            allProjectionItems.Add(previousRow);
-
-            // Process each transaction as a new row (amounts already calculated correctly)
-            foreach (var transaction in accountTransactions)
-            {
-                var newRow = CalculateNewRow(previousRow, transaction, account, exceptions);
-                allProjectionItems.Add(newRow);
-                previousRow = newRow;
-            }
-        }
-
-        // Sort all items chronologically across all accounts
-        return allProjectionItems.OrderBy(p => p.Date).ThenBy(p => p.AccountName);
+        var ledgers = await BuildAllAccountLedgersAsync(daysAhead);
+        return ledgers.Values
+            .SelectMany(ledger => ledger.Rows)
+            .OrderBy(p => p.Date)
+            .ThenBy(p => p.AccountName);
     }
 
     public async Task<Dictionary<int, AccountProjectionSummary>> GetAllAccountProjectionSummariesAsync(int daysAhead)
     {
-        var allAccounts = await LoadMergedAccountsAsync();
-        var today = DateTime.UtcNow.Date;
-        var startDate = today.AddDays(-7);
-        var endDate = today.AddDays(daysAhead);
-
-        // ONE call to generate all transactions for all accounts
-        var allTransactions = await GenerateProjectedTransactionsInMemory(startDate, endDate);
-
-        var result = new Dictionary<int, AccountProjectionSummary>();
-
-        foreach (var account in allAccounts.Where(a => a.IsActive))
-        {
-            var accountTxns = allTransactions
-                .Where(t => t.AccountId == account.Id
-                         && t.TransactionDate >= today
-                         && t.TransactionDate <= endDate
-                         && t.TransactionType != "StatementClose")
-                .OrderBy(t => t.TransactionDate)
-                .ToList();
-
-            // Walk transactions chronologically, tracking the running balance so we can
-            // pinpoint the first overdraft and the deepest (worst) overdraft in the window.
-            // For credit cards the "balance" is available credit (limit - debt); going below
-            // 0 means the card is over its limit.
-            var isCreditCard = account is CreditCardAccount;
-            var creditCard = account as CreditCardAccount;
-            var debt = creditCard?.CurrentBalance ?? 0m;
-
-            // A loan's balance is the principal negated, so it is always below zero. That is not an
-            // overdraft. A credit card with no limit can never be "over limit".
-            var tracksOverdraft = account is not LoanAccount
-                && (!isCreditCard || creditCard!.CreditLimit.HasValue);
-
-            decimal RunningBalance() => isCreditCard
-                ? (creditCard!.CreditLimit.HasValue ? creditCard.CreditLimit.Value - debt : -debt)
-                : 0m;
-
-            decimal runningBalance = isCreditCard ? RunningBalance() : account.Balance;
-
-            DateTime? firstOverdraftDate = null;
-            decimal? firstOverdraftAmount = null;
-            DateTime? worstOverdraftDate = null;
-            decimal? worstOverdraftAmount = null;
-
-            foreach (var t in accountTxns)
-            {
-                if (isCreditCard)
-                {
-                    debt -= t.Amount;
-                    runningBalance = RunningBalance();
-                }
-                else
-                {
-                    runningBalance += t.Amount;
-                }
-
-                if (tracksOverdraft && runningBalance < 0)
-                {
-                    if (firstOverdraftDate == null)
-                    {
-                        firstOverdraftDate = t.TransactionDate;
-                        firstOverdraftAmount = runningBalance;
-                    }
-
-                    if (worstOverdraftAmount == null || runningBalance < worstOverdraftAmount)
-                    {
-                        worstOverdraftAmount = runningBalance;
-                        worstOverdraftDate = t.TransactionDate;
-                    }
-                }
-            }
-
-            var interestPosted = accountTxns
-                .Where(t => t.TransactionType == InterestTransactionType)
-                .Sum(t => t.Amount);
-
-            result[account.Id] = new AccountProjectionSummary
-            {
-                ProjectedBalance = runningBalance,
-                ProjectedInterestEarned = isCreditCard ? 0m : interestPosted,
-                ProjectedInterestCharged = isCreditCard ? -interestPosted : 0m,
-                WillOverdraft = firstOverdraftDate.HasValue,
-                FirstOverdraftDate = firstOverdraftDate,
-                FirstOverdraftAmount = firstOverdraftAmount,
-                WorstOverdraftDate = worstOverdraftDate,
-                WorstOverdraftAmount = worstOverdraftAmount
-            };
-        }
-
-        return result;
+        var ledgers = await BuildAllAccountLedgersAsync(daysAhead);
+        return ledgers.ToDictionary(entry => entry.Key, entry => Summarize(entry.Value.Account, entry.Value.Rows));
     }
 
     public async Task<IEnumerable<ProjectionItem>> GetCashFlowProjectionAsync(int daysAhead = 365)
     {
         var allAccounts = await LoadMergedAccountsAsync();
         var today = DateTime.UtcNow.Date;
-        var startDate = today.AddDays(-7); // Start 7 days in the past
         var endDate = today.AddDays(daysAhead);
 
-        // Generate all projected transactions in-memory
-        var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(startDate, endDate);
+        var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(today.AddDays(-StatementLookbackDays), endDate);
 
         var projectionItems = new List<ProjectionItem>();
         var totalBalance = allAccounts.Sum(a => a.Balance);
 
-        // Filter out statement close events (they have $0 amount and are only for credit card tracking)
+        // Statement closes are $0 markers for the card simulation, not cash movements.
         foreach (var transaction in allProjectedTransactions
-            .Where(t => t.TransactionType != "StatementClose")
+            .Where(t => t.TransactionType != "StatementClose" && t.TransactionDate >= today)
             .OrderBy(t => t.TransactionDate))
         {
             totalBalance += transaction.Amount;
@@ -210,41 +86,123 @@ public class ProjectionService : IProjectionService
         if (account == null)
             return Enumerable.Empty<ProjectionItem>();
 
+        return await BuildAccountLedgerAsync(account, DateTime.UtcNow.Date.AddDays(daysAhead));
+    }
+
+    private async Task<Dictionary<int, (Account Account, List<ProjectionItem> Rows)>> BuildAllAccountLedgersAsync(int daysAhead)
+    {
+        var allAccounts = await LoadMergedAccountsAsync();
         var today = DateTime.UtcNow.Date;
-        var startDate = today.AddDays(-7); // Start 7 days in the past
         var endDate = today.AddDays(daysAhead);
 
-        // Generate all projected transactions for this account
-        // This already includes statement close events for credit cards
-        var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(startDate, endDate);
+        var transactions = await GenerateProjectedTransactionsInMemory(today.AddDays(-StatementLookbackDays), endDate);
         var exceptions = (await LoadMergedExceptionsAsync()).ToList();
-        var accountTransactions = allProjectedTransactions
-            .Where(t => t.AccountId == accountId)
+        var byAccount = transactions
+            .Where(t => t.AccountId.HasValue && t.TransactionDate <= endDate)
+            .ToLookup(t => t.AccountId!.Value);
+
+        var ledgers = new Dictionary<int, (Account, List<ProjectionItem>)>();
+        foreach (var account in allAccounts.Where(a => a.IsActive))
+            ledgers[account.Id] = (account, BuildLedgerRows(account, byAccount[account.Id], today, exceptions));
+        return ledgers;
+    }
+
+    private async Task<List<ProjectionItem>> BuildAccountLedgerAsync(Account account, DateTime endDate)
+    {
+        var today = DateTime.UtcNow.Date;
+        var transactions = await GenerateProjectedTransactionsInMemory(today.AddDays(-StatementLookbackDays), endDate);
+        var exceptions = (await LoadMergedExceptionsAsync()).ToList();
+        return BuildLedgerRows(
+            account,
+            transactions.Where(t => t.AccountId == account.Id && t.TransactionDate <= endDate),
+            today,
+            exceptions);
+    }
+
+    /// <summary>
+    /// The one per-account walk behind the projection rows, the summaries, the projected balance,
+    /// and the overdraft checks. It starts on today with the stored balance and applies only
+    /// occurrences dated today or later: anything earlier is already in the stored balance.
+    /// </summary>
+    private List<ProjectionItem> BuildLedgerRows(Account account, IEnumerable<Transaction> accountTransactions, DateTime today, IList<RecurringItemException> exceptions)
+    {
+        var ordered = accountTransactions
             .OrderBy(t => t.TransactionDate)
-            .ThenBy(t => SameDayOrder(t.TransactionType)) // Statement closes happen first on the day
+            .ThenBy(t => SameDayOrder(t.TransactionType))
             .ToList();
 
-        var projectionItems = new List<ProjectionItem>();
+        var previousRow = CreateInitialRow(account, today);
 
-        // SPREADSHEET-STYLE CALCULATION: Each row calculated from previous row
-        // Create initial row with database balances
-        var previousRow = CreateInitialRow(account, startDate);
-        projectionItems.Add(previousRow);
-
-        // Process each transaction as a new row
-        // NOTE: Dynamic transfer amounts are already calculated in GenerateProjectedTransactionsInMemory
-        // by processing all accounts together. DO NOT recalculate here - trust those amounts!
-        foreach (var transaction in accountTransactions)
+        // The engine re-snapshots the statement at a look-back close; the first row shows that state.
+        if (previousRow.CurrentDebt is decimal debt
+            && ordered.Any(t => t.TransactionDate < today && t.TransactionType == "StatementClose"))
         {
-            // Calculate new row based on previous row + this transaction
-            var newRow = CalculateNewRow(previousRow, transaction, account, exceptions);
-            projectionItems.Add(newRow);
+            previousRow.StatementBalance = debt;
+        }
 
-            // This row becomes the previous row for the next iteration
+        var rows = new List<ProjectionItem> { previousRow };
+        foreach (var transaction in ordered.Where(t => t.TransactionDate >= today))
+        {
+            var newRow = CalculateNewRow(previousRow, transaction, account, exceptions);
+            rows.Add(newRow);
             previousRow = newRow;
         }
 
-        return projectionItems;
+        return rows;
+    }
+
+    /// <summary>
+    /// Reads the overdraft fields straight off the ledger rows, including the starting row, so an
+    /// account that is already below zero today is flagged today. For credit cards the running
+    /// balance is available credit, so below zero is over the limit.
+    /// </summary>
+    private static AccountProjectionSummary Summarize(Account account, IReadOnlyList<ProjectionItem> rows)
+    {
+        var isCreditCard = account is CreditCardAccount;
+
+        // A loan's balance is the principal negated, so it is always below zero. That is not an
+        // overdraft. A credit card with no limit can never be "over limit".
+        var tracksOverdraft = account is not LoanAccount
+            && (account is not CreditCardAccount card || card.CreditLimit.HasValue);
+
+        DateTime? firstOverdraftDate = null;
+        decimal? firstOverdraftAmount = null;
+        DateTime? worstOverdraftDate = null;
+        decimal? worstOverdraftAmount = null;
+
+        if (tracksOverdraft)
+        {
+            foreach (var row in rows.Where(r => r.RunningBalance < 0))
+            {
+                if (firstOverdraftDate == null)
+                {
+                    firstOverdraftDate = row.Date;
+                    firstOverdraftAmount = row.RunningBalance;
+                }
+
+                if (worstOverdraftAmount == null || row.RunningBalance < worstOverdraftAmount)
+                {
+                    worstOverdraftAmount = row.RunningBalance;
+                    worstOverdraftDate = row.Date;
+                }
+            }
+        }
+
+        var interestPosted = rows
+            .Where(r => r.Type == InterestTransactionType)
+            .Sum(r => r.Amount);
+
+        return new AccountProjectionSummary
+        {
+            ProjectedBalance = rows[^1].RunningBalance,
+            ProjectedInterestEarned = isCreditCard ? 0m : interestPosted,
+            ProjectedInterestCharged = isCreditCard ? -interestPosted : 0m,
+            WillOverdraft = firstOverdraftDate.HasValue,
+            FirstOverdraftDate = firstOverdraftDate,
+            FirstOverdraftAmount = firstOverdraftAmount,
+            WorstOverdraftDate = worstOverdraftDate,
+            WorstOverdraftAmount = worstOverdraftAmount
+        };
     }
 
     private bool IsStatementDay(DateTime date, int statementDay)
@@ -425,54 +383,16 @@ public class ProjectionService : IProjectionService
         if (account == null)
             return 0;
 
-        var today = DateTime.UtcNow.Date;
-        var startDate = today.AddDays(-7); // Start 7 days in the past
-
-        // Generate projected transactions from startDate to target date
-        var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(startDate, targetDate);
-        var relevantTransactions = allProjectedTransactions
-            .Where(t => t.AccountId == accountId && t.TransactionDate >= today && t.TransactionDate <= targetDate)
-            .OrderBy(t => t.TransactionDate)
-            .ToList();
-
-        var projectedBalance = account.Balance;
-
-        if (account is CreditCardAccount creditCard)
-        {
-            // For credit cards, start with current balance (debt) and calculate available credit
-            var projectedDebt = creditCard.CurrentBalance;
-
-            foreach (var transaction in relevantTransactions)
-            {
-                // Negative amounts (charges) increase debt, positive amounts (payments) decrease debt
-                projectedDebt -= transaction.Amount;
-            }
-
-            // If card has a limit, calculate available credit. Otherwise, return 0 for no-limit cards
-            projectedBalance = creditCard.CreditLimit.HasValue
-                ? creditCard.CreditLimit.Value - projectedDebt
-                : 0;
-        }
-        else
-        {
-            // For regular accounts
-            foreach (var transaction in relevantTransactions)
-            {
-                projectedBalance += transaction.Amount;
-            }
-        }
-
-        return projectedBalance;
+        var rows = await BuildAccountLedgerAsync(account, targetDate);
+        return rows[^1].RunningBalance;
     }
 
     public async Task<IEnumerable<ProjectionItem>> GetUpcomingBillsAsync(int daysAhead = 30)
     {
         var today = DateTime.UtcNow.Date;
-        var startDate = today.AddDays(-7); // Start 7 days in the past
         var endDate = today.AddDays(daysAhead);
 
-        // Generate all projected transactions
-        var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(startDate, endDate);
+        var allProjectedTransactions = await GenerateProjectedTransactionsInMemory(today.AddDays(-StatementLookbackDays), endDate);
 
         // Loan payments stay off this list. They are type Loan and already debit PaymentAccountId.
         var upcomingBills = allProjectedTransactions
@@ -495,39 +415,19 @@ public class ProjectionService : IProjectionService
     }
 
     public async Task<bool> WillAccountOverdraftAsync(int accountId, int daysAhead = 30)
-    {
-        var projectedBalance = await GetProjectedBalanceAsync(accountId, DateTime.UtcNow.Date.AddDays(daysAhead));
-
-        var account = await LoadMergedAccountByIdAsync(accountId);
-        if (account == null)
-            return false;
-
-        // A loan balance is remaining principal, stored as a negative number. It is not cash.
-        if (account is LoanAccount)
-            return false;
-
-        // For credit cards, check if it will exceed credit limit (available credit goes negative)
-        if (account is CreditCardAccount)
-        {
-            return projectedBalance < 0;
-        }
-
-        // For regular accounts, check if balance goes negative
-        return projectedBalance < 0;
-    }
+        => (await GetAccountSummaryAsync(accountId, daysAhead))?.WillOverdraft ?? false;
 
     public async Task<DateTime?> GetNextOverdraftDateAsync(int accountId, int daysAhead = 365)
+        => (await GetAccountSummaryAsync(accountId, daysAhead))?.FirstOverdraftDate;
+
+    private async Task<AccountProjectionSummary?> GetAccountSummaryAsync(int accountId, int daysAhead)
     {
         var account = await LoadMergedAccountByIdAsync(accountId);
-        if (account is null or LoanAccount)
+        if (account == null)
             return null;
 
-        var projection = await GetAccountProjectionAsync(accountId, daysAhead);
-
-        // Find the first date where balance goes negative
-        var overdraftItem = projection.FirstOrDefault(p => p.RunningBalance < 0);
-
-        return overdraftItem?.Date;
+        var rows = await BuildAccountLedgerAsync(account, DateTime.UtcNow.Date.AddDays(daysAhead));
+        return Summarize(account, rows);
     }
 
     /// <summary>
@@ -808,14 +708,14 @@ public class ProjectionService : IProjectionService
             creditCardStates[card.Id] = (card.CurrentBalance, card.StatementBalance);
         }
 
-        // Interest accrues from today (stored balances are as of today) through endDate.
-        // Each day closes after every transaction dated that day has been applied, so
+        // Stored balances are as of today. Card state and interest move only from today on;
+        // interest accrues through endDate. Each day closes after every transaction dated that day has been applied, so
         // accrual uses the ending daily balance and sees dynamic card payments. A posting
         // lands at the end of its day and feeds the card state before later dynamic payments.
-        var interestStart = DateTime.UtcNow.Date > startDate.Date ? DateTime.UtcNow.Date : startDate.Date;
+        var balancesAsOf = DateTime.UtcNow.Date > startDate.Date ? DateTime.UtcNow.Date : startDate.Date;
         var interest = BuildInterestAccumulators(mergedAccounts);
         var cardsById = creditCards.ToDictionary(c => c.Id);
-        var nextInterestDay = interestStart;
+        var nextInterestDay = balancesAsOf;
 
         void CloseInterestDaysBefore(DateTime exclusiveEnd)
         {
@@ -925,8 +825,11 @@ public class ProjectionService : IProjectionService
                 }
             }
 
-            // Update credit card running balances for next transaction
-            if (transaction.AccountId.HasValue && creditCardStates.ContainsKey(transaction.AccountId.Value))
+            // Update credit card running balances for next transaction. A look-back occurrence is
+            // already in the stored CurrentBalance, so applying it again would double-count it.
+            if (transaction.AccountId.HasValue
+                && transaction.TransactionDate.Date >= balancesAsOf
+                && creditCardStates.ContainsKey(transaction.AccountId.Value))
             {
                 var (debt, statement) = creditCardStates[transaction.AccountId.Value];
 
@@ -945,7 +848,7 @@ public class ProjectionService : IProjectionService
 
             if (transaction.AccountId is int interestAccountId
                 && transaction.TransactionType != "StatementClose"
-                && transaction.TransactionDate.Date >= interestStart
+                && transaction.TransactionDate.Date >= balancesAsOf
                 && interest.TryGetValue(interestAccountId, out var accrual))
             {
                 // Deposit: cash moves with the amount. Card: debt moves opposite the amount.

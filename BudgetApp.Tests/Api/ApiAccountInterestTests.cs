@@ -247,8 +247,8 @@ public class ApiAccountInterestTests
         var response = await client.GetAsync("/api/v1/docs");
         var body = await response.Content.ReadAsStringAsync();
 
-        Assert.Equal("2026-12-21.5", ApiVersionInfo.DocsVersion);
-        Assert.Equal("2026-12-21.5", response.Headers.GetValues("X-Serelium-Docs-Version").Single());
+        Assert.Contains(ApiVersionInfo.Changelog, entry => entry.Version == "2026-12-21.5");
+        Assert.Equal(ApiVersionInfo.DocsVersion, response.Headers.GetValues("X-Serelium-Docs-Version").Single());
         Assert.Contains("interestPostingDay", body);
         Assert.Contains("accruesInterest", body);
     }
