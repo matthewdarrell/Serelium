@@ -83,7 +83,13 @@
                         };
 
                         <tr class="@rowClass">
-                            <td>@item.Date.ToString("MMM dd, yyyy")</td>
+                            <td>
+                                @item.Date.ToString("MMM dd, yyyy")
+                                @if (item.IsPastDue)
+                                {
+                                    <span class="badge bg-warning text-dark ms-1" title="@PastDueTitle(item)">Past due</span>
+                                }
+                            </td>
                             <td>
                                 <strong>@item.AccountName</strong>
                             </td>
@@ -232,4 +238,7 @@
             _ => "secondary"
         };
     }
+
+    private static string PastDueTitle(ProjectionItem item) =>
+        $"Scheduled {item.Date:MMM dd, yyyy} and not skipped or matched to a bank charge yet, so it still counts against today's balance.";
 }

@@ -483,6 +483,10 @@
                                                 <tr class="@(isOverLimit ? "table-danger" : (item.IsStatementClosingDay ? "table-info" : ""))">
                                                     <td>
                                                         @item.Date.ToString("MM/dd/yyyy")
+                                                        @if (item.IsPastDue)
+                                                        {
+                                                            <span class="badge bg-warning text-dark ms-1" title="@PastDueTitle(item)">Past due</span>
+                                                        }
                                                         @if (item.IsStatementClosingDay)
                                                         {
                                                             <span class="badge bg-info ms-2">📅</span>
@@ -516,7 +520,13 @@
                                             {
                                                 var cashOverdrawn = account is not LoanAccount && item.RunningBalance < 0;
                                                 <tr class="@(cashOverdrawn ? "table-danger" : "")">
-                                                    <td>@item.Date.ToString("MM/dd/yyyy")</td>
+                                                    <td>
+                                                        @item.Date.ToString("MM/dd/yyyy")
+                                                        @if (item.IsPastDue)
+                                                        {
+                                                            <span class="badge bg-warning text-dark ms-1" title="@PastDueTitle(item)">Past due</span>
+                                                        }
+                                                    </td>
                                                     <td>@item.Description</td>
                                                     <td class="hide-mobile">
                                                         <span class="badge bg-secondary">@item.Type</span>
@@ -1250,6 +1260,9 @@
         var actualStatementDay = Math.Min(statementDay, daysInMonth);
         return date.Day == actualStatementDay;
     }
+
+    private static string PastDueTitle(ProjectionItem item) =>
+        $"Scheduled {item.Date:MM/dd/yyyy} and not skipped or matched to a bank charge yet, so it still counts against today's balance.";
 
     private IEnumerable<ProjectionItem> GetPagedProjectionItems()
     {

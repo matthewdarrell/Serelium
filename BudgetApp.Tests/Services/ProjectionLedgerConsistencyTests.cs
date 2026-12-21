@@ -11,9 +11,10 @@ using Xunit;
 namespace BudgetApp.Tests.Services;
 
 /// <summary>
-/// The summaries, the day-by-day rows, the projected balance, and the overdraft checks must
-/// tell the same story. The trigger is an occurrence that already happened inside the
-/// statement look-back week: the stored balance already includes it, so no path may apply it again.
+/// The summaries, the day-by-day rows, the projected balance, the overdraft checks, and cash flow
+/// read one ledger. Bills run a few days late, so an occurrence from the 7-day look-back that is
+/// not skipped and has no applied or proposed bank match is still expected: it is a past-due row
+/// applied on today. A skipped or matched one is already in the stored balance and never counts.
 /// </summary>
 public class ProjectionLedgerConsistencyTests : IDisposable
 {
@@ -40,74 +41,127 @@ public class ProjectionLedgerConsistencyTests : IDisposable
         _context.Dispose();
     }
 
+    // ---------------- Past-due buffer ----------------
+
     [Fact]
-    public async Task UserWithABillPaidThreeDaysAgo_RowsAndSummaryAgreeToTheCent()
+    public async Task UnmatchedBillFromThreeDaysAgo_IsAPastDueRowOnToday_AndTheSummaryCountsIt()
     {
         var category = await AddCategory();
         var checking = await AddChecking("Chase Checking", 4438.60m);
-        var recentBillStart = _today.AddDays(-3);
-        await AddExpense(category.Id, checking.Id, "Already paid", 559.22m, recentBillStart, "Monthly");
+        var lateBillDate = _today.AddDays(-3);
+        await AddExpense(category.Id, checking.Id, "Late bill", 559.22m, lateBillDate, "Monthly");
         await AddExpense(category.Id, checking.Id, "Big bill", 5000m, _today.AddDays(10), "");
         await AddIncome(category.Id, checking.Id, "Bonus", 8000m, _today.AddDays(20), "");
 
         var rows = (await _projection.GetAccountProjectionAsync(checking.Id, DaysAhead)).ToList();
         var summary = (await _projection.GetAllAccountProjectionSummariesAsync(DaysAhead))[checking.Id];
 
-        var start = Assert.IsType<ProjectionItem>(rows[0]);
-        Assert.Equal("Initial", start.Type);
-        Assert.Equal(_today, start.Date);
-        Assert.Equal(4438.60m, start.RunningBalance);
-        Assert.All(rows, row => Assert.True(row.Date >= _today, $"{row.Description} on {row.Date:yyyy-MM-dd} is before today"));
-        Assert.DoesNotContain(rows, row => row.Date == recentBillStart);
+        Assert.Equal("Initial", rows[0].Type);
+        Assert.Equal(_today, rows[0].Date);
+        Assert.Equal(_today, rows[0].EffectiveDate);
+        Assert.False(rows[0].IsPastDue);
+        Assert.Equal(4438.60m, rows[0].RunningBalance);
 
-        var futureBills = RecurrenceCalculator.OccurrenceDates(recentBillStart, null, "Monthly", null, _today, _today.AddDays(DaysAhead)).Count;
-        var expectedEnd = 4438.60m - 5000m + 8000m - 559.22m * futureBills;
+        var late = rows[1];
+        Assert.Equal("Late bill", late.Description);
+        Assert.True(late.IsPastDue);
+        Assert.Equal(lateBillDate, late.Date);
+        Assert.Equal(_today, late.EffectiveDate);
+        Assert.Equal(3879.38m, late.RunningBalance);
+        Assert.All(rows.Skip(2), row => Assert.False(row.IsPastDue));
+
+        var laterBills = RecurrenceCalculator.OccurrenceDates(lateBillDate, null, "Monthly", null, _today, _today.AddDays(DaysAhead)).Count;
+        var expectedEnd = 4438.60m - 559.22m - 5000m + 8000m - 559.22m * laterBills;
         Assert.Equal(expectedEnd, rows[^1].RunningBalance);
         Assert.Equal(expectedEnd, summary.ProjectedBalance);
-
-        Assert.True(summary.WillOverdraft);
         Assert.Equal(_today.AddDays(10), summary.FirstOverdraftDate);
-        Assert.Equal(-561.40m, summary.FirstOverdraftAmount);
-        Assert.Equal(rows.Min(row => row.RunningBalance), summary.WorstOverdraftAmount);
-        Assert.Equal(rows.First(row => row.RunningBalance == summary.WorstOverdraftAmount).Date, summary.WorstOverdraftDate);
-
-        Assert.Equal(expectedEnd, await _projection.GetProjectedBalanceAsync(checking.Id, _today.AddDays(DaysAhead)));
-        Assert.True(await _projection.WillAccountOverdraftAsync(checking.Id, DaysAhead));
-        Assert.Equal(_today.AddDays(10), await _projection.GetNextOverdraftDateAsync(checking.Id, DaysAhead));
+        Assert.Equal(-1120.62m, summary.FirstOverdraftAmount);
 
         await AssertEveryPathAgrees();
     }
 
     [Fact]
-    public async Task UserWithACardChargeInTheLookbackWeek_DynamicPaymentUsesOnlyTheStoredDebt()
+    public async Task SkippedBillFromThreeDaysAgo_IsNotCountedAnywhere()
     {
         var category = await AddCategory();
-        var checking = await AddChecking("Checking", 5000m);
-        var card = await AddCard("Visa", debt: 1000m, limit: 5000m);
-        await AddExpense(category.Id, card.Id, "Weekly groceries", 100m, _today.AddDays(-2), "Weekly");
-        var paymentDate = _today.AddDays(3);
-        await _unitOfWork.Transfers.AddAsync(new Transfer
-        {
-            Name = "Pay Visa",
-            CategoryId = category.Id,
-            FromAccountId = checking.Id,
-            ToAccountId = card.Id,
-            StartDate = paymentDate,
-            Frequency = "",
-            UseDynamicAmount = true,
-            DynamicAmountType = "CurrentBalance",
-            IsActive = true
-        });
-        await _unitOfWork.SaveChangesAsync();
+        var checking = await AddChecking("Checking", 4438.60m);
+        var expense = await AddExpense(category.Id, checking.Id, "Paid bill", 559.22m, _today.AddDays(-3), "");
 
-        var cardRows = (await _projection.GetAccountProjectionAsync(card.Id, 30)).ToList();
+        await _projection.SkipProjectedItemAsync("Expense", expense.Id, _today.AddDays(-3));
+
+        var rows = (await _projection.GetAccountProjectionAsync(checking.Id, 30)).ToList();
+        Assert.Single(rows);
+        Assert.Equal(4438.60m, (await _projection.GetAllAccountProjectionSummariesAsync(30))[checking.Id].ProjectedBalance);
+
+        await _projection.UnskipProjectedItemAsync("Expense", expense.Id, _today.AddDays(-3));
+        Assert.Equal(3879.38m, (await _projection.GetAllAccountProjectionSummariesAsync(30))[checking.Id].ProjectedBalance);
+        await AssertEveryPathAgrees(30);
+    }
+
+    [Theory]
+    [InlineData(MatchStatuses.Applied, false)]
+    [InlineData(MatchStatuses.Proposed, false)]
+    [InlineData(MatchStatuses.Rejected, true)]
+    [InlineData(MatchStatuses.Undone, true)]
+    public async Task BankMatchOnAPastBill_AppliedOrProposedIsAlreadyInTheBalance(string status, bool stillExpected)
+    {
+        var category = await AddCategory();
+        var checking = await AddChecking("Checking", 1000m);
+        var billDate = _today.AddDays(-3);
+        var expense = await AddExpense(category.Id, checking.Id, "Electric", 120m, billDate, "");
+        await AddMatch(expense.Id, checking.Id, billDate, -125m, status);
+
+        var rows = (await _projection.GetAccountProjectionAsync(checking.Id, 30)).ToList();
+        var summary = (await _projection.GetAllAccountProjectionSummariesAsync(30))[checking.Id];
+
+        Assert.Equal(stillExpected, rows.Any(row => row.Description == "Electric" && row.IsPastDue));
+        Assert.Equal(stillExpected ? 880m : 1000m, summary.ProjectedBalance);
+        await AssertEveryPathAgrees(30);
+    }
+
+    [Fact]
+    public async Task PastIncomeAndBothSidesOfAPastTransfer_ArePastDueUntilSkipped()
+    {
+        var category = await AddCategory();
+        var checking = await AddChecking("Checking", 500m);
+        var savings = await AddSavings("Savings", 100m);
+        await AddIncome(category.Id, checking.Id, "Paycheck", 1000m, _today.AddDays(-1), "");
+        var transfer = await AddTransfer(category.Id, checking.Id, savings.Id, "Sweep", 300m, _today.AddDays(-4));
+
         var checkingRows = (await _projection.GetAccountProjectionAsync(checking.Id, 30)).ToList();
+        var savingsRows = (await _projection.GetAccountProjectionAsync(savings.Id, 30)).ToList();
 
-        Assert.Equal(1000m, cardRows.Single(row => row.Type == "Transfer").Amount);
-        Assert.Equal(-1000m, checkingRows.Single(row => row.Type == "Transfer").Amount);
-        Assert.Equal(4000m, cardRows[0].RunningBalance);
-        Assert.Equal(5000m, cardRows.Single(row => row.Type == "Transfer").RunningBalance);
+        Assert.Equal(new[] { "Sweep", "Paycheck" }, checkingRows.Where(r => r.IsPastDue).Select(r => r.Description));
+        Assert.Equal(1200m, checkingRows[^1].RunningBalance);
+        Assert.Equal(400m, Assert.Single(savingsRows, r => r.IsPastDue).RunningBalance);
+        Assert.All(checkingRows.Concat(savingsRows), row => Assert.Equal(_today, row.EffectiveDate));
+        await AssertEveryPathAgrees(30);
 
+        // The sweep landed in savings but has not left checking yet.
+        await _projection.SkipProjectedItemAsync("Transfer", transfer.Id, _today.AddDays(-4), savings.Id);
+        var summaries = await _projection.GetAllAccountProjectionSummariesAsync(30);
+        Assert.Equal(1200m, summaries[checking.Id].ProjectedBalance);
+        Assert.Equal(100m, summaries[savings.Id].ProjectedBalance);
+        await AssertEveryPathAgrees(30);
+    }
+
+    // ---------------- Overdraft dates ----------------
+
+    [Fact]
+    public async Task PastDueBillThatOverdraws_IsFlaggedOnToday_NeverInThePast()
+    {
+        var category = await AddCategory();
+        var checking = await AddChecking("Checking", 100m);
+        await AddExpense(category.Id, checking.Id, "Late rent", 300m, _today.AddDays(-2), "");
+
+        var summary = (await _projection.GetAllAccountProjectionSummariesAsync(30))[checking.Id];
+
+        Assert.True(summary.WillOverdraft);
+        Assert.Equal(_today, summary.FirstOverdraftDate);
+        Assert.Equal(-200m, summary.FirstOverdraftAmount);
+        Assert.Equal(_today, summary.WorstOverdraftDate);
+        Assert.Equal(_today, await _projection.GetNextOverdraftDateAsync(checking.Id, 30));
+        Assert.True(await _projection.WillAccountOverdraftAsync(checking.Id, 30));
         await AssertEveryPathAgrees(30);
     }
 
@@ -121,8 +175,6 @@ public class ProjectionLedgerConsistencyTests : IDisposable
         Assert.True(summary.WillOverdraft);
         Assert.Equal(_today, summary.FirstOverdraftDate);
         Assert.Equal(-50m, summary.FirstOverdraftAmount);
-        Assert.Equal(-50m, summary.ProjectedBalance);
-        Assert.True(await _projection.WillAccountOverdraftAsync(checking.Id, 30));
         Assert.Equal(_today, await _projection.GetNextOverdraftDateAsync(checking.Id, 30));
         await AssertEveryPathAgrees(30);
     }
@@ -138,17 +190,77 @@ public class ProjectionLedgerConsistencyTests : IDisposable
         var summary = (await _projection.GetAllAccountProjectionSummariesAsync(30))[checking.Id];
 
         Assert.Equal(800m, summary.ProjectedBalance);
-        Assert.True(summary.WillOverdraft);
         Assert.True(await _projection.WillAccountOverdraftAsync(checking.Id, 30));
         Assert.Equal(_today.AddDays(5), await _projection.GetNextOverdraftDateAsync(checking.Id, 30));
     }
 
+    // ---------------- Credit cards ----------------
+
     [Fact]
-    public async Task UserWithANoLimitCard_SummaryBalanceMatchesTheRows()
+    public async Task PastDueCardCharge_RaisesDebtOnToday_AndTheDynamicPaymentIncludesIt()
+    {
+        var category = await AddCategory();
+        var checking = await AddChecking("Checking", 5000m);
+        var card = await AddCard("Visa", debt: 1000m, limit: 5000m);
+        await AddExpense(category.Id, card.Id, "Weekly groceries", 100m, _today.AddDays(-2), "Weekly");
+        await AddDynamicPayment(category.Id, checking.Id, card.Id, "CurrentBalance", _today.AddDays(3));
+
+        var cardRows = (await _projection.GetAccountProjectionAsync(card.Id, 30)).ToList();
+
+        var pastDue = Assert.Single(cardRows, r => r.IsPastDue);
+        Assert.Equal(1100m, pastDue.CurrentDebt);
+        Assert.Equal(3900m, pastDue.RunningBalance);
+        Assert.Equal(1100m, cardRows.Single(r => r.Type == "Transfer").Amount);
+        await AssertEveryPathAgrees(30);
+    }
+
+    [Fact]
+    public async Task PastDueCardCharge_BeforeALookbackStatementClose_LandsOnTheNextStatement()
+    {
+        var category = await AddCategory();
+        var checking = await AddChecking("Checking", 5000m);
+        var closeDate = _today.AddDays(-3);
+        var card = await AddCard("Visa", debt: 1000m, limit: 5000m, statementBalance: 400m, statementDay: closeDate.Day);
+        await AddExpense(category.Id, card.Id, "Late charge", 200m, _today.AddDays(-5), "");
+        await AddDynamicPayment(category.Id, checking.Id, card.Id, "StatementBalance", _today.AddDays(2));
+
+        var cardRows = (await _projection.GetAccountProjectionAsync(card.Id, 20)).ToList();
+
+        Assert.Equal(1000m, cardRows[0].StatementBalance);
+        var pastDue = Assert.Single(cardRows, r => r.IsPastDue);
+        Assert.Equal(1200m, pastDue.CurrentDebt);
+        Assert.Equal(1000m, pastDue.StatementBalance);
+        var payment = cardRows.Single(r => r.Type == "Transfer");
+        Assert.Equal(1000m, payment.Amount);
+        Assert.Equal(200m, payment.CurrentDebt);
+        await AssertEveryPathAgrees(20);
+    }
+
+    [Fact]
+    public async Task PastCardPayment_CountsUntilItsCardSideIsSkipped()
+    {
+        var category = await AddCategory();
+        var checking = await AddChecking("Checking", 2000m);
+        var card = await AddCard("Visa", debt: 900m, limit: 3000m);
+        var payment = await AddTransfer(category.Id, checking.Id, card.Id, "Pay Visa", 500m, _today.AddDays(-2));
+
+        var summaries = await _projection.GetAllAccountProjectionSummariesAsync(30);
+        Assert.Equal(1500m, summaries[checking.Id].ProjectedBalance);
+        Assert.Equal(2600m, summaries[card.Id].ProjectedBalance);
+
+        await _projection.SkipProjectedItemAsync("Transfer", payment.Id, _today.AddDays(-2));
+        summaries = await _projection.GetAllAccountProjectionSummariesAsync(30);
+        Assert.Equal(2000m, summaries[checking.Id].ProjectedBalance);
+        Assert.Equal(2100m, summaries[card.Id].ProjectedBalance);
+        await AssertEveryPathAgrees(30);
+    }
+
+    [Fact]
+    public async Task NoLimitCard_SummaryBalanceMatchesTheRows()
     {
         var category = await AddCategory();
         var card = await AddCard("Charge card", debt: 4500m, limit: null);
-        await AddExpense(category.Id, card.Id, "Old charge", 250m, _today.AddDays(-1), "Monthly");
+        await AddExpense(category.Id, card.Id, "Late charge", 250m, _today.AddDays(-1), "");
 
         var rows = (await _projection.GetAccountProjectionAsync(card.Id, 60)).ToList();
         var summary = (await _projection.GetAllAccountProjectionSummariesAsync(60))[card.Id];
@@ -156,12 +268,13 @@ public class ProjectionLedgerConsistencyTests : IDisposable
         Assert.Equal(0m, summary.ProjectedBalance);
         Assert.Equal(rows[^1].RunningBalance, summary.ProjectedBalance);
         Assert.False(summary.WillOverdraft);
-        Assert.Equal(4500m, rows[0].CurrentDebt);
         Assert.Equal(4750m, rows[^1].CurrentDebt);
     }
 
+    // ---------------- Parity ----------------
+
     [Fact]
-    public async Task UserWithEveryAccountTypeAndLookbackOccurrences_EveryPathAgrees()
+    public async Task EveryAccountTypeWithPastDueSkippedAndMatchedItems_EveryPathAgrees()
     {
         var category = await AddCategory();
         var checking = await AddChecking("Checking", 2500m);
@@ -170,7 +283,7 @@ public class ProjectionLedgerConsistencyTests : IDisposable
         var card = await AddCard("Visa", debt: 800m, limit: 2000m);
         card.AccruesInterest = true;
         card.Apr = 24.99m;
-        var loan = new LoanAccount
+        await _unitOfWork.Accounts.AddAsync(new LoanAccount
         {
             Name = "Auto",
             LoanBalance = 3000m,
@@ -180,31 +293,38 @@ public class ProjectionLedgerConsistencyTests : IDisposable
             PaymentDay = _today.AddDays(4).Day,
             PaymentAccountId = checking.Id,
             IsActive = true
-        };
-        await _unitOfWork.Accounts.AddAsync(loan);
-        await _unitOfWork.SaveChangesAsync();
-
-        await AddExpense(category.Id, checking.Id, "Utilities", 140m, _today.AddDays(-5), "Monthly");
-        await AddExpense(category.Id, card.Id, "Dining", 60m, _today.AddDays(-6), "Weekly");
-        await AddIncome(category.Id, checking.Id, "Paycheck", 1800m, _today.AddDays(-4), "Biweekly");
-        await AddIncome(category.Id, savings.Id, "Side gig", 75m, _today.AddDays(-1), "Monthly");
-        await _unitOfWork.Transfers.AddAsync(new Transfer
-        {
-            Name = "Sweep",
-            Amount = 200m,
-            CategoryId = category.Id,
-            FromAccountId = checking.Id,
-            ToAccountId = savings.Id,
-            StartDate = _today.AddDays(-2),
-            Frequency = "Monthly",
-            IsActive = true
         });
         await _unitOfWork.SaveChangesAsync();
 
+        await AddExpense(category.Id, checking.Id, "Utilities", 140m, _today.AddDays(-5), "Monthly");
+        var phone = await AddExpense(category.Id, checking.Id, "Phone", 80m, _today.AddDays(-6), "Monthly");
+        await AddMatch(phone.Id, checking.Id, _today.AddDays(-6), -85m, MatchStatuses.Proposed);
+        var gym = await AddExpense(category.Id, checking.Id, "Gym", 40m, _today.AddDays(-2), "Monthly");
+        await _projection.SkipProjectedItemAsync("Expense", gym.Id, _today.AddDays(-2));
+        await AddExpense(category.Id, card.Id, "Dining", 60m, _today.AddDays(-6), "Weekly");
+        await AddIncome(category.Id, checking.Id, "Paycheck", 1800m, _today.AddDays(-4), "Biweekly");
+        await AddIncome(category.Id, savings.Id, "Side gig", 75m, _today.AddDays(-1), "Monthly");
+        await AddTransfer(category.Id, checking.Id, savings.Id, "Sweep", 200m, _today.AddDays(-2), "Monthly");
+        await AddDynamicPayment(category.Id, checking.Id, card.Id, "CurrentBalance", _today.AddDays(-3), "Monthly");
+
         await AssertEveryPathAgrees();
 
+        var checkingRows = (await _projection.GetAccountProjectionAsync(checking.Id, DaysAhead)).ToList();
+        var pastDue = checkingRows.Where(r => r.IsPastDue).Select(r => r.Description).ToList();
+        Assert.Contains("Utilities", pastDue);
+        Assert.Contains("Paycheck", pastDue);
+        Assert.Contains("Sweep", pastDue);
+        Assert.DoesNotContain("Phone", pastDue);
+        Assert.DoesNotContain("Gym", pastDue);
+
         var cashFlow = (await _projection.GetCashFlowProjectionAsync(DaysAhead)).ToList();
-        Assert.All(cashFlow, row => Assert.True(row.Date >= _today));
+        Assert.All(cashFlow, row => Assert.True(row.EffectiveDate >= _today));
+        Assert.All(cashFlow, row => Assert.Equal(row.Date < _today, row.IsPastDue));
+        var stored = (await _unitOfWork.Accounts.GetAllAsync()).Sum(a => a.Balance);
+        Assert.Equal(stored + cashFlow.Sum(r => r.Amount), cashFlow[^1].RunningBalance);
+        Assert.Equal(
+            checkingRows.Where(r => r.Type != "Initial").Sum(r => r.Amount),
+            cashFlow.Where(r => r.AccountName == "Checking").Sum(r => r.Amount));
     }
 
     /// <summary>
@@ -226,7 +346,10 @@ public class ProjectionLedgerConsistencyTests : IDisposable
 
             Assert.Equal("Initial", rows[0].Type);
             Assert.Equal(_today, rows[0].Date);
-            Assert.All(rows, row => Assert.True(row.Date >= _today));
+            Assert.All(rows, row => Assert.True(row.EffectiveDate >= _today));
+            Assert.All(rows, row => Assert.Equal(row.Date < _today, row.IsPastDue));
+            Assert.All(rows.Where(r => r.IsPastDue), row => Assert.Equal(_today, row.EffectiveDate));
+            Assert.Equal(rows.Select(r => r.EffectiveDate), rows.Select(r => r.EffectiveDate).OrderBy(d => d));
             Assert.Equal(
                 rows.Select(Key),
                 allRows.Where(row => row.AccountName == account.Name).Select(Key));
@@ -237,16 +360,17 @@ public class ProjectionLedgerConsistencyTests : IDisposable
             var tracks = account is not LoanAccount && (account is not CreditCardAccount card || card.CreditLimit.HasValue);
             var negative = tracks ? rows.Where(row => row.RunningBalance < 0).ToList() : new List<ProjectionItem>();
             Assert.Equal(negative.Count > 0, summary.WillOverdraft);
-            Assert.Equal(negative.FirstOrDefault()?.Date, summary.FirstOverdraftDate);
+            Assert.Equal(negative.FirstOrDefault()?.EffectiveDate, summary.FirstOverdraftDate);
             Assert.Equal(negative.FirstOrDefault()?.RunningBalance, summary.FirstOverdraftAmount);
             Assert.Equal(negative.Count > 0 ? negative.Min(row => row.RunningBalance) : null, summary.WorstOverdraftAmount);
+            Assert.True(summary.FirstOverdraftDate is null || summary.FirstOverdraftDate >= _today);
             Assert.Equal(summary.WillOverdraft, await _projection.WillAccountOverdraftAsync(account.Id, daysAhead));
             Assert.Equal(summary.FirstOverdraftDate, await _projection.GetNextOverdraftDateAsync(account.Id, daysAhead));
         }
     }
 
-    private static (DateTime, string, decimal, decimal, string) Key(ProjectionItem row) =>
-        (row.Date, row.Description, row.Amount, row.RunningBalance, row.Type);
+    private static (DateTime, DateTime, bool, string, decimal, decimal, string) Key(ProjectionItem row) =>
+        (row.Date, row.EffectiveDate, row.IsPastDue, row.Description, row.Amount, row.RunningBalance, row.Type);
 
     private async Task<Category> AddCategory()
     {
@@ -264,16 +388,24 @@ public class ProjectionLedgerConsistencyTests : IDisposable
         return account;
     }
 
-    private async Task<CreditCardAccount> AddCard(string name, decimal debt, decimal? limit)
+    private async Task<SavingsAccount> AddSavings(string name, decimal balance)
+    {
+        var account = new SavingsAccount { Name = name, Balance = balance, IsActive = true };
+        await _unitOfWork.Accounts.AddAsync(account);
+        await _unitOfWork.SaveChangesAsync();
+        return account;
+    }
+
+    private async Task<CreditCardAccount> AddCard(string name, decimal debt, decimal? limit, decimal? statementBalance = null, int statementDay = 1)
     {
         var account = new CreditCardAccount
         {
             Name = name,
             CurrentBalance = debt,
-            StatementBalance = debt,
+            StatementBalance = statementBalance ?? debt,
             CreditLimit = limit,
             Balance = limit.HasValue ? limit.Value - debt : 0m,
-            StatementDay = 1,
+            StatementDay = statementDay,
             PaymentDate = 15,
             IsActive = true
         };
@@ -282,9 +414,9 @@ public class ProjectionLedgerConsistencyTests : IDisposable
         return account;
     }
 
-    private async Task AddExpense(int categoryId, int accountId, string name, decimal amount, DateTime start, string frequency)
+    private async Task<Expense> AddExpense(int categoryId, int accountId, string name, decimal amount, DateTime start, string frequency)
     {
-        await _unitOfWork.Expenses.AddAsync(new Expense
+        var expense = new Expense
         {
             Name = name,
             Amount = amount,
@@ -293,8 +425,10 @@ public class ProjectionLedgerConsistencyTests : IDisposable
             StartDate = start,
             Frequency = frequency,
             IsActive = true
-        });
+        };
+        await _unitOfWork.Expenses.AddAsync(expense);
         await _unitOfWork.SaveChangesAsync();
+        return expense;
     }
 
     private async Task AddIncome(int categoryId, int accountId, string name, decimal amount, DateTime start, string frequency)
@@ -310,5 +444,68 @@ public class ProjectionLedgerConsistencyTests : IDisposable
             IsActive = true
         });
         await _unitOfWork.SaveChangesAsync();
+    }
+
+    private async Task<Transfer> AddTransfer(int categoryId, int fromId, int toId, string name, decimal amount, DateTime start, string frequency = "")
+    {
+        var transfer = new Transfer
+        {
+            Name = name,
+            Amount = amount,
+            CategoryId = categoryId,
+            FromAccountId = fromId,
+            ToAccountId = toId,
+            StartDate = start,
+            Frequency = frequency,
+            IsActive = true
+        };
+        await _unitOfWork.Transfers.AddAsync(transfer);
+        await _unitOfWork.SaveChangesAsync();
+        return transfer;
+    }
+
+    private async Task AddDynamicPayment(int categoryId, int fromId, int cardId, string type, DateTime start, string frequency = "")
+    {
+        await _unitOfWork.Transfers.AddAsync(new Transfer
+        {
+            Name = "Pay card",
+            CategoryId = categoryId,
+            FromAccountId = fromId,
+            ToAccountId = cardId,
+            StartDate = start,
+            Frequency = frequency,
+            UseDynamicAmount = true,
+            DynamicAmountType = type,
+            IsActive = true
+        });
+        await _unitOfWork.SaveChangesAsync();
+    }
+
+    private async Task AddMatch(int expenseId, int accountId, DateTime occurrence, decimal charge, string status)
+    {
+        var posted = DateOnly.FromDateTime(occurrence.AddDays(1));
+        var txn = new BankTransaction
+        {
+            ProviderTxnId = $"txn-{expenseId}-{status}",
+            ProviderAccountId = "acct",
+            AccountId = accountId,
+            PostedDate = posted,
+            Amount = charge,
+            Name = "BANK CHARGE"
+        };
+        _context.BankTransactions.Add(txn);
+        await _context.SaveChangesAsync();
+        _context.TransactionMatches.Add(new TransactionMatch
+        {
+            BankTransactionId = txn.Id,
+            ItemType = "Expense",
+            ItemId = expenseId,
+            OccurrenceDate = DateOnly.FromDateTime(occurrence),
+            MatchKind = "Name",
+            Status = status,
+            CreatedUtc = DateTime.UtcNow,
+            UpdatedUtc = DateTime.UtcNow
+        });
+        await _context.SaveChangesAsync();
     }
 }
