@@ -40,7 +40,7 @@ public class ApiOnboardingTests
         {
             "baseUrl", "apiBaseUrl", "app", "auth", "apiReference",
             "financialConnections", "dailyRoutine", "rulesOfEngagement", "quickStart", "links",
-            "spendReview"
+            "spendReview", "categoryAudit"
         })
         {
             Assert.True(root.TryGetProperty(name, out _), "missing " + name);
@@ -198,6 +198,8 @@ public class ApiOnboardingTests
         Assert.Contains("/feedback", quick);
         Assert.Contains("/spend-review", root.GetProperty("spendReview").GetRawText());
         Assert.Contains("/spend-review", root.GetProperty("dailyRoutine").GetRawText());
+        Assert.Contains("/bank-transactions/categories", root.GetProperty("categoryAudit").GetRawText());
+        Assert.Contains("/bank-transactions/categories", root.GetProperty("dailyRoutine").GetRawText());
 
         var markdown = await client.GetStringAsync("/api/v1/onboarding?format=markdown");
         var headings = markdown.Replace("\r\n", "\n").Split('\n').Where(line => line.StartsWith('#')).ToList();
@@ -226,7 +228,8 @@ public class ApiOnboardingTests
         {
             "## App", "## Auth", "## API reference", "## Financial connections",
             "## Daily routine", "## Rules of engagement", "## Quick start", "## Links",
-            "## Spend review"
+            "## Spend review",
+            "## Category audit"
         })
         {
             Assert.Contains(heading, markdown);

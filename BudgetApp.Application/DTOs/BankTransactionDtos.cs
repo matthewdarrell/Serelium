@@ -19,6 +19,51 @@ public sealed class IngestResult
     public int Unchanged { get; set; }
 }
 
+public sealed class BankTransactionCategoryQuery
+{
+    public DateOnly? From { get; init; }
+    public DateOnly? To { get; init; }
+    public int? AccountId { get; init; }
+    public bool IncludeExcluded { get; init; }
+}
+
+public sealed class BankTransactionCategoryAudit
+{
+    public DateOnly WindowStart { get; set; }
+    public DateOnly WindowEnd { get; set; }
+    public int CategoryCount { get; set; }
+    public decimal TotalSpend { get; set; }
+    public int TotalTransactionCount { get; set; }
+    public int UniqueMerchantCount { get; set; }
+    public List<BankTransactionCategoryGroup> Categories { get; set; } = [];
+}
+
+public sealed class BankTransactionCategoryGroup
+{
+    public string Category { get; set; } = "";
+    public string? CategoryPrimary { get; set; }
+    public string? CategoryDetailed { get; set; }
+    public decimal TotalSpend { get; set; }
+    public decimal MonthlyEquivalent { get; set; }
+    public int TransactionCount { get; set; }
+    public int UniqueMerchantCount { get; set; }
+    public bool IsCovered { get; set; }
+    public List<int> CoveredByExpenseIds { get; set; } = [];
+    public List<string> CoveredByExpenseNames { get; set; } = [];
+    public List<BankTransactionMerchantGroup> Merchants { get; set; } = [];
+}
+
+public sealed class BankTransactionMerchantGroup
+{
+    public string MerchantName { get; set; } = "";
+    public string SampleRawName { get; set; } = "";
+    public int TransactionCount { get; set; }
+    public decimal TotalSpend { get; set; }
+    public decimal AverageAmount { get; set; }
+    public DateOnly FirstSeen { get; set; }
+    public DateOnly LastSeen { get; set; }
+}
+
 public sealed class BankTransactionDto
 {
     public int Id { get; set; }

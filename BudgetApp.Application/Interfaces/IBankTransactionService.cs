@@ -12,5 +12,10 @@ public interface IBankTransactionService
         int? accountId,
         bool? pending,
         bool? matched,
-        int limit);
+        int limit,
+        string? category = null,
+        string? merchant = null,
+        int offset = 0);
+
+    Task<BankTransactionCategoryAudit> GetCategoryAuditAsync(BankTransactionCategoryQuery query);
 }

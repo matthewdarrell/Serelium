@@ -32,6 +32,11 @@ public static class OnboardingMarkdown
         sb.Append(doc.SpendReview.Findings).Append("\n\n");
         sb.Append(doc.SpendReview.Dismiss).Append("\n\n");
         sb.Append(doc.SpendReview.Apply).Append("\n\n");
+        sb.Append("## Category audit\n\n");
+        sb.Append(doc.CategoryAudit.When).Append("\n\n");
+        sb.Append(doc.CategoryAudit.Audit).Append("\n\n");
+        sb.Append(doc.CategoryAudit.DrillDown).Append("\n\n");
+        sb.Append(doc.CategoryAudit.Budget).Append("\n\n");
         sb.Append("baseUrl: ").Append(doc.BaseUrl).Append('\n');
         sb.Append("apiBaseUrl: ").Append(doc.ApiBaseUrl).Append("\n\n");
 

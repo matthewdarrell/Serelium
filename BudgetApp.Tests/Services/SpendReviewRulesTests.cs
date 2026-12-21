@@ -244,6 +244,31 @@ public class SpendReviewRulesTests
     }
 
     [Fact]
+    public void CategoryAndMerchantFilters_MatchLabelsRawValuesAndSubstrings()
+    {
+        Assert.True(SpendReviewRules.MatchesCategoryFilter(
+            "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT", "Restaurants"));
+        Assert.True(SpendReviewRules.MatchesCategoryFilter(
+            "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT", "food and drink restaurant"));
+        Assert.True(SpendReviewRules.MatchesCategoryFilter(
+            "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT", "FOOD_AND_DRINK"));
+        Assert.True(SpendReviewRules.MatchesCategoryFilter(null, null, "Uncategorized"));
+        Assert.True(SpendReviewRules.MatchesCategoryFilter("TRAVEL", "TRAVEL_FLIGHTS", null));
+        Assert.False(SpendReviewRules.MatchesCategoryFilter(
+            "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES", "Restaurants"));
+        Assert.False(SpendReviewRules.MatchesCategoryFilter(
+            "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES", "!!!"));
+
+        Assert.True(SpendReviewRules.MatchesMerchantFilter("Cheesecake Factory", "THE CHEESECAKE FACTORY 123", "cheesecake"));
+        Assert.True(SpendReviewRules.MatchesMerchantFilter(null, "SQ *BLUE BOTTLE", "blue bottle"));
+        Assert.True(SpendReviewRules.MatchesMerchantFilter("Target", "TARGET", " "));
+        Assert.False(SpendReviewRules.MatchesMerchantFilter("Target", "TARGET", "Walmart"));
+
+        Assert.Equal(42.50m, SpendReviewRules.OutflowSpend(-42.50m));
+        Assert.Equal(0m, SpendReviewRules.OutflowSpend(18m));
+    }
+
+    [Fact]
     public void ExpiredSnooze_IsNotActive()
     {
         var now = new DateTime(2026, 12, 20, 12, 0, 0, DateTimeKind.Utc);
