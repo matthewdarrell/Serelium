@@ -9,7 +9,7 @@ namespace BudgetApp.Web.Api.V1;
 /// </summary>
 public static class ApiVersionInfo
 {
-    public const string DocsVersion = "2026-12-21.5";
+    public const string DocsVersion = "2026-12-21.6";
 
     public const string DocsVersionHeader = "X-Serelium-Docs-Version";
     public const string AppVersionHeader = "X-Serelium-App-Version";
@@ -23,6 +23,20 @@ public static class ApiVersionInfo
     /// <summary>Newest first. The first row is the current docs release.</summary>
     public static IReadOnlyList<DocsChangelogEntry> Changelog { get; } =
     [
+        new()
+        {
+            Version = "2026-12-21.6",
+            Date = "2026-12-21",
+            Summary = "Projection rows, summaries, projected balances, and overdraft checks now read one ledger that starts today, so they agree to the cent.",
+            NewEndpoints = [],
+            WorkflowChanges =
+            [
+                "GET /api/v1/projections/accounts and /projections/accounts/{id} start with the Initial row dated UTC today at the stored balance. They no longer list or re-apply occurrences from the previous 7 days, which are already in the stored balance. Before this release the rows ran low by the net of that week (for example a bill paid 3 days ago was subtracted again) while /projections/summaries was correct.",
+                "GET /api/v1/projections/summaries is read off those same rows: projectedBalance is the last row's runningBalance, and the first and worst overdraft are the first and lowest rows below zero. An account already below zero today is now flagged with firstOverdraftDate today. A credit card with no limit reports projectedBalance 0, the same as its rows and /balance.",
+                "GET /api/v1/projections/accounts/{id}/overdraft returns the summary's willOverdraft (the running balance goes below zero at any point in the window, not only at the end) and its firstOverdraftDate as nextOverdraftDate. /projections/cash-flow also starts today.",
+                "A dynamic credit-card payment no longer counts a charge or payment from the previous 7 days on top of the stored currentBalance."
+            ]
+        },
         new()
         {
             Version = "2026-12-21.5",
