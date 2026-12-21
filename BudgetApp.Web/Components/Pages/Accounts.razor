@@ -4,6 +4,7 @@
 @using BudgetApp.Core.Interfaces
 @using BudgetApp.Application.DTOs
 @using BudgetApp.Application.Services
+@using BudgetApp.Core.Common
 @using Microsoft.JSInterop
 @inject IAccountService AccountService
 @inject IProjectionService ProjectionService
@@ -231,6 +232,57 @@
                                     </div>
                                 </div>
                             </div>
+                            <div class="mb-3 form-check form-switch">
+                                <InputCheckbox class="form-check-input" id="cardAccruesInterest" @bind-Value="creditCardEdit.AccruesInterest" />
+                                <label class="form-check-label" for="cardAccruesInterest">Carries a balance (accrues interest)</label>
+                                <div class="form-text">Leave off for a card you pay in full every month. Off means no interest, even with an APR.</div>
+                            </div>
+                            @if (creditCardEdit.AccruesInterest)
+                            {
+                                <div class="row">
+                                    <div class="col-md-4">
+                                        <div class="mb-3">
+                                            <label class="form-label">Interest Rate (APR)</label>
+                                            <InputNumber class="form-control" @bind-Value="creditCardEdit.Apr" step="0.01" min="0" max="100" />
+                                            <div class="form-text">Annual percent. 24.99 means 24.99%.</div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div class="mb-3">
+                                            <label class="form-label">Interest Posting Day</label>
+                                            <InputNumber class="form-control" @bind-Value="creditCardEdit.InterestPostingDay" min="1" max="31" />
+                                            <div class="form-text">Optional. Blank uses the statement day. 31 posts on the last day of short months.</div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div class="mb-3">
+                                            <label class="form-label">Promo APR Ends</label>
+                                            <InputDate class="form-control" @bind-Value="creditCardEdit.PromoAprEndDate" />
+                                            <div class="form-text">Optional. No interest through this date.</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        }
+
+                        @if (editingAccount is IInterestBearingDeposit depositEdit)
+                        {
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label class="form-label">Interest Rate (APY)</label>
+                                        <InputNumber class="form-control" @bind-Value="depositEdit.Apy" step="0.01" min="0" max="100" />
+                                        <div class="form-text">Optional annual percent yield. 4.00 means 4.00%. Blank or 0 earns no interest.</div>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label class="form-label">Interest Posting Day</label>
+                                        <InputNumber class="form-control" @bind-Value="depositEdit.InterestPostingDay" min="1" max="31" />
+                                        <div class="form-text">Optional. Blank posts on the last day of the month.</div>
+                                    </div>
+                                </div>
+                            </div>
                         }
 
                         @if (editingAccount is LoanAccount loanEdit)
@@ -454,6 +506,7 @@
                 <div class="entity-card-main">
                     <div class="entity-card-title">
                         @account.Name
+                        @RenderInterestBadge(account)
                         @if (!account.IsActive)
                         {
                             <span class="badge bg-secondary ms-1">Inactive</span>
@@ -510,6 +563,7 @@
                 <div class="entity-card-main">
                     <div class="entity-card-title">
                         @creditCard.Name
+                        @RenderInterestBadge(creditCard)
                         @if (HasStatementBalanceMismatch(creditCard))
                         {
                             <span class="badge bg-warning ms-1">Mismatch</span>
@@ -576,6 +630,7 @@
                         <tr>
                             <td>
                                 <strong>@account.Name</strong>
+                                @RenderInterestBadge(account)
                                 @if (!string.IsNullOrEmpty(account.Description))
                                 {
                                     <br /><small class="text-muted">@account.Description</small>
@@ -664,6 +719,7 @@
                         <tr>
                             <td>
                                 <strong>@creditCard.Name</strong>
+                                @RenderInterestBadge(creditCard)
                                 @if (HasStatementBalanceMismatch(creditCard))
                                 {
                                     <span class="badge bg-warning ms-2"
@@ -889,6 +945,24 @@
         return creditCard.StatementBalance > creditCard.CurrentBalance;
     }
 
+    private RenderFragment RenderInterestBadge(Account account) => __builder =>
+    {
+        var label = InterestBadgeText(account);
+        if (label != null)
+        {
+            <span class="badge bg-light text-dark border ms-1" title="Projected interest is included in this account's forecast">@label</span>
+        }
+    };
+
+    internal static string? InterestBadgeText(Account account) => account switch
+    {
+        CreditCardAccount card when InterestAccrualCalculator.EffectiveCardPostingDay(
+            card.AccruesInterest, card.Apr, card.InterestPostingDay, card.StatementDay) != null
+            => $"{card.Apr!.Value:0.##}% APR",
+        IInterestBearingDeposit deposit when deposit.Apy is > 0 => $"{deposit.Apy!.Value:0.##}% APY",
+        _ => null
+    };
+
     private void ShowAddModal()
     {
         isEditMode = false;
@@ -1007,6 +1081,21 @@
                 AccountBalanceRules.ApplyLoanBalanceSemantics(loanToSave);
             }
 
+            if (editingAccount is CreditCardAccount cardToSave)
+            {
+                if (cardToSave.PromoAprEndDate.HasValue)
+                    cardToSave.PromoAprEndDate = DateTime.SpecifyKind(cardToSave.PromoAprEndDate.Value.Date, DateTimeKind.Utc);
+                accountFormError = InterestAccrualCalculator.ValidateRate(cardToSave.Apr, "APR")
+                    ?? InterestAccrualCalculator.ValidatePostingDay(cardToSave.InterestPostingDay);
+            }
+            else if (editingAccount is IInterestBearingDeposit depositToSave)
+            {
+                accountFormError = InterestAccrualCalculator.ValidateRate(depositToSave.Apy, "APY")
+                    ?? InterestAccrualCalculator.ValidatePostingDay(depositToSave.InterestPostingDay);
+            }
+            if (accountFormError != null)
+                return;
+
             if (isEditMode && editingAccount.Id > 0)
             {
                 await AccountService.UpdateAccountAsync(editingAccount);
@@ -1026,6 +1115,16 @@
                     newCreditCard.CurrentBalance = 0;
                     newCreditCard.PaymentDate = editCreditCard.PaymentDate;
                     newCreditCard.StatementDay = editCreditCard.StatementDay;
+                    newCreditCard.AccruesInterest = editCreditCard.AccruesInterest;
+                    newCreditCard.Apr = editCreditCard.Apr;
+                    newCreditCard.InterestPostingDay = editCreditCard.InterestPostingDay;
+                    newCreditCard.PromoAprEndDate = editCreditCard.PromoAprEndDate;
+                }
+
+                if (newAccount is IInterestBearingDeposit newDeposit && editingAccount is IInterestBearingDeposit editDeposit)
+                {
+                    newDeposit.Apy = editDeposit.Apy;
+                    newDeposit.InterestPostingDay = editDeposit.InterestPostingDay;
                 }
 
                 if (newAccount is LoanAccount newLoan && editingAccount is LoanAccount editLoan)

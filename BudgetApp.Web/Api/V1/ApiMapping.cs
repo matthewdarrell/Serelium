@@ -67,6 +67,19 @@ internal static class ApiMapping
             response.FlexibleRemaining = card.FlexibleRemaining;
             response.PaymentsPending = card.PaymentsPending;
             response.AvailableCredit = card.AvailableCredit;
+            response.AccruesInterest = card.AccruesInterest;
+            response.Apr = card.Apr;
+            response.InterestPostingDay = card.InterestPostingDay;
+            response.PromoAprEndDate = card.PromoAprEndDate;
+            response.EffectiveInterestPostingDay = InterestAccrualCalculator.EffectiveCardPostingDay(
+                card.AccruesInterest, card.Apr, card.InterestPostingDay, card.StatementDay);
+        }
+        else if (account is IInterestBearingDeposit deposit)
+        {
+            response.Apy = deposit.Apy;
+            response.InterestPostingDay = deposit.InterestPostingDay;
+            response.EffectiveInterestPostingDay = InterestAccrualCalculator.EffectiveDepositPostingDay(
+                deposit.Apy, deposit.InterestPostingDay);
         }
         else if (account is LoanAccount loan)
         {
@@ -197,14 +210,29 @@ internal static class ApiMapping
         PaysOff = totals.PaysOff
     };
 
-    public static Account BuildAccount(AccountWriteRequest request, int id = 0)
+    /// <param name="existing">The stored account, for PUT. Interest fields the body omits keep their stored value.</param>
+    /// <param name="keepInterestFieldsWhenNull">
+    /// PUT passes true. PATCH passes false so an explicit null clears a nullable interest field.
+    /// </param>
+    public static Account BuildAccount(
+        AccountWriteRequest request,
+        int id = 0,
+        Account? existing = null,
+        bool keepInterestFieldsWhenNull = true)
     {
         var type = CanonicalAccountType(request.Type)
             ?? throw new InvalidOperationException("Type must be Checking, Savings, CreditCard, or Loan.");
 
+        var storedCard = keepInterestFieldsWhenNull ? existing as CreditCardAccount : null;
+        var storedDeposit = keepInterestFieldsWhenNull ? existing as IInterestBearingDeposit : null;
+
         Account account = type switch
         {
-            "Savings" => new SavingsAccount(),
+            "Savings" => new SavingsAccount
+            {
+                Apy = request.Apy ?? storedDeposit?.Apy,
+                InterestPostingDay = request.InterestPostingDay ?? storedDeposit?.InterestPostingDay
+            },
             "CreditCard" => new CreditCardAccount
             {
                 CreditLimit = request.CreditLimit,
@@ -216,7 +244,11 @@ internal static class ApiMapping
                 AutoPay = request.AutoPay,
                 FixedRemaining = request.FixedRemaining,
                 FlexibleRemaining = request.FlexibleRemaining,
-                PaymentsPending = request.PaymentsPending
+                PaymentsPending = request.PaymentsPending,
+                AccruesInterest = request.AccruesInterest ?? storedCard?.AccruesInterest ?? false,
+                Apr = request.Apr ?? storedCard?.Apr,
+                InterestPostingDay = request.InterestPostingDay ?? storedCard?.InterestPostingDay,
+                PromoAprEndDate = ToUtc(request.PromoAprEndDate?.Date) ?? storedCard?.PromoAprEndDate
             },
             "Loan" => new LoanAccount
             {
@@ -233,7 +265,11 @@ internal static class ApiMapping
                 BalanceAsOfDate = ToUtc(request.BalanceAsOfDate),
                 InterestMethod = BudgetApp.Application.Interfaces.LoanInterestMethods.Canonical(request.InterestMethod)
             },
-            _ => new CheckingAccount()
+            _ => new CheckingAccount
+            {
+                Apy = request.Apy ?? storedDeposit?.Apy,
+                InterestPostingDay = request.InterestPostingDay ?? storedDeposit?.InterestPostingDay
+            }
         };
 
         account.Id = id;
@@ -347,6 +383,15 @@ internal static class ApiMapping
             request.FixedRemaining = card.FixedRemaining;
             request.FlexibleRemaining = card.FlexibleRemaining;
             request.PaymentsPending = card.PaymentsPending;
+            request.AccruesInterest = card.AccruesInterest;
+            request.Apr = card.Apr;
+            request.InterestPostingDay = card.InterestPostingDay;
+            request.PromoAprEndDate = card.PromoAprEndDate;
+        }
+        else if (account is IInterestBearingDeposit deposit)
+        {
+            request.Apy = deposit.Apy;
+            request.InterestPostingDay = deposit.InterestPostingDay;
         }
         else if (account is LoanAccount loan)
         {

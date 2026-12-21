@@ -28,7 +28,13 @@ public static class OnboardingCatalog
         "maturityDate: date? year 1970-2200 (optional; on or after the first payment; the payment on this date is the last one and equals remaining principal plus that period's interest; not a plan-overlay field). " +
         "accruedInterest: decimal? >= 0 (interest already earned on the principal; not a plan-overlay field). " +
         "balanceAsOfDate: date? year 1970-2200 (when accruedInterest was measured; not a plan-overlay field). " +
-        "interestMethod: string? Monthly or DailySimple (null or Monthly = APR/12 each period; DailySimple = actual/actual, each day 1/365 or 1/366 of its calendar year; not a plan-overlay field).";
+        "interestMethod: string? Monthly or DailySimple (null or Monthly = APR/12 each period; DailySimple = actual/actual, each day 1/365 or 1/366 of its calendar year; not a plan-overlay field). " +
+        "apy: decimal? 0-100 (Checking or Savings; percent, 4.00 = 4.00% APY; null or 0 earns nothing). " +
+        "accruesInterest: bool? (CreditCard; default false = paid in full, no interest even when apr is set). " +
+        "apr: decimal? 0-100 (CreditCard; percent, 24.99 = 24.99% APR; used only when accruesInterest is true). " +
+        "interestPostingDay: int? 1-31 (Checking, Savings, or CreditCard; clamped to month-end; null = last day of the month for a deposit, statementDay for a card). " +
+        "promoAprEndDate: date? (CreditCard; no interest accrues on or before this date). " +
+        "The five interest fields are plan-overlay fields. PUT keeps their stored values when omitted.";
 
     private const string ExpenseBody =
         "name: string required max 100. description: string? max 500. amount: decimal (positive magnitude). startDate: date required. endDate: date?. " +
@@ -133,7 +139,7 @@ public static class OnboardingCatalog
                 "403 ProblemDetails."),
 
             R("GET", "/accounts",
-                "Every account in the workspace: checking, savings, credit card, and loan.",
+                "Every account in the workspace: checking, savings, credit card, and loan. Interest fields: apy and interestPostingDay on checking/savings; accruesInterest, apr, interestPostingDay, and promoAprEndDate on cards; effectiveInterestPostingDay is the day interest actually posts, or null when the account accrues none.",
                 "none",
                 "none",
                 "200 account array."),
@@ -148,12 +154,12 @@ public static class OnboardingCatalog
                 AccountBody,
                 "201 account and Location. 400 if type is unknown or paymentAccountId is missing."),
             R("PUT", "/accounts/{id}",
-                "Replace editable account fields. Type cannot change. Card balance is rewritten to available credit. Loan balance is rewritten to -loanBalance.",
+                "Replace editable account fields. Type cannot change. Card balance is rewritten to available credit. Loan balance is rewritten to -loanBalance. Omitted interest fields (apy, accruesInterest, apr, interestPostingDay, promoAprEndDate) keep their stored values; send apy or apr 0, or accruesInterest false, to stop interest.",
                 "none",
                 AccountBody,
                 "200 account, 404, or 400."),
             R("PATCH", "/accounts/{id}",
-                "Change only JSON properties that are present. Explicit null clears a nullable field. Type cannot change. A plan-context body that includes originalAmount, startDate, accruedInterest, balanceAsOfDate, interestMethod, firstPaymentDate, or maturityDate is 400: set those on the real loan.",
+                "Change only JSON properties that are present. Explicit null clears a nullable field (including apy, apr, interestPostingDay, and promoAprEndDate; accruesInterest cannot be null). Type cannot change. A plan-context body that includes originalAmount, startDate, accruedInterest, balanceAsOfDate, interestMethod, firstPaymentDate, or maturityDate is 400: set those on the real loan.",
                 "none",
                 "Any subset of the POST body. See gotchas for nulls.",
                 "200 account, 404, or 400."),
@@ -276,17 +282,17 @@ public static class OnboardingCatalog
             R("DELETE", "/plans/{id}", "Delete a plan and its overrides. The real budget stays.", "none", "none", "204, or 404."),
 
             R("GET", "/projections/summaries",
-                "Per-account projection summary: projected balance, willOverdraft, first and worst dip.",
+                "Per-account projection summary: projected balance, willOverdraft, first and worst dip, projectedInterestEarned (checking/savings APY credits), and projectedInterestCharged (credit-card APR charges).",
                 "daysAhead: int 1-3650, default 365.",
                 "none",
                 "200 summary map."),
             R("GET", "/projections/accounts",
-                "Day-by-day projection rows for every account.",
+                "Day-by-day projection rows for every account. Interest postings are rows with type Interest: positive on checking/savings, a charge on a credit card.",
                 "daysAhead: int 1-3650, default 365.",
                 "none",
                 "200 rows."),
             R("GET", "/projections/accounts/{id}",
-                "Day-by-day projection for one account.",
+                "Day-by-day projection for one account. Interest postings are rows with type Interest (description Interest earned or Interest charge). They cannot be skipped or locked.",
                 "daysAhead: int 1-3650, default 365.",
                 "none",
                 "200 rows, or 404."),

@@ -153,7 +153,8 @@ public static class BudgetApiEndpoints
 
             var created = await service.CreateAccountAsync(ApiMapping.BuildAccount(request));
             return Results.Created($"{http.Request.PathBase}/api/v1/accounts/{created.Id}", ApiMapping.Account(created));
-        }).WithName("CreateAccount");
+        }).WithName("CreateAccount")
+          .WithSummary("Create an account. Checking/Savings may set apy (percent, 4.00 = 4.00%) and interestPostingDay. CreditCard may set accruesInterest (default false), apr (percent), interestPostingDay, and promoAprEndDate.");
 
         accounts.MapPut("/{id:int}", async (int id, AccountWriteRequest request, IAccountService service) =>
         {
@@ -169,9 +170,10 @@ public static class BudgetApiEndpoints
             if (problem != null)
                 return problem;
 
-            var updated = await service.UpdateAccountAsync(ApiMapping.BuildAccount(request, id));
+            var updated = await service.UpdateAccountAsync(ApiMapping.BuildAccount(request, id, existing));
             return Results.Ok(ApiMapping.Account(updated));
-        }).WithName("UpdateAccount");
+        }).WithName("UpdateAccount")
+          .WithSummary("Replace an account. Type cannot change. apy, accruesInterest, apr, interestPostingDay, and promoAprEndDate keep their stored values when omitted; send apy or apr 0 (or accruesInterest false) to stop interest, or PATCH null to clear.");
 
         accounts.MapPut("/{id:int}/balance", async (int id, UpdateBalanceRequest request, IAccountService service, IPlanContextService plans) =>
         {
@@ -277,11 +279,11 @@ public static class BudgetApiEndpoints
             if (problem != null)
                 return problem;
 
-            var updated = await service.UpdateAccountAsync(ApiMapping.BuildAccount(merged, id));
+            var updated = await service.UpdateAccountAsync(ApiMapping.BuildAccount(merged, id, existing, keepInterestFieldsWhenNull: false));
             return Results.Ok(ApiMapping.Account(updated));
         })
             .WithName("PatchAccount")
-            .WithSummary("Partial update. Only properties present in the JSON body change. Explicit null clears a nullable field. Type cannot change. In a plan, originalAmount, startDate, accruedInterest, balanceAsOfDate, interestMethod, firstPaymentDate, and maturityDate are rejected: set them on the real loan.");
+            .WithSummary("Partial update. Only properties present in the JSON body change. Explicit null clears a nullable field. Type cannot change. In a plan, originalAmount, startDate, accruedInterest, balanceAsOfDate, interestMethod, firstPaymentDate, and maturityDate are rejected: set them on the real loan. apy, apr, accruesInterest, interestPostingDay, and promoAprEndDate are plan-overlay fields.");
     }
 
     private static void MapLoans(RouteGroupBuilder api)
@@ -1151,7 +1153,7 @@ public static class BudgetApiEndpoints
     private static readonly string[] AccountNonNullable =
     [
         "name", "type", "balance", "isActive", "currentBalance", "statementBalance",
-        "paymentDate", "statementDay", "autoPay", "fixedRemaining", "flexibleRemaining",
+        "paymentDate", "statementDay", "autoPay", "fixedRemaining", "flexibleRemaining", "accruesInterest",
         "paymentsPending", "loanBalance", "monthlyPayment", "interestRate", "loanPaymentDay"
     ];
 

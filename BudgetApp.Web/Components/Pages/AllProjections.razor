@@ -78,6 +78,7 @@
                             "Expense" => "",
                             "Income" => "table-success",
                             "Transfer" => "table-info",
+                            "Interest" => item.Amount >= 0 ? "table-success" : "table-danger",
                             _ => ""
                         };
 
@@ -227,6 +228,7 @@
             "Expense" => "danger",
             "Income" => "success",
             "Transfer" => "info",
+            "Interest" => "primary",
             _ => "secondary"
         };
     }
