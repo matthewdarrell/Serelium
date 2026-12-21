@@ -24,6 +24,12 @@ public class ProjectionItem
     // Per-side amount lock (Transfer occurrences only)
     public bool IsLocked { get; set; }
     public decimal? LockedAmount { get; set; }
+
+    // Date is the scheduled occurrence date (the key for skip, lock, and matching). A past-due
+    // occurrence from the look-back week that is not skipped or bank-matched has not posted yet,
+    // so the balance walk applies it on today: EffectiveDate is today and IsPastDue is true.
+    public DateTime EffectiveDate { get; set; }
+    public bool IsPastDue { get; set; }
 }
 
 public class AccountProjectionSummary

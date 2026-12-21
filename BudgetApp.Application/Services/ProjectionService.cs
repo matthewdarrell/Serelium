@@ -24,17 +24,29 @@ public class ProjectionService : IProjectionService
     {
     }
 
-    // Occurrences are generated from this many days before today so a dynamic card payment
-    // can see a statement close that already happened. Stored balances are as of today, so
-    // nothing dated before today is ever applied to a balance.
+    // Occurrences are generated from this many days before today. The buffer keeps a bill that
+    // is a few days late: a look-back occurrence that is not skipped and has no applied or
+    // proposed bank match has not posted yet, so it is applied on today (see EffectiveDate).
+    // A skipped or matched one is already in the stored balance and is never generated.
+    // The window also lets a dynamic card payment see a statement close that already happened.
     private const int StatementLookbackDays = 7;
+
+    /// <summary>
+    /// The day the balance walk applies an occurrence. Stored balances are as of today, so a
+    /// still-expected look-back occurrence lands on today. A look-back statement close keeps
+    /// its date: it only re-snapshots the card statement before today's activity.
+    /// </summary>
+    private static DateTime EffectiveDate(Transaction transaction, DateTime today) =>
+        transaction.TransactionType != "StatementClose" && transaction.TransactionDate.Date < today
+            ? today
+            : transaction.TransactionDate;
 
     public async Task<IEnumerable<ProjectionItem>> GetAllAccountsProjectionAsync(int daysAhead = 365)
     {
         var ledgers = await BuildAllAccountLedgersAsync(daysAhead);
         return ledgers.Values
             .SelectMany(ledger => ledger.Rows)
-            .OrderBy(p => p.Date)
+            .OrderBy(p => p.EffectiveDate)
             .ThenBy(p => p.AccountName);
     }
 
@@ -57,8 +69,9 @@ public class ProjectionService : IProjectionService
 
         // Statement closes are $0 markers for the card simulation, not cash movements.
         foreach (var transaction in allProjectedTransactions
-            .Where(t => t.TransactionType != "StatementClose" && t.TransactionDate >= today)
-            .OrderBy(t => t.TransactionDate))
+            .Where(t => t.TransactionType != "StatementClose")
+            .OrderBy(t => EffectiveDate(t, today))
+            .ThenBy(t => t.TransactionDate))
         {
             totalBalance += transaction.Amount;
 
@@ -67,6 +80,8 @@ public class ProjectionService : IProjectionService
             projectionItems.Add(new ProjectionItem
             {
                 Date = transaction.TransactionDate,
+                EffectiveDate = EffectiveDate(transaction, today),
+                IsPastDue = transaction.TransactionDate.Date < today,
                 Description = transaction.Description,
                 Amount = transaction.Amount,
                 RunningBalance = totalBalance,
@@ -121,15 +136,12 @@ public class ProjectionService : IProjectionService
 
     /// <summary>
     /// The one per-account walk behind the projection rows, the summaries, the projected balance,
-    /// and the overdraft checks. It starts on today with the stored balance and applies only
-    /// occurrences dated today or later: anything earlier is already in the stored balance.
+    /// and the overdraft checks. It starts on today with the stored balance. Still-expected
+    /// look-back occurrences follow as past-due rows applied on today, then future occurrences.
     /// </summary>
     private List<ProjectionItem> BuildLedgerRows(Account account, IEnumerable<Transaction> accountTransactions, DateTime today, IList<RecurringItemException> exceptions)
     {
-        var ordered = accountTransactions
-            .OrderBy(t => t.TransactionDate)
-            .ThenBy(t => SameDayOrder(t.TransactionType))
-            .ToList();
+        var ordered = OrderForWalk(accountTransactions, today);
 
         var previousRow = CreateInitialRow(account, today);
 
@@ -141,15 +153,26 @@ public class ProjectionService : IProjectionService
         }
 
         var rows = new List<ProjectionItem> { previousRow };
-        foreach (var transaction in ordered.Where(t => t.TransactionDate >= today))
+        foreach (var transaction in ordered.Where(t => EffectiveDate(t, today) >= today))
         {
             var newRow = CalculateNewRow(previousRow, transaction, account, exceptions);
+            newRow.EffectiveDate = EffectiveDate(transaction, today);
+            newRow.IsPastDue = transaction.TransactionDate.Date < today;
             rows.Add(newRow);
             previousRow = newRow;
         }
 
         return rows;
     }
+
+    // Effective date, then statement close / items / interest, then scheduled date so past-due
+    // rows keep their original order.
+    private static List<Transaction> OrderForWalk(IEnumerable<Transaction> transactions, DateTime today) =>
+        transactions
+            .OrderBy(t => EffectiveDate(t, today))
+            .ThenBy(t => SameDayOrder(t.TransactionType))
+            .ThenBy(t => t.TransactionDate)
+            .ToList();
 
     /// <summary>
     /// Reads the overdraft fields straight off the ledger rows, including the starting row, so an
@@ -176,14 +199,14 @@ public class ProjectionService : IProjectionService
             {
                 if (firstOverdraftDate == null)
                 {
-                    firstOverdraftDate = row.Date;
+                    firstOverdraftDate = row.EffectiveDate;
                     firstOverdraftAmount = row.RunningBalance;
                 }
 
                 if (worstOverdraftAmount == null || row.RunningBalance < worstOverdraftAmount)
                 {
                     worstOverdraftAmount = row.RunningBalance;
-                    worstOverdraftDate = row.Date;
+                    worstOverdraftDate = row.EffectiveDate;
                 }
             }
         }
@@ -253,6 +276,7 @@ public class ProjectionService : IProjectionService
         var initialRow = new ProjectionItem
         {
             Date = date,
+            EffectiveDate = date,
             Description = "Starting Balance",
             Amount = 0,
             Type = "Initial",
@@ -403,6 +427,7 @@ public class ProjectionService : IProjectionService
             .Select(t => new ProjectionItem
             {
                 Date = t.TransactionDate,
+                EffectiveDate = t.TransactionDate,
                 Description = t.Description,
                 Amount = t.Amount,
                 RunningBalance = 0, // Not relevant for this view
@@ -449,6 +474,16 @@ public class ProjectionService : IProjectionService
         // Load all active recurring item exceptions for filtering (real-budget exceptions inherited in plan context)
         var exceptions = (await LoadMergedExceptionsAsync()).ToList();
 
+        // An applied or proposed bank match means the charge has posted and is in the stored
+        // balance. An applied match also leaves a skip; a proposed one (amount differs, awaiting
+        // review) does not, so it is excluded here. Rejecting or undoing it brings the occurrence back.
+        var matchedExpenseOccurrences = expenses.Count == 0
+            ? new HashSet<(int, DateOnly)>()
+            : (await _unitOfWork.TransactionMatches.GetAllNoTrackingAsync())
+                .Where(m => m.ItemType == "Expense" && MatchStatuses.IsActive(m.Status))
+                .Select(m => (m.ItemId, m.OccurrenceDate))
+                .ToHashSet();
+
         // Generate expense transactions
         foreach (var expense in expenses)
         {
@@ -460,6 +495,9 @@ public class ProjectionService : IProjectionService
             {
                 // Skip if this occurrence is marked as an exception
                 if (exceptions.Any(e => e.ItemType == "Expense" && e.ItemId == expense.Id && e.SkipDate.Date == date.Date))
+                    continue;
+
+                if (matchedExpenseOccurrences.Contains((expense.Id, DateOnly.FromDateTime(date))))
                     continue;
 
                 projectedTransactions.Add(new Transaction
@@ -693,13 +731,11 @@ public class ProjectionService : IProjectionService
             }
         }
 
-        // NOW calculate dynamic transfer amounts using running balances
-        // Sort all transactions by date first
+        // NOW calculate dynamic transfer amounts using running balances, walking in the same
+        // order as the ledger: a still-expected look-back occurrence is applied on today.
         // Statement closes sort BEFORE other transactions on the same day
-        var sortedTransactions = projectedTransactions
-            .OrderBy(t => t.TransactionDate)
-            .ThenBy(t => SameDayOrder(t.TransactionType))
-            .ToList();
+        var today = DateTime.UtcNow.Date;
+        var sortedTransactions = OrderForWalk(projectedTransactions, today);
 
         // Track running balances for each credit card
         var creditCardStates = new Dictionary<int, (decimal debt, decimal statement)>();
@@ -708,8 +744,8 @@ public class ProjectionService : IProjectionService
             creditCardStates[card.Id] = (card.CurrentBalance, card.StatementBalance);
         }
 
-        // Stored balances are as of today. Card state and interest move only from today on;
-        // interest accrues through endDate. Each day closes after every transaction dated that day has been applied, so
+        // Stored balances are as of today. Card state and interest move only from today on
+        // (past-due occurrences arrive on today); interest accrues through endDate. Each day closes after every transaction dated that day has been applied, so
         // accrual uses the ending daily balance and sees dynamic card payments. A posting
         // lands at the end of its day and feeds the card state before later dynamic payments.
         var balancesAsOf = DateTime.UtcNow.Date > startDate.Date ? DateTime.UtcNow.Date : startDate.Date;
@@ -752,7 +788,7 @@ public class ProjectionService : IProjectionService
         foreach (var transaction in sortedTransactions)
         {
             if (interest.Count > 0)
-                CloseInterestDaysBefore(transaction.TransactionDate.Date);
+                CloseInterestDaysBefore(EffectiveDate(transaction, today).Date);
 
             // Handle statement close events - snapshot current debt as statement balance
             if (transaction.TransactionType == "StatementClose" &&
@@ -825,11 +861,9 @@ public class ProjectionService : IProjectionService
                 }
             }
 
-            // Update credit card running balances for next transaction. A look-back occurrence is
-            // already in the stored CurrentBalance, so applying it again would double-count it.
-            if (transaction.AccountId.HasValue
-                && transaction.TransactionDate.Date >= balancesAsOf
-                && creditCardStates.ContainsKey(transaction.AccountId.Value))
+            // Update credit card running balances for next transaction. Skipped and bank-matched
+            // look-back occurrences were never generated, so nothing here is already in CurrentBalance.
+            if (transaction.AccountId.HasValue && creditCardStates.ContainsKey(transaction.AccountId.Value))
             {
                 var (debt, statement) = creditCardStates[transaction.AccountId.Value];
 
@@ -848,7 +882,7 @@ public class ProjectionService : IProjectionService
 
             if (transaction.AccountId is int interestAccountId
                 && transaction.TransactionType != "StatementClose"
-                && transaction.TransactionDate.Date >= balancesAsOf
+                && EffectiveDate(transaction, today).Date >= balancesAsOf
                 && interest.TryGetValue(interestAccountId, out var accrual))
             {
                 // Deposit: cash moves with the amount. Card: debt moves opposite the amount.

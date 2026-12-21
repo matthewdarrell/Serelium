@@ -9,7 +9,7 @@ namespace BudgetApp.Web.Api.V1;
 /// </summary>
 public static class ApiVersionInfo
 {
-    public const string DocsVersion = "2026-12-21.6";
+    public const string DocsVersion = "2026-12-21.7";
 
     public const string DocsVersionHeader = "X-Serelium-Docs-Version";
     public const string AppVersionHeader = "X-Serelium-App-Version";
@@ -23,6 +23,20 @@ public static class ApiVersionInfo
     /// <summary>Newest first. The first row is the current docs release.</summary>
     public static IReadOnlyList<DocsChangelogEntry> Changelog { get; } =
     [
+        new()
+        {
+            Version = "2026-12-21.7",
+            Date = "2026-12-21",
+            Summary = "Charges from the past 7 days that are not skipped or bank-matched count again as past-due rows applied on today, so a late bill is not dropped from the forecast. Every projection endpoint still agrees to the cent.",
+            NewEndpoints = [],
+            WorkflowChanges =
+            [
+                "Projection rows add isPastDue and effectiveDate. An expense, income, or transfer side dated today-7 through today-1 that is not skipped and has no applied or proposed bank match is listed right after the Initial row with isPastDue true, date kept at the scheduled day, and effectiveDate today. Every other row has effectiveDate equal to date. Release 2026-12-21.6 dropped those occurrences; they were expected but not yet posted, so it under-counted late bills.",
+                "GET /api/v1/projections/summaries, /balance, /overdraft, /forecast/overdrafts, and /cash-flow apply past-due rows on today, the same as /projections/accounts/{id}. Overdraft dates use effectiveDate, so they are never in the past: a past-due bill that overdraws the account is flagged today.",
+                "To clear a past-due row: run POST /api/v1/bank-transactions/match after ingesting the charge (an applied or proposed match removes it), or POST /api/v1/projections/skip with the row's date (its scheduled day). Rejecting a proposed match or undoing an applied one returns the occurrence to the buffer. Incomes and transfers have no bank matching, so skip them once they post; each transfer side can be skipped on its own.",
+                "On a credit card a past-due charge raises debt on today, after any statement close in the past week, so a dynamic StatementBalance payment does not include it until the next statement and a CurrentBalance payment does."
+            ]
+        },
         new()
         {
             Version = "2026-12-21.6",
