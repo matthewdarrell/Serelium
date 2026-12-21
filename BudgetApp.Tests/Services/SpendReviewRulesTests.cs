@@ -16,6 +16,9 @@ public class SpendReviewRulesTests
 
         Assert.False(SpendReviewRules.IsIncomeRefundOrCredit(-15.99m, "ENTERTAINMENT", null, "NETFLIX", "Netflix"));
         Assert.False(SpendReviewRules.IsInternalTransfer("FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES", "WHOLE FOODS", "Whole Foods"));
+        Assert.False(SpendReviewRules.IsInternalTransfer("FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT", "Nacho Daddy", "Nacho Daddy"));
+        Assert.True(SpendReviewRules.IsInternalTransfer(null, null, "XFER TO SAVINGS", null));
+        Assert.False(SpendReviewRules.IsInternalTransfer(null, null, "PREXFEREE", null));
         Assert.False(SpendReviewRules.IsCreditCardPayment(-42m, "GENERAL_MERCHANDISE", null, "TARGET", "Target", false));
     }
 

@@ -238,6 +238,29 @@ public class ApiIncomeTransferReviewTests
     }
 
     [Fact]
+    public async Task TransferReview_NachoDaddyAndWireless_AreNotMissingTransfers()
+    {
+        await using var world = await World.Start("nacho-wireless");
+        var today = UtcToday();
+        var amex = await world.Card("AMEX Gold");
+        await world.Ingest(
+            Charge("nacho-1", amex, today.AddDays(-32), -28.40m, "Nacho Daddy", "Nacho Daddy",
+                "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT"),
+            Charge("nacho-2", amex, today.AddDays(-2), -31.10m, "Nacho Daddy", "Nacho Daddy",
+                "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT"),
+            Charge("wifi-1", world.CheckingId, today.AddDays(-31), -85.00m, "Wireless", "Wireless",
+                "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_TELEPHONE"),
+            Charge("wifi-2", world.CheckingId, today.AddDays(-1), -85.00m, "Wireless", "Wireless",
+                "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_TELEPHONE"));
+
+        var review = await world.Review();
+        Assert.DoesNotContain(review.TransferReview.MissingRecurring, row =>
+            row.DisplayName.Contains("Nacho", StringComparison.OrdinalIgnoreCase)
+            || row.DisplayName.Contains("Wireless", StringComparison.OrdinalIgnoreCase));
+        Assert.Empty(review.TransferReview.MissingRecurring);
+    }
+
+    [Fact]
     public async Task TransferReview_UnstableTwoVenmoAmounts_AreNotMissingRecurring()
     {
         await using var world = await World.Start("venmo-unstable");

@@ -156,6 +156,40 @@ public class IncomeTransferReviewRulesTests
     }
 
     [Fact]
+    public void TransferKeywords_DoNotMatchNachoDaddyOrWireless()
+    {
+        var nacho = Txn(-28.40m, "Nacho Daddy", "Nacho Daddy", 9, "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT", 1);
+        var wireless = Txn(-85.00m, "Wireless", "Wireless", 1, "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_TELEPHONE", 2);
+        var ach = Txn(-200m, "ACH TRANSFER TO SAVINGS", null, 1, null, null, 3);
+        var wire = Txn(-150m, "WIRE OUT", null, 1, null, null, 4);
+
+        Assert.False(IncomeTransferReviewRules.HasTransferSignal(nacho, postedOnCreditCard: true));
+        Assert.False(IncomeTransferReviewRules.IsTransferLike(nacho, postedOnCreditCard: true));
+        Assert.False(IncomeTransferReviewRules.HasKeywordTransferSignal(nacho));
+        Assert.False(IncomeTransferReviewRules.HasTransferSignal(wireless, postedOnCreditCard: false));
+        Assert.False(IncomeTransferReviewRules.IsTransferLike(wireless, postedOnCreditCard: false));
+        Assert.False(IncomeTransferReviewRules.HasKeywordTransferSignal(wireless));
+
+        Assert.True(IncomeTransferReviewRules.HasKeywordTransferSignal(ach));
+        Assert.True(IncomeTransferReviewRules.IsTransferLike(ach, postedOnCreditCard: false));
+        Assert.True(IncomeTransferReviewRules.HasKeywordTransferSignal(wire));
+        Assert.True(IncomeTransferReviewRules.IsTransferLike(wire, postedOnCreditCard: false));
+
+        var restaurantKeyword = Txn(-18m, "VENMO CAFE", "Venmo Cafe", 9, "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT", 5);
+        Assert.True(IncomeTransferReviewRules.HasKeywordTransferSignal(restaurantKeyword));
+        Assert.False(IncomeTransferReviewRules.IsTransferLike(restaurantKeyword, postedOnCreditCard: true));
+
+        var legs = IncomeTransferReviewRules.BuildTransferLegs(
+        [
+            nacho,
+            Txn(-31.10m, "Nacho Daddy", "Nacho Daddy", 9, "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT", 6, new DateOnly(2026, 12, 8)),
+            wireless,
+            Txn(-85.00m, "Wireless", "Wireless", 1, "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_TELEPHONE", 7, new DateOnly(2026, 12, 15))
+        ], new HashSet<int> { 9 });
+        Assert.Empty(legs);
+    }
+
+    [Fact]
     public void TransferAmounts_RejectTwoWildlyDifferentVenmoDeposits()
     {
         Assert.False(IncomeTransferReviewRules.TransferAmountsAreConsistent([300.55m, 940.00m]));
