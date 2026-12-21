@@ -180,6 +180,38 @@ public class SpendReviewRulesTests
     }
 
     [Fact]
+    public void CategoryCoverage_UnaliasedFixedAmountAlone_DoesNotCoverUnrelatedCategory()
+    {
+        var today = new DateOnly(2026, 12, 21);
+        var geico = new Expense { Id = 1, Name = "Geico", Amount = 132.95m, AmountPolicy = AmountPolicies.Fixed, IsActive = true, PaymentAccountId = 1 };
+        var grok = new Expense { Id = 2, Name = "X/Grok", Amount = 16.00m, AmountPolicy = AmountPolicies.Fixed, IsActive = true, PaymentAccountId = 1 };
+        var fee = new Expense { Id = 3, Name = "X1 Cardholder Fee", Amount = 3.50m, AmountPolicy = AmountPolicies.Unset, IsActive = true, PaymentAccountId = 1 };
+
+        var hair = new[]
+        {
+            Txn(-132.95m, "FACE CARD", merchant: "Face Card", accountId: 1, category: "PERSONAL_CARE", detailed: "PERSONAL_CARE_HAIR_AND_BEAUTY", id: 1),
+            Txn(-128.00m, "FACE CARD SALON", merchant: "Face Card", accountId: 1, category: "PERSONAL_CARE", detailed: "PERSONAL_CARE_HAIR_AND_BEAUTY", id: 2)
+        };
+        Assert.False(SpendReviewRules.CoversExpense(geico, hair[0], today));
+        Assert.False(SpendReviewRules.CoversCategory(geico, hair, "PERSONAL_CARE", "PERSONAL_CARE_HAIR_AND_BEAUTY", today));
+
+        var loans = new[]
+        {
+            Txn(-16.00m, "STUDENT LOAN PAYMENT", merchant: "Student Loan", accountId: 1, category: "LOAN_PAYMENTS", detailed: "LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT", id: 3),
+            Txn(-16.25m, "STUDENT LN PMT", merchant: "Student Loan", accountId: 1, category: "LOAN_PAYMENTS", detailed: "LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT", id: 4)
+        };
+        Assert.False(SpendReviewRules.CoversExpense(grok, loans[0], today));
+        Assert.False(SpendReviewRules.CoversCategory(grok, loans, "LOAN_PAYMENTS", "LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT", today));
+
+        var atm = new[]
+        {
+            Txn(-3.50m, "ATM FEE", merchant: "ATM", accountId: 1, category: "BANK_FEES", detailed: "BANK_FEES_ATM_FEES", id: 5),
+            Txn(-3.00m, "ATM WITHDRAWAL FEE", merchant: "ATM", accountId: 1, category: "BANK_FEES", detailed: "BANK_FEES_ATM_FEES", id: 6)
+        };
+        Assert.False(SpendReviewRules.CoversCategory(fee, atm, "BANK_FEES", "BANK_FEES_ATM_FEES", today));
+    }
+
+    [Fact]
     public void Coverage_FixedBillIgnoresUnrelatedMicroChargesOnABroadAlias()
     {
         var fsd = new Expense

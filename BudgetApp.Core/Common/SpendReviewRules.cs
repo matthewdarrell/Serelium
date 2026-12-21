@@ -188,15 +188,37 @@ public static class SpendReviewRules
         return txn.Amount >= 0m;
     }
 
-    public static bool HasEnded(Expense expense, DateOnly asOf)
+    public static bool HasEnded(Expense expense, DateOnly asOf) =>
+        HasEnded(expense.EndDate, asOf);
+
+    public static bool HasEnded(DateTime? endDate, DateOnly asOf)
     {
-        if (expense.EndDate is not DateTime end)
+        if (endDate is not DateTime end)
             return false;
         return DateOnly.FromDateTime(end) < asOf;
     }
 
     public static bool IsCurrent(Expense expense, DateOnly asOf) =>
         expense.IsActive && !HasEnded(expense, asOf);
+
+    public static bool IsCurrent(Income income, DateOnly asOf) =>
+        income.IsActive && !HasEnded(income.EndDate, asOf);
+
+    public static bool IsCurrent(Transfer transfer, DateOnly asOf) =>
+        transfer.IsActive && !HasEnded(transfer.EndDate, asOf);
+
+    public static bool ExpectedInWindow(
+        DateTime startDate,
+        DateTime? endDate,
+        string? frequency,
+        int? interval,
+        DateOnly windowStart,
+        DateOnly windowEnd)
+    {
+        var start = DateTime.SpecifyKind(windowStart.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
+        var end = DateTime.SpecifyKind(windowEnd.ToDateTime(TimeOnly.MaxValue), DateTimeKind.Utc);
+        return RecurrenceCalculator.OccurrenceDates(startDate, endDate, frequency, interval, start, end).Count > 0;
+    }
 
     public static bool CadenceExceedsLookback(string? frequency, int? interval, int lookbackDays)
     {
@@ -235,7 +257,7 @@ public static class SpendReviewRules
         if (ExpenseMatchesCategory(expense, categoryPrimary, categoryDetailed))
             return true;
 
-        var covered = rows.Where(txn => CoversExpense(expense, txn, asOf)).ToList();
+        var covered = rows.Where(txn => CoversCategoryCharge(expense, txn, asOf)).ToList();
         if (covered.Count == 0)
             return false;
 
@@ -247,6 +269,34 @@ public static class SpendReviewRules
         var coveredSpend = covered.Sum(txn => OutflowSpend(txn.Amount));
         var spendShare = spend <= 0m ? 0m : coveredSpend / spend;
         return txnShare >= CategoryCoverageShare || spendShare >= CategoryCoverageShare;
+    }
+
+    /// <summary>
+    /// Category-audit charge coverage. Amount alone is never enough. A Fixed or
+    /// Unset bill needs an alias or a full name-token match. An Estimate also
+    /// matches by merchant or bank category.
+    /// </summary>
+    public static bool CoversCategoryCharge(Expense expense, BankTransaction txn, DateOnly? asOf = null)
+    {
+        if (!expense.IsActive)
+            return false;
+        if (asOf is DateOnly day && HasEnded(expense, day))
+            return false;
+
+        if (TransactionMatchRules.HasAliasHit(expense.MatchAlias, txn.Name, txn.MerchantName))
+            return true;
+
+        var nameScore = Math.Max(
+            TransactionMatchRules.ScoreName(expense.Name, txn.Name, txn.MerchantName),
+            TransactionMatchRules.ScoreName(expense.Description, txn.Name, txn.MerchantName));
+        if (nameScore >= 1.0m)
+            return true;
+
+        var policy = AmountPolicies.Canonical(expense.AmountPolicy) ?? AmountPolicies.Unset;
+        if (policy != AmountPolicies.Estimate)
+            return LabelHitsMerchant(expense.Name, txn) || LabelHitsMerchant(expense.Description, txn);
+
+        return EstimateCategoryHit(expense, txn) || EstimateMerchantHit(expense, txn);
     }
 
     public static bool ExpenseMatchesCategory(Expense expense, string? categoryPrimary, string? categoryDetailed) =>
@@ -381,7 +431,7 @@ public static class SpendReviewRules
         return cycles;
     }
 
-    public static Cadence? DetectCadence(IReadOnlyList<DateOnly> dates)
+    public static Cadence? DetectCadence(IReadOnlyList<DateOnly> dates, int? minOccurrences = null)
     {
         var ordered = CollapseBursts(dates);
         if (ordered.Count < 2)
@@ -408,7 +458,7 @@ public static class SpendReviewRules
         if (median > 0 && gaps.Any(g => Math.Abs(g - median) / (decimal)median > GapConsistencyRatio))
             return null;
 
-        var minCount = hit.Value.Frequency is "Weekly" or "Biweekly" or "Monthly" ? 3 : 2;
+        var minCount = minOccurrences ?? (hit.Value.Frequency is "Weekly" or "Biweekly" or "Monthly" ? 3 : 2);
         if (ordered.Count < minCount)
             return null;
 

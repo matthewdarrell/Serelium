@@ -39,7 +39,7 @@ public static class SpendReviewEndpoints
             }));
         })
             .WithName("GetSpendReview")
-            .WithSummary("90-day spend review: missing recurring bills, unbudgeted category spend at or above the monthly floor, and material drift on existing expenses. Defaults: lookbackDays 90 (30-365), unbudgetedCategoryMinMonthly 100, driftMinPercent 15, driftMinMonthlyAmount 15, includeDismissed false. Real budget only.");
+            .WithSummary("90-day spend review: missing recurring bills, unbudgeted category spend, expense drift, plus incomeReview and transferReview (missing, drift, and stale). Defaults: lookbackDays 90 (30-365), unbudgetedCategoryMinMonthly 100, driftMinPercent 15, driftMinMonthlyAmount 15, includeDismissed false. Real budget only.");
 
         review.MapPost("/dismissals", async (
             SpendReviewDismissalWriteRequest request,
@@ -56,6 +56,8 @@ public static class SpendReviewEndpoints
                 Kind = request.Kind,
                 TargetKey = request.TargetKey,
                 ExpenseId = request.ExpenseId,
+                IncomeId = request.IncomeId,
+                TransferId = request.TransferId,
                 SnoozeUntil = request.SnoozeUntil,
                 Reason = request.Reason
             });
@@ -64,7 +66,7 @@ public static class SpendReviewEndpoints
                 created);
         })
             .WithName("UpsertSpendReviewDismissal")
-            .WithSummary("Dismiss or snooze a merchant, category, or drift finding. snoozeUntil null is permanent. The same kind and targetKey updates the existing row.");
+            .WithSummary("Dismiss or snooze a merchant, category, drift, income, or transfer finding. Use the finding's findingType as kind and findingKey as targetKey. snoozeUntil null is permanent. The same kind and targetKey updates the existing row.");
 
         review.MapGet("/dismissals", async (
             ISpendReviewService service,

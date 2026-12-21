@@ -769,6 +769,10 @@ public sealed class SpendReviewDismissalWriteRequest : IValidatableObject
 
     public int? ExpenseId { get; set; }
 
+    public int? IncomeId { get; set; }
+
+    public int? TransferId { get; set; }
+
     public DateTime? SnoozeUntil { get; set; }
 
     [MaxLength(500)]
@@ -777,6 +781,6 @@ public sealed class SpendReviewDismissalWriteRequest : IValidatableObject
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (!string.IsNullOrWhiteSpace(Kind) && SpendReviewKinds.Canonical(Kind) == null)
-            yield return new ValidationResult("Kind must be Merchant, Category, or Drift.", [nameof(Kind)]);
+            yield return new ValidationResult(SpendReviewKinds.AllowedKindsMessage, [nameof(Kind)]);
     }
 }

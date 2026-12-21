@@ -238,6 +238,50 @@ public class ApiBankTransactionCategoryTests
     }
 
     [Fact]
+    public async Task Categories_CoveredBy_IgnoresUnaliasedFixedAmountMatches()
+    {
+        await using var world = await World.Start("fixed-amount");
+        var today = UtcToday();
+        var geico = await world.Expense("Geico", 132.95m, today.AddDays(-40), "Fixed");
+        var grok = await world.Expense("X/Grok", 16.00m, today.AddDays(-40), "Fixed");
+        var fee = await world.Expense("X1 Cardholder Fee", 3.50m, today.AddDays(-40), "Unset");
+        var netflix = await world.Expense("Netflix", 15.99m, today.AddDays(-40), "Fixed");
+
+        await world.Ingest(
+            Charge("h-1", world.AccountId, today.AddDays(-9), -132.95m, "FACE CARD", "Face Card",
+                "PERSONAL_CARE", "PERSONAL_CARE_HAIR_AND_BEAUTY"),
+            Charge("h-2", world.AccountId, today.AddDays(-2), -128.00m, "FACE CARD SALON", "Face Card",
+                "PERSONAL_CARE", "PERSONAL_CARE_HAIR_AND_BEAUTY"),
+            Charge("l-1", world.AccountId, today.AddDays(-8), -16.00m, "STUDENT LOAN PAYMENT", "Student Loan",
+                "LOAN_PAYMENTS", "LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT"),
+            Charge("l-2", world.AccountId, today.AddDays(-3), -16.25m, "STUDENT LN PMT", "Student Loan",
+                "LOAN_PAYMENTS", "LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT"),
+            Charge("a-1", world.AccountId, today.AddDays(-7), -3.50m, "ATM FEE", "ATM",
+                "BANK_FEES", "BANK_FEES_ATM_FEES"),
+            Charge("a-2", world.AccountId, today.AddDays(-1), -3.00m, "ATM WITHDRAWAL FEE", "ATM",
+                "BANK_FEES", "BANK_FEES_ATM_FEES"),
+            Charge("n-1", world.AccountId, today.AddDays(-6), -15.99m, "NETFLIX.COM", "Netflix",
+                "ENTERTAINMENT", "ENTERTAINMENT_TV_AND_MOVIES"));
+
+        var audit = await world.Audit("?includeExcluded=true");
+        var hair = Assert.Single(audit.Categories, c => c.CategoryDetailed == "PERSONAL_CARE_HAIR_AND_BEAUTY");
+        Assert.False(hair.IsCovered);
+        Assert.DoesNotContain(geico.Id, hair.CoveredByExpenseIds);
+
+        var loans = Assert.Single(audit.Categories, c => c.CategoryDetailed == "LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT");
+        Assert.DoesNotContain(grok.Id, loans.CoveredByExpenseIds);
+
+        var atm = Assert.Single(audit.Categories, c => c.CategoryDetailed == "BANK_FEES_ATM_FEES");
+        Assert.False(atm.IsCovered);
+        Assert.DoesNotContain(fee.Id, atm.CoveredByExpenseIds);
+        Assert.DoesNotContain("X1 Cardholder Fee", atm.CoveredByExpenseNames);
+
+        var tv = Assert.Single(audit.Categories, c => c.CategoryDetailed == "ENTERTAINMENT_TV_AND_MOVIES");
+        Assert.True(tv.IsCovered);
+        Assert.Contains(netflix.Id, tv.CoveredByExpenseIds);
+    }
+
+    [Fact]
     public async Task Categories_HonorAccountWindowAndRejectBadBounds()
     {
         await using var world = await World.Start("window");

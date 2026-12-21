@@ -96,15 +96,19 @@ public class ApiOnboardingVersionTests
         Assert.Contains("changelog", versioning);
 
         var changelog = root.GetProperty("changelog");
-        Assert.True(changelog.GetArrayLength() >= 2);
+        Assert.True(changelog.GetArrayLength() >= 3);
         var latest = changelog[0];
         Assert.Equal(ApiVersionInfo.DocsVersion, latest.GetProperty("version").GetString());
         Assert.False(string.IsNullOrWhiteSpace(latest.GetProperty("date").GetString()));
         Assert.False(string.IsNullOrWhiteSpace(latest.GetProperty("summary").GetString()));
         Assert.Equal(JsonValueKind.Array, latest.GetProperty("newEndpoints").ValueKind);
         Assert.Equal(JsonValueKind.Array, latest.GetProperty("workflowChanges").ValueKind);
+        var latestText = latest.GetRawText();
+        Assert.Contains("incomeReview", latestText);
+        Assert.Contains("transferReview", latestText);
+        Assert.Contains("coveredBy", latestText);
 
-        var prior = changelog[1];
+        var prior = changelog[2];
         var priorText = prior.GetRawText();
         Assert.Contains("/api/v1/spend-review", priorText);
         Assert.Contains("/api/v1/spend-review/dismissals", priorText);
