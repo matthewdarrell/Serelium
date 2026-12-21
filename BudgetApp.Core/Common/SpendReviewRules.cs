@@ -149,7 +149,7 @@ public static class SpendReviewRules
     {
         if (ContainsAny(categoryPrimary, "transfer") || ContainsAny(categoryDetailed, "transfer"))
             return true;
-        return ContainsNeedle(name, TransferNeedles) || ContainsNeedle(merchantName, TransferNeedles);
+        return MatchesTransferNeedle(name) || MatchesTransferNeedle(merchantName);
     }
 
     public static bool IsCreditCardPayment(
@@ -686,6 +686,24 @@ public static class SpendReviewRules
         foreach (var needle in needles)
         {
             if (haystack.Contains(needle, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private static readonly Regex[] TransferNeedlePatterns = TransferNeedles
+        .Select(needle => new Regex(
+            $@"\b{Regex.Escape(needle)}\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled))
+        .ToArray();
+
+    private static bool MatchesTransferNeedle(string? haystack)
+    {
+        if (string.IsNullOrWhiteSpace(haystack))
+            return false;
+        foreach (var pattern in TransferNeedlePatterns)
+        {
+            if (pattern.IsMatch(haystack))
                 return true;
         }
         return false;

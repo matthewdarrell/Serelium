@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using BudgetApp.Core.Entities;
 
 namespace BudgetApp.Core.Common;
@@ -19,10 +20,17 @@ public static class IncomeTransferReviewRules
         "credit card", "checking", "savings"
     ];
 
+    private static readonly Regex[] TransferSignalPatterns = TransferSignalNeedles
+        .Select(needle => new Regex(
+            $@"\b{Regex.Escape(needle)}\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled))
+        .ToArray();
+
     private static readonly string[] RetailCategoryNeedles =
     [
         "food_and_drink", "food and drink", "general_merchandise", "general merchandise",
-        "transportation", "travel", "entertainment", "general_services", "general services"
+        "transportation", "travel", "entertainment", "personal_care", "personal care",
+        "general_services", "general services"
     ];
 
     private static readonly HashSet<string> IncomeKeywordStopWords = new(StringComparer.OrdinalIgnoreCase)
@@ -83,25 +91,51 @@ public static class IncomeTransferReviewRules
     {
         if (txn.Pending)
             return false;
-        if (HasTransferSignal(txn, postedOnCreditCard))
-            return true;
-        return false;
+        return HasTransferSignal(txn, postedOnCreditCard);
     }
 
     public static bool HasTransferSignal(BankTransaction txn, bool postedOnCreditCard)
     {
-        if (SpendReviewRules.IsInternalTransfer(txn.CategoryPrimary, txn.CategoryDetailed, txn.Name, txn.MerchantName))
+        if (HasCategoryTransferSignal(txn, postedOnCreditCard))
+            return true;
+        // Retail, dining, travel, and similar Plaid categories are never a
+        // transfer from a name keyword alone.
+        if (IsRetailSpendCategory(txn.CategoryPrimary, txn.CategoryDetailed))
+            return false;
+        return HasNameTransferSignal(txn, postedOnCreditCard);
+    }
+
+    /// <summary>
+    /// Plaid transfer, card-payment, and loan-payment categories, plus a
+    /// credit posted on the card itself. Name keywords are not included.
+    /// </summary>
+    public static bool HasCategoryTransferSignal(BankTransaction txn, bool postedOnCreditCard)
+    {
+        if (postedOnCreditCard && txn.Amount > 0m)
+            return true;
+        if (ContainsAny(txn.CategoryPrimary, "transfer")
+            || ContainsAny(txn.CategoryDetailed, "transfer"))
             return true;
         if (SpendReviewRules.IsCreditCardPayment(
-                txn.Amount, txn.CategoryPrimary, txn.CategoryDetailed, txn.Name, txn.MerchantName, postedOnCreditCard))
+                txn.Amount, txn.CategoryPrimary, txn.CategoryDetailed, null, null, postedOnCreditCard))
             return true;
         if (IsLoanPaymentCategory(txn.CategoryPrimary, txn.CategoryDetailed))
             return true;
-        if (ContainsAny(txn.CategoryPrimary, "transfer_in", "transfer_out", "loan_payments")
-            || ContainsAny(txn.CategoryDetailed, "transfer_in", "transfer_out", "loan_payments"))
+        return ContainsAny(txn.CategoryPrimary, "transfer_in", "transfer_out", "loan_payments")
+            || ContainsAny(txn.CategoryDetailed, "transfer_in", "transfer_out", "loan_payments");
+    }
+
+    public static bool HasKeywordTransferSignal(BankTransaction txn) =>
+        MatchesTransferKeyword(txn.Name) || MatchesTransferKeyword(txn.MerchantName);
+
+    private static bool HasNameTransferSignal(BankTransaction txn, bool postedOnCreditCard)
+    {
+        if (SpendReviewRules.IsInternalTransfer(null, null, txn.Name, txn.MerchantName))
             return true;
-        return ContainsNeedle(txn.Name, TransferSignalNeedles)
-            || ContainsNeedle(txn.MerchantName, TransferSignalNeedles);
+        if (SpendReviewRules.IsCreditCardPayment(
+                txn.Amount, null, null, txn.Name, txn.MerchantName, postedOnCreditCard))
+            return true;
+        return HasKeywordTransferSignal(txn);
     }
 
     public static bool IsRetailSpendCategory(string? categoryPrimary, string? categoryDetailed) =>
@@ -460,8 +494,17 @@ public static class IncomeTransferReviewRules
         return tokens.Any(token => posted.Contains(token, StringComparer.Ordinal));
     }
 
-    private static bool ContainsNeedle(string? haystack, string[] needles) =>
-        ContainsAny(haystack, needles);
+    private static bool MatchesTransferKeyword(string? haystack)
+    {
+        if (string.IsNullOrWhiteSpace(haystack))
+            return false;
+        foreach (var pattern in TransferSignalPatterns)
+        {
+            if (pattern.IsMatch(haystack))
+                return true;
+        }
+        return false;
+    }
 
     private static bool ContainsAny(string? haystack, params string[] needles)
     {
