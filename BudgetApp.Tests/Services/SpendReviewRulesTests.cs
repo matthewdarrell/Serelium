@@ -342,6 +342,71 @@ public class SpendReviewRulesTests
     }
 
     [Fact]
+    public void PassThroughLeg_RequiresSharedCategoryOrDistinctiveMerchantToken()
+    {
+        var rent = new Expense
+        {
+            Name = "Astra Tower",
+            Amount = 4375m,
+            AmountPolicy = AmountPolicies.Fixed,
+            MatchAlias = "BILT CARD HOUSING",
+            IsActive = true
+        };
+        var funded = Txn(-4375m, "BILT CARD HOUSING", accountId: 1, id: 1,
+            category: "RENT_AND_UTILITIES", detailed: "RENT_AND_UTILITIES_RENT");
+
+        var sameCategoryOnly = Txn(-4375m, "LANDLORD PORTAL", accountId: 9, id: 2,
+            category: "RENT_AND_UTILITIES", detailed: "RENT_AND_UTILITIES_RENT");
+        Assert.True(SpendReviewRules.IsPassThroughLeg(sameCategoryOnly, funded, rent));
+
+        var sharedTokenOnly = Txn(-4375m, "Bilt Housing Payment", accountId: 9, id: 3,
+            category: "GENERAL_SERVICES", detailed: "GENERAL_SERVICES_OTHER_GENERAL_SERVICES");
+        Assert.True(SpendReviewRules.IsPassThroughLeg(sharedTokenOnly, funded, rent));
+
+        var neither = Txn(-4375m, "Dealership Deposit", accountId: 9, id: 4,
+            category: "TRANSPORTATION", detailed: "TRANSPORTATION_OTHER");
+        Assert.False(SpendReviewRules.IsPassThroughLeg(neither, funded, rent));
+
+        var onlyGenericWords = Txn(-4375m, "Online Card Payment Purchase POS Store", accountId: 9, id: 5);
+        var genericFunded = Txn(-4375m, "Debit Credit Payment Online", accountId: 1, id: 6);
+        Assert.False(SpendReviewRules.IsPassThroughLeg(onlyGenericWords, genericFunded, rent));
+
+        var uncategorizedA = Txn(-4375m, "Alpha", accountId: 9, id: 7);
+        var uncategorizedB = Txn(-4375m, "Beta", accountId: 1, id: 8);
+        Assert.False(SpendReviewRules.IsPassThroughLeg(uncategorizedA, uncategorizedB, rent));
+    }
+
+    [Fact]
+    public void PassThroughLeg_UnrelatedSmallChargesWithinTwoPercent_DoNotPair()
+    {
+        var googleOne = new Expense
+        {
+            Name = "Google One",
+            Amount = 2.12m,
+            AmountPolicy = AmountPolicies.Fixed,
+            IsActive = true
+        };
+        var googleCharge = Txn(-2.12m, "GOOGLE ONE", accountId: 1, id: 1,
+            category: "GENERAL_SERVICES", detailed: "GENERAL_SERVICES_OTHER_GENERAL_SERVICES");
+        var costco = Txn(-2.16m, "COSTCO WHSE", merchant: "Costco", accountId: 9, id: 2,
+            category: "GENERAL_MERCHANDISE", detailed: "GENERAL_MERCHANDISE_SUPERSTORES");
+        Assert.False(SpendReviewRules.IsPassThroughLeg(costco, googleCharge, googleOne));
+
+        var vpn = new Expense
+        {
+            Name = "ExpressVPN",
+            Amount = 12.95m,
+            AmountPolicy = AmountPolicies.Fixed,
+            IsActive = true
+        };
+        var vpnCharge = Txn(-12.95m, "EXPRESSVPN", accountId: 1, id: 3,
+            category: "GENERAL_SERVICES", detailed: "GENERAL_SERVICES_OTHER_GENERAL_SERVICES");
+        var nielsens = Txn(-12.86m, "NIELSENS", merchant: "Nielsen's", accountId: 9, id: 4,
+            category: "FOOD_AND_DRINK", detailed: "FOOD_AND_DRINK_GROCERIES");
+        Assert.False(SpendReviewRules.IsPassThroughLeg(nielsens, vpnCharge, vpn));
+    }
+
+    [Fact]
     public void EndedExpense_DoesNotCoverLaterCharges()
     {
         var litter = new Expense

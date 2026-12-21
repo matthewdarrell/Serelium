@@ -437,6 +437,68 @@ public class ApiSpendReviewTests
     }
 
     [Fact]
+    public async Task UnbudgetedCategories_BiltRentPassThrough_StaysCoveredOnThirtySixtyAndNinetyDayWindows()
+    {
+        await using var world = await World.Start("rent-passthrough");
+        var today = UtcToday();
+        var card = await ApiTestUsers.PostAsync<AccountResponse>(world.Client, "/api/v1/accounts", new
+        {
+            type = "CreditCard",
+            name = "Bilt",
+            currentBalance = 0,
+            creditLimit = 10000
+        });
+        await world.Expense("Astra Tower", 4375m, today.AddDays(-120), "Fixed", "BILT CARD HOUSING");
+        await world.Ingest(
+            Charge("fund-1", world.AccountId, today.AddDays(-61), -4375m, "BILT CARD HOUSING", null, "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"),
+            Charge("fund-2", world.AccountId, today.AddDays(-31), -4375m, "BILT CARD HOUSING", null, "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"),
+            Charge("fund-3", world.AccountId, today.AddDays(-1), -4375m, "BILT CARD HOUSING", null, "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"),
+            Charge("card-1", card.Id, today.AddDays(-59), -4375m, "Bilt Housing Payment", null, "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"),
+            Charge("card-2", card.Id, today.AddDays(-29), -4375m, "Bilt Housing Payment", null, "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"),
+            Charge("card-3", card.Id, today, -4375m, "Bilt Housing Payment", null, "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"));
+
+        foreach (var query in new[]
+        {
+            "?days=30&unbudgetedCategoryMinMonthly=1",
+            "?days=60&unbudgetedCategoryMinMonthly=1",
+            "?days=90&unbudgetedCategoryMinMonthly=1"
+        })
+        {
+            var review = await world.Review(query);
+            Assert.DoesNotContain(review.UnbudgetedCategories, row => row.CategoryKey.Contains("rent"));
+            Assert.DoesNotContain(review.MissingRecurring, row => row.MerchantKey.Contains("bilt"));
+        }
+    }
+
+    [Fact]
+    public async Task UnbudgetedCategories_UnrelatedSmallChargesNearBudgetedAmount_AreNotPassThroughCovered()
+    {
+        await using var world = await World.Start("passthrough-unrelated");
+        var today = UtcToday();
+        var card = await ApiTestUsers.PostAsync<AccountResponse>(world.Client, "/api/v1/accounts", new
+        {
+            type = "CreditCard",
+            name = "Daily card",
+            currentBalance = 0,
+            creditLimit = 5000
+        });
+        await world.Expense("Google One", 2.12m, today.AddDays(-120), "Fixed", "GOOGLE ONE");
+        await world.Expense("ExpressVPN", 12.95m, today.AddDays(-120), "Fixed", "EXPRESSVPN");
+        await world.Ingest(
+            Charge("g1", world.AccountId, today.AddDays(-10), -2.12m, "GOOGLE ONE", null, "GENERAL_SERVICES", "GENERAL_SERVICES_OTHER_GENERAL_SERVICES"),
+            Charge("costco", card.Id, today.AddDays(-9), -2.16m, "COSTCO WHSE", "Costco", "GENERAL_MERCHANDISE", "GENERAL_MERCHANDISE_SUPERSTORES"),
+            Charge("v1", world.AccountId, today.AddDays(-20), -12.95m, "EXPRESSVPN", null, "GENERAL_SERVICES", "GENERAL_SERVICES_OTHER_GENERAL_SERVICES"),
+            Charge("nielsens", card.Id, today.AddDays(-19), -12.86m, "NIELSENS", "Nielsen's", "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"));
+
+        var review = await world.Review("?days=30&unbudgetedCategoryMinMonthly=1");
+
+        var superstores = Assert.Single(review.UnbudgetedCategories, row => row.CategoryKey.Contains("superstores"));
+        Assert.Equal(2.16m, superstores.TotalSpend);
+        var groceries = Assert.Single(review.UnbudgetedCategories, row => row.CategoryKey.Contains("groceries"));
+        Assert.Equal(12.86m, groceries.TotalSpend);
+    }
+
+    [Fact]
     public async Task UnbudgetedCategories_DismissedMerchant_StaysHiddenOnShortWindows()
     {
         await using var world = await World.Start("rent-dismissed");

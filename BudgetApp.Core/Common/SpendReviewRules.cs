@@ -29,6 +29,14 @@ public static class SpendReviewRules
         "and", "the", "for", "of"
     };
 
+    private const string UncategorizedKey = "uncategorized";
+
+    private static readonly HashSet<string> PassThroughStopWords = new(StringComparer.Ordinal)
+    {
+        "payment", "card", "purchase", "debit", "credit", "online", "pos", "store",
+        "the", "and", "for", "inc", "llc", "com", "www"
+    };
+
     private static readonly Regex NonKey = new(@"[^a-z0-9]+", RegexOptions.Compiled);
 
     private static readonly string[] TransferNeedles =
@@ -71,7 +79,7 @@ public static class SpendReviewRules
             return NormalizeKey(categoryDetailed);
         if (!string.IsNullOrWhiteSpace(categoryPrimary))
             return NormalizeKey(categoryPrimary);
-        return "uncategorized";
+        return UncategorizedKey;
     }
 
     public static string CategoryLabel(string? categoryPrimary, string? categoryDetailed)
@@ -379,7 +387,9 @@ public static class SpendReviewRules
     /// The other leg of one bill paid through an intermediary (e.g. rent charged on
     /// a Bilt card and funded from checking): a charge on a different account within
     /// ±3 days whose amount equals both the covered charge and the budgeted Fixed or
-    /// Unset amount (2%). Estimate expenses never claim a second leg.
+    /// Unset amount (2%), and that shares the covered charge's Plaid category or a
+    /// distinctive merchant token (so unrelated small charges with near-equal amounts
+    /// do not pair). Estimate expenses never claim a second leg.
     /// </summary>
     public static bool IsPassThroughLeg(BankTransaction charge, BankTransaction covered, Expense expense)
     {
@@ -394,9 +404,32 @@ public static class SpendReviewRules
             return false;
         if (Math.Abs(charge.PostedDate.DayNumber - covered.PostedDate.DayNumber) > PassThroughWindowDays)
             return false;
-        return IncomeTransferReviewRules.AmountsPair(covered.Amount, charge.Amount)
-            && IncomeTransferReviewRules.AmountsPair(expense.Amount, charge.Amount);
+        if (!IncomeTransferReviewRules.AmountsPair(covered.Amount, charge.Amount)
+            || !IncomeTransferReviewRules.AmountsPair(expense.Amount, charge.Amount))
+            return false;
+        return SharesPlaidCategory(charge, covered) || SharesMerchantToken(charge, covered);
     }
+
+    private static bool SharesPlaidCategory(BankTransaction a, BankTransaction b)
+    {
+        var key = CategoryKey(a.CategoryPrimary, a.CategoryDetailed);
+        return key != UncategorizedKey
+            && key == CategoryKey(b.CategoryPrimary, b.CategoryDetailed);
+    }
+
+    private static bool SharesMerchantToken(BankTransaction a, BankTransaction b)
+    {
+        var left = DistinctiveTokens(a);
+        return left.Count > 0 && DistinctiveTokens(b).Any(left.Contains);
+    }
+
+    private static HashSet<string> DistinctiveTokens(BankTransaction txn) =>
+        NormalizeKey((txn.MerchantName ?? "") + " " + (txn.Name ?? ""))
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(token => token.Length >= 3
+                && !PassThroughStopWords.Contains(token)
+                && !token.All(char.IsDigit))
+            .ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
     /// Assign each eligible charge to at most one expense. Database matches win first;
