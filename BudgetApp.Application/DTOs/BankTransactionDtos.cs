@@ -21,8 +21,11 @@ public sealed class IngestResult
 
 public sealed class BankTransactionCategoryQuery
 {
+    public int? Days { get; init; }
     public DateOnly? From { get; init; }
     public DateOnly? To { get; init; }
+    public DateOnly? StartDate { get; init; }
+    public DateOnly? EndDate { get; init; }
     public int? AccountId { get; init; }
     public bool IncludeExcluded { get; init; }
 }
@@ -31,6 +34,9 @@ public sealed class BankTransactionCategoryAudit
 {
     public DateOnly WindowStart { get; set; }
     public DateOnly WindowEnd { get; set; }
+    public int WindowDays { get; set; }
+    public DateOnly? EarliestTransactionDate { get; set; }
+    public int EffectiveDays { get; set; }
     public int CategoryCount { get; set; }
     public decimal TotalSpend { get; set; }
     public int TotalTransactionCount { get; set; }

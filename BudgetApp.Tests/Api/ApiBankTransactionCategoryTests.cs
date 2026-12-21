@@ -368,8 +368,10 @@ public class ApiBankTransactionCategoryTests
 
         Assert.Equal(HttpStatusCode.BadRequest,
             (await world.Client.GetAsync($"/api/v1/bank-transactions/categories?from={Iso(today)}&to={Iso(today.AddDays(-1))}")).StatusCode);
+        var fourHundred = await world.Audit($"?from={Iso(today.AddDays(-400))}&to={Iso(today)}");
+        Assert.Equal(400, fourHundred.WindowDays);
         Assert.Equal(HttpStatusCode.BadRequest,
-            (await world.Client.GetAsync($"/api/v1/bank-transactions/categories?from={Iso(today.AddDays(-400))}&to={Iso(today)}")).StatusCode);
+            (await world.Client.GetAsync($"/api/v1/bank-transactions/categories?from={Iso(today.AddDays(-731))}&to={Iso(today)}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,
             (await world.Client.GetAsync("/api/v1/bank-transactions/categories?accountId=999999")).StatusCode);
     }
@@ -432,6 +434,8 @@ public class ApiBankTransactionCategoryTests
         Assert.Contains("includeExcluded", text);
         Assert.Contains("sampleRawName", text);
         Assert.Contains("monthlyEquivalent", text);
+        Assert.Contains("effectiveDays", text);
+        Assert.Contains("days=30", text);
         Assert.Contains("offset", text);
 
         var markdown = await client.GetStringAsync("/api/v1/onboarding?format=markdown");
@@ -456,8 +460,92 @@ public class ApiBankTransactionCategoryTests
 
         Assert.Throws<ArgumentException>(() =>
             BankTransactionService.ResolveCategoryWindow(today, today.AddDays(-1), today));
+        var fourHundred = BankTransactionService.ResolveCategoryWindow(today.AddDays(-400), today, today);
+        Assert.Equal(today.AddDays(-400), fourHundred.Start);
         Assert.Throws<ArgumentException>(() =>
-            BankTransactionService.ResolveCategoryWindow(today.AddDays(-400), today, today));
+            BankTransactionService.ResolveCategoryWindow(today.AddDays(-731), today, today));
+    }
+
+    [Fact]
+    public async Task Categories_HonorDaysAndExplicitDates_AndScalePartialHistory()
+    {
+        await using var world = await World.Start("windows");
+        var today = UtcToday();
+        var oldest = today.AddDays(-89);
+        await world.Ingest(
+            Charge("g1", world.AccountId, oldest, -90m, "SAFEWAY", "Safeway",
+                "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"),
+            Charge("g2", world.AccountId, today.AddDays(-40), -90m, "KROGER", "Kroger",
+                "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"),
+            Charge("g3", world.AccountId, today.AddDays(-10), -90m, "WHOLE FOODS", "Whole Foods",
+                "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"),
+            Charge("g4", world.AccountId, today.AddDays(-2), -90m, "TRADER JOES", "Trader Joe's",
+                "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"),
+            Charge("old", world.AccountId, today.AddDays(-200), -25m, "COSTCO", "Costco",
+                "GENERAL_MERCHANDISE", "GENERAL_MERCHANDISE_OTHER"),
+            Charge("ancient", world.AccountId, today.AddDays(-400), -15m, "TARGET", "Target",
+                "GENERAL_MERCHANDISE", "GENERAL_MERCHANDISE_OTHER"));
+
+        var defaults = await world.Audit();
+        Assert.Equal(90, defaults.WindowDays);
+        Assert.Equal(today.AddDays(-90), defaults.WindowStart);
+        Assert.Equal(today, defaults.WindowEnd);
+
+        var thirty = await world.Audit("?days=30");
+        Assert.Equal(30, thirty.WindowDays);
+        Assert.Equal(2, thirty.TotalTransactionCount);
+
+        var year = await world.Audit("?days=365");
+        Assert.Equal(365, year.WindowDays);
+        Assert.Equal(today.AddDays(-400), year.EarliestTransactionDate);
+        Assert.Equal(365, year.EffectiveDays);
+        Assert.Equal(5, year.TotalTransactionCount);
+
+        var twoYears = await world.Audit("?days=730");
+        Assert.Equal(730, twoYears.WindowDays);
+        Assert.Equal(6, twoYears.TotalTransactionCount);
+
+        var custom = await world.Audit($"?startDate={Iso(today.AddDays(-50))}&endDate={Iso(today)}");
+        Assert.Equal(today.AddDays(-50), custom.WindowStart);
+        Assert.Equal(50, custom.WindowDays);
+
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await world.Client.GetAsync("/api/v1/bank-transactions/categories?days=0")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await world.Client.GetAsync("/api/v1/bank-transactions/categories?days=731")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await world.Client.GetAsync(
+                $"/api/v1/bank-transactions/categories?days=90&startDate={Iso(today.AddDays(-10))}&endDate={Iso(today)}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await world.Client.GetAsync(
+                $"/api/v1/bank-transactions/categories?startDate={Iso(today)}&endDate={Iso(today.AddDays(-1))}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Categories_PartialHistory_ScalesMonthlyEquivalentToEffectiveDays()
+    {
+        await using var world = await World.Start("partial");
+        var today = UtcToday();
+        var oldest = today.AddDays(-89);
+        await world.Ingest(
+            Charge("g1", world.AccountId, oldest, -90m, "SAFEWAY", "Safeway",
+                "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"),
+            Charge("g2", world.AccountId, today.AddDays(-60), -90m, "KROGER", "Kroger",
+                "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"),
+            Charge("g3", world.AccountId, today.AddDays(-30), -90m, "WHOLE FOODS", "Whole Foods",
+                "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"),
+            Charge("g4", world.AccountId, today.AddDays(-2), -90m, "TRADER JOES", "Trader Joe's",
+                "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"));
+
+        var audit = await world.Audit("?days=365");
+        Assert.Equal(365, audit.WindowDays);
+        Assert.Equal(oldest, audit.EarliestTransactionDate);
+        Assert.Equal(89, audit.EffectiveDays);
+        var groceries = Assert.Single(audit.Categories);
+        var scaled = BudgetApp.Core.Common.SpendReviewRules.MonthlyEquivalent(360m, 89);
+        var distorted = BudgetApp.Core.Common.SpendReviewRules.MonthlyEquivalent(360m, 365);
+        Assert.Equal(scaled, groceries.MonthlyEquivalent);
+        Assert.True(distorted < groceries.MonthlyEquivalent);
     }
 
     private static DateOnly UtcToday() => DateOnly.FromDateTime(DateTime.UtcNow);

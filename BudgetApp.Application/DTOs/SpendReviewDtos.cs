@@ -2,7 +2,10 @@ namespace BudgetApp.Application.DTOs;
 
 public sealed class SpendReviewQuery
 {
-    public int LookbackDays { get; init; } = 90;
+    public int? Days { get; init; }
+    public int? LookbackDays { get; init; }
+    public DateOnly? StartDate { get; init; }
+    public DateOnly? EndDate { get; init; }
     public decimal UnbudgetedCategoryMinMonthly { get; init; } = 100m;
     public decimal DriftMinPercent { get; init; } = 15m;
     public decimal DriftMinMonthlyAmount { get; init; } = 15m;
@@ -14,6 +17,9 @@ public sealed class SpendReviewResult
     public DateOnly WindowStart { get; set; }
     public DateOnly WindowEnd { get; set; }
     public int LookbackDays { get; set; }
+    public int WindowDays { get; set; }
+    public DateOnly? EarliestTransactionDate { get; set; }
+    public int EffectiveDays { get; set; }
     public decimal UnbudgetedCategoryMinMonthly { get; set; }
     public decimal DriftMinPercent { get; set; }
     public decimal DriftMinMonthlyAmount { get; set; }

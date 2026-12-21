@@ -201,14 +201,15 @@ Match (`POST /bank-transactions/match`) defaults to UTC today−10 through today
 
 | Query | Default | Bounds |
 |---|---|---|
-| `from` | UTC today − 90 when omitted | `from` cannot be after `to`. Window max 365 days. |
-| `to` | UTC today when omitted | |
+| `days` | 90 | 1–730. `days=30` is a recent check. `days=180` or `days=365` is a seasonal or annual check. |
+| `startDate` / `endDate` | omitted | `yyyy-MM-dd`. `from` / `to` remain aliases. If only `startDate`, `endDate` defaults to UTC today. If only `endDate`, `startDate` defaults to `endDate − (days ?? 90)`. |
+| `from` / `to` | omitted | Aliases of `startDate` / `endDate`. |
 | `accountId` | all accounts | 404 when the id is not in this workspace |
 | `includeExcluded` | false | `true` keeps pending, income, refunds, credits, internal transfers, and credit-card payments |
 
-When both `from` and `to` are omitted, the window is the last 90 days through UTC today, matching spend review. `includeExcluded=false` uses the same exclusion rules as `GET /api/v1/spend-review`.
+When no window parameter is sent, the window is the last 90 days through UTC today, matching spend review. `startDate` after `endDate`, a span longer than 730 days, `days` outside 1–730, or `days` together with both `startDate` and `endDate` is 400. `includeExcluded=false` uses the same exclusion rules as `GET /api/v1/spend-review`.
 
-The response summary is `windowStart`, `windowEnd`, `categoryCount`, `totalSpend`, `totalTransactionCount`, and `uniqueMerchantCount`. `categories` is ordered by `totalSpend` descending and includes every category seen in the window, including `Uncategorized` when an outflow has no Plaid category. Each category has:
+The response summary is `windowStart`, `windowEnd`, `windowDays`, `earliestTransactionDate`, `effectiveDays`, `categoryCount`, `totalSpend`, `totalTransactionCount`, and `uniqueMerchantCount`. `windowDays` is the requested span. `earliestTransactionDate` is the oldest bank transaction in the workspace, or null when none exist. `effectiveDays` is how many days of that history overlap the requested window. `monthlyEquivalent` scales to `effectiveDays`, so a 365-day request on 90 days of Plaid history does not understate the monthly rate. `categories` is ordered by `totalSpend` descending and includes every category seen in the window, including `Uncategorized` when an outflow has no Plaid category. Each category has:
 
 - `category` — the same humanized label spend review uses
 - `categoryPrimary` / `categoryDetailed` — raw Plaid values when present
@@ -290,13 +291,15 @@ The API does not change status. PUT, PATCH, and DELETE on `/api/v1/feedback` and
 
 | Query | Default | Bounds |
 |---|---|---|
-| `lookbackDays` | 90 | 30–365 |
+| `days` | 90 | 1–730. `lookbackDays` remains an alias. `days=30` is a recent check. `days=180` or `days=365` is a seasonal or annual check. |
+| `lookbackDays` | omitted | Alias of `days`. |
+| `startDate` / `endDate` | omitted | `yyyy-MM-dd`. If only `startDate`, `endDate` defaults to UTC today. If only `endDate`, `startDate` defaults to `endDate − (days ?? 90)`. |
 | `unbudgetedCategoryMinMonthly` | 100 | >= 0 |
 | `driftMinPercent` | 15 | >= 0 |
 | `driftMinMonthlyAmount` | 15 | >= 0 |
 | `includeDismissed` | false | Active permanent dismissals and unexpired snoozes stay hidden. Expired snoozes resurface. |
 
-The window is UTC today minus `lookbackDays` through UTC today. Pending rows are ignored. Expense findings exclude income, refunds, credits (amount >= 0), internal transfers, and credit-card payments. `incomeReview` and `transferReview` analyze those inflows and transfer-like rows in the same window.
+The default window is UTC today minus 90 days through UTC today. `startDate` after `endDate`, a span longer than 730 days, `days` outside 1–730, or `days` together with both dates is 400. The response includes `windowDays`, `earliestTransactionDate`, and `effectiveDays`. Monthly averages, estimate drift, and the `$100/mo` unbudgeted-category floor scale to `effectiveDays`. Pending rows are ignored. Expense findings exclude income, refunds, credits (amount >= 0), internal transfers, and credit-card payments. `incomeReview` and `transferReview` analyze those inflows and transfer-like rows in the same window.
 
 - **`missingRecurring`**: uncovered outflows that repeat on a stable cadence (weekly, biweekly, monthly, quarterly, and similar) with a stable amount. Charges clustered within a few days count as one cycle. Monthly, weekly, and biweekly findings need three cycles. An active expense covers a charge across accounts when the alias or name and the amount match. Each row includes typical amount, occurrence count, first/last seen, primary account, and `suggestedExpense` ready for `POST /api/v1/expenses`.
 - **`unbudgetedCategories`**: leftover unmatched outflow grouped by bank category. An active Estimate expense covers a category or merchant by alias, name, or description. A category is kept only when monthly-equivalent spend is at least `unbudgetedCategoryMinMonthly`. `suggestedExpense` is an `Estimate`.
@@ -309,7 +312,7 @@ The window is UTC today minus `lookbackDays` through UTC today. Pending rows are
 
 ```bash
 curl -s -H "X-Api-Key: $BUDGET_API_KEY" \
-  "http://localhost:8091/api/v1/spend-review?lookbackDays=90"
+  "http://localhost:8091/api/v1/spend-review?days=90"
 ```
 
 Dismiss or snooze a finding with `POST /api/v1/spend-review/dismissals`. `kind` is `Merchant`, `Category`, `Drift`, `Income`, `IncomeDrift`, `IncomeStale`, `Transfer`, `TransferDrift`, or `TransferStale`. Use the finding's `findingType` as `kind` and `findingKey` as `targetKey`. Drift needs `expenseId` (or the expense id as `targetKey`). Income drift and stale accept `incomeId`. Transfer drift and stale accept `transferId`. Omit `snoozeUntil`, or send null, for a permanent dismiss. A future timestamp snoozes until then. Optional `reason` max 500. The same workspace, kind, and target upserts.
@@ -366,7 +369,7 @@ Caps, enforced in `FeedbackService` from rows already stored for the workspace (
 | POST | `/api/v1/projections/unlock` | Same `occurrenceDate` rules. Requires `accountId`. Same 404 rule. |
 | GET | `/api/v1/analysis` | Monthly-normalized breakdown. |
 | POST | `/api/v1/bank-transactions/ingest` | Idempotent upsert, max 1000. Pending rows are stored and never matched. |
-| GET | `/api/v1/bank-transactions/categories` | Real budget only. Deduplicated category and merchant audit. Default window last 90 days. `includeExcluded` default false. |
+| GET | `/api/v1/bank-transactions/categories` | Real budget only. Deduplicated category and merchant audit. Default window last 90 days. `days` 1–730, or `startDate`/`endDate` (`from`/`to` aliases). `includeExcluded` default false. |
 | GET | `/api/v1/bank-transactions` | Newest first. `from`, `to`, `accountId`, `pending`, `matched`, optional `category`, `merchant`, `offset`. `limit` default 200, max 1000. Includes the active match. |
 | POST | `/api/v1/bank-transactions/match` | Real budget only. `dryRun` default false. `from` default today−10, `to` default today, max 120 days. |
 | GET | `/api/v1/matches` | `status`, `from`, `to` filter occurrence dates. |
@@ -378,7 +381,7 @@ Caps, enforced in `FeedbackService` from rows already stored for the workspace (
 | POST | `/api/v1/feedback` | API key required. 201, 400, 409 duplicate within 24 hours, 429 over 20/hour or 200/24 hours. |
 | GET | `/api/v1/feedback` | This workspace, newest first. Optional `status`. `limit` default 200 max 200. `offset` default 0. |
 | GET | `/api/v1/feedback/{id}` | 404 outside this workspace. No status change on the API. |
-| GET | `/api/v1/spend-review` | Real budget only. `lookbackDays` 30–365 default 90. Expense findings plus `incomeReview` and `transferReview`. |
+| GET | `/api/v1/spend-review` | Real budget only. `days` 1–730 default 90 (`lookbackDays` alias), or `startDate`/`endDate`. Expense findings plus `incomeReview` and `transferReview`. |
 | POST | `/api/v1/spend-review/dismissals` | Upsert a merchant, category, drift, income, or transfer dismissal. `snoozeUntil` null is permanent. |
 | GET | `/api/v1/spend-review/dismissals` | This workspace. `includeExpired=true` adds expired snoozes. |
 | DELETE | `/api/v1/spend-review/dismissals/{id}` | Restore a finding. 404 outside this workspace. |

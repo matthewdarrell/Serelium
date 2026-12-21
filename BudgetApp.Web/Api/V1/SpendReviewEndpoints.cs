@@ -15,7 +15,10 @@ public static class SpendReviewEndpoints
         review.MapGet("/", async (
             ISpendReviewService service,
             IPlanContextService plans,
-            int lookbackDays = SpendReviewRules.DefaultLookbackDays,
+            int? days = null,
+            int? lookbackDays = null,
+            DateOnly? startDate = null,
+            DateOnly? endDate = null,
             decimal unbudgetedCategoryMinMonthly = SpendReviewRules.DefaultUnbudgetedCategoryMinMonthly,
             decimal driftMinPercent = SpendReviewRules.DefaultDriftMinPercent,
             decimal driftMinMonthlyAmount = SpendReviewRules.DefaultDriftMinMonthlyAmount,
@@ -25,13 +28,16 @@ public static class SpendReviewEndpoints
             if (rejected != null)
                 return rejected;
 
-            var problem = ValidateQuery(lookbackDays, unbudgetedCategoryMinMonthly, driftMinPercent, driftMinMonthlyAmount);
+            var problem = ValidateQuery(unbudgetedCategoryMinMonthly, driftMinPercent, driftMinMonthlyAmount);
             if (problem != null)
                 return problem;
 
             return Results.Ok(await service.ReviewAsync(new SpendReviewQuery
             {
+                Days = days,
                 LookbackDays = lookbackDays,
+                StartDate = startDate,
+                EndDate = endDate,
                 UnbudgetedCategoryMinMonthly = unbudgetedCategoryMinMonthly,
                 DriftMinPercent = driftMinPercent,
                 DriftMinMonthlyAmount = driftMinMonthlyAmount,
@@ -39,7 +45,7 @@ public static class SpendReviewEndpoints
             }));
         })
             .WithName("GetSpendReview")
-            .WithSummary("90-day spend review: missing recurring bills, unbudgeted category spend, expense drift, plus incomeReview and transferReview (missing, drift, and stale). Defaults: lookbackDays 90 (30-365), unbudgetedCategoryMinMonthly 100, driftMinPercent 15, driftMinMonthlyAmount 15, includeDismissed false. Real budget only.");
+            .WithSummary("Spend review of posted bank transactions. Default window is 90 days (days or lookbackDays 1-730). Optional startDate/endDate (yyyy-MM-dd) select an explicit window. Use days=30 for a recent check, days=180 or days=365 for seasonal and annual checks. Responses include windowDays, earliestTransactionDate, and effectiveDays so monthly averages use the history that actually exists. unbudgetedCategoryMinMonthly 100, driftMinPercent 15, driftMinMonthlyAmount 15, includeDismissed false. Real budget only.");
 
         review.MapPost("/dismissals", async (
             SpendReviewDismissalWriteRequest request,
@@ -94,13 +100,10 @@ public static class SpendReviewEndpoints
     }
 
     private static IResult? ValidateQuery(
-        int lookbackDays,
         decimal unbudgetedCategoryMinMonthly,
         decimal driftMinPercent,
         decimal driftMinMonthlyAmount)
     {
-        if (!SpendReviewRules.IsLookbackValid(lookbackDays))
-            return ApiProblems.Validation("lookbackDays", $"lookbackDays must be between {SpendReviewRules.MinLookbackDays} and {SpendReviewRules.MaxLookbackDays}.");
         if (unbudgetedCategoryMinMonthly < 0m)
             return ApiProblems.Validation("unbudgetedCategoryMinMonthly", "unbudgetedCategoryMinMonthly cannot be negative.");
         if (driftMinPercent < 0m)

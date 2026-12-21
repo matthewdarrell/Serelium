@@ -28,7 +28,7 @@ public interface IUnitOfWork : IDisposable
 
     IApiKeyRepository ApiKeys { get; }
 
-    IRepository<BankTransaction> BankTransactions { get; }
+    IBankTransactionRepository BankTransactions { get; }
     IRepository<TransactionMatch> TransactionMatches { get; }
     IRepository<ExpenseAmountHistory> ExpenseAmountHistory { get; }
 
