@@ -47,7 +47,7 @@ public class LoanProjectionTests : IDisposable
         await AddTransfer(category.Id, checking.Id, savings.Id, "Sweep", 25m, transferStart);
 
         var today = DateTime.UtcNow.Date;
-        var start = today.AddDays(-7);
+        var start = today;
         var end = today.AddDays(90);
         var rows = (await _projection.GetAccountProjectionAsync(checking.Id, 90)).ToList();
 
@@ -229,7 +229,7 @@ public class LoanProjectionTests : IDisposable
             interestMethod: loan.InterestMethod,
             accruedInterest: loan.AccruedInterest,
             balanceAsOfDate: loan.BalanceAsOfDate);
-        var windowStart = today.AddDays(-7);
+        var windowStart = today;
         var windowEnd = today.AddDays(100);
         var expected = schedule.Payments
             .Where(payment => payment.PaymentDate.Date >= windowStart && payment.PaymentDate.Date <= windowEnd)
