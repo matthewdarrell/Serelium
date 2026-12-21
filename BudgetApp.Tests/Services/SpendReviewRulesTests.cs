@@ -300,6 +300,48 @@ public class SpendReviewRulesTests
     }
 
     [Fact]
+    public void PassThroughLeg_SameBillOnAnotherAccountWithinThreeDays()
+    {
+        var rent = new Expense
+        {
+            Name = "Astra Tower",
+            Amount = 4375m,
+            AmountPolicy = AmountPolicies.Fixed,
+            MatchAlias = "BILT CARD HOUSING",
+            IsActive = true,
+            PaymentAccountId = 1
+        };
+        var funded = Txn(-4375m, "BILT CARD HOUSING", accountId: 1, id: 1);
+        var cardSide = Txn(-4375m, "BPS*BILT RENT", merchant: "Bilt Rent", accountId: 9,
+            category: "RENT_AND_UTILITIES", detailed: "RENT_AND_UTILITIES_RENT", id: 2);
+        Assert.False(SpendReviewRules.CoversExpense(rent, cardSide));
+        Assert.True(SpendReviewRules.IsPassThroughLeg(cardSide, funded, rent));
+
+        cardSide.PostedDate = funded.PostedDate.AddDays(3);
+        Assert.True(SpendReviewRules.IsPassThroughLeg(cardSide, funded, rent));
+        cardSide.PostedDate = funded.PostedDate.AddDays(4);
+        Assert.False(SpendReviewRules.IsPassThroughLeg(cardSide, funded, rent));
+        cardSide.PostedDate = funded.PostedDate;
+
+        Assert.False(SpendReviewRules.IsPassThroughLeg(funded, funded, rent));
+        Assert.False(SpendReviewRules.IsPassThroughLeg(
+            Txn(-4375m, "BPS*BILT RENT", accountId: 1, id: 3), funded, rent));
+        Assert.False(SpendReviewRules.IsPassThroughLeg(
+            Txn(-150m, "STORAGE UNIT", accountId: 9, id: 4), funded, rent));
+        Assert.False(SpendReviewRules.IsPassThroughLeg(
+            Txn(4375m, "BILT REFUND", accountId: 9, id: 5), funded, rent));
+        Assert.False(SpendReviewRules.IsPassThroughLeg(
+            Txn(-4375m, "BPS*BILT RENT", accountId: null, id: 6), funded, rent));
+
+        var drifted = Txn(-4100m, "BILT CARD HOUSING", accountId: 1, id: 7);
+        Assert.False(SpendReviewRules.IsPassThroughLeg(
+            Txn(-4100m, "BPS*BILT RENT", accountId: 9, id: 8), drifted, rent));
+
+        rent.AmountPolicy = AmountPolicies.Estimate;
+        Assert.False(SpendReviewRules.IsPassThroughLeg(cardSide, funded, rent));
+    }
+
+    [Fact]
     public void EndedExpense_DoesNotCoverLaterCharges()
     {
         var litter = new Expense

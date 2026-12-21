@@ -238,6 +238,32 @@ public class ApiIncomeTransferReviewTests
     }
 
     [Fact]
+    public async Task TransferReview_CardMedicalPurchaseAndHsaReimbursement_AreNotATransfer()
+    {
+        await using var world = await World.Start("medical-hsa");
+        var today = UtcToday();
+        var rh = await world.Card("RH Gold");
+        var rows = new List<object>();
+        for (var i = 0; i < 4; i++)
+        {
+            var paid = today.AddDays(-3 - 91 * i);
+            rows.Add(Charge($"nm-{i}", rh, paid, -549m, "NATIVE MEDICINE", "Native Medicine",
+                "MEDICAL", "MEDICAL_PRIMARY_CARE"));
+            rows.Add(Deposit($"hsa-{i}", world.CheckingId, paid.AddDays(2), 549m, "HSA REIMBURSEMENT", null,
+                "TRANSFER_IN", "TRANSFER_IN_ACCOUNT_TRANSFER"));
+        }
+        await world.Ingest(rows.ToArray());
+
+        var review = await world.Review("?days=365");
+        Assert.DoesNotContain(review.TransferReview.MissingRecurring, row =>
+            row.FromAccountId == rh
+            || row.DisplayName.Contains("Native", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(review.TransferReview.Drift, row =>
+            row.Occurrences.Any(o => o.Name == "NATIVE MEDICINE"));
+        Assert.Contains(review.MissingRecurring, row => row.MerchantKey.Contains("native medicine"));
+    }
+
+    [Fact]
     public async Task TransferReview_NachoDaddyAndWireless_AreNotMissingTransfers()
     {
         await using var world = await World.Start("nacho-wireless");

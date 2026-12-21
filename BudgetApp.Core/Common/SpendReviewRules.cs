@@ -22,6 +22,7 @@ public static class SpendReviewRules
     public const decimal GapConsistencyRatio = 0.40m;
     public const decimal CategoryCoverageShare = 0.50m;
     public const int CategoryCoverageMinTransactions = 2;
+    public const int PassThroughWindowDays = 3;
 
     private static readonly HashSet<string> CategoryStopWords = new(StringComparer.Ordinal)
     {
@@ -372,6 +373,29 @@ public static class SpendReviewRules
             : TransactionMatchRules.Relative(expense.Amount, Math.Abs(charge - expense.Amount));
         score += 3m * (1m - Math.Min(relative, 1m));
         return score;
+    }
+
+    /// <summary>
+    /// The other leg of one bill paid through an intermediary (e.g. rent charged on
+    /// a Bilt card and funded from checking): a charge on a different account within
+    /// ±3 days whose amount equals both the covered charge and the budgeted Fixed or
+    /// Unset amount (2%). Estimate expenses never claim a second leg.
+    /// </summary>
+    public static bool IsPassThroughLeg(BankTransaction charge, BankTransaction covered, Expense expense)
+    {
+        if (charge.Id == covered.Id || charge.Amount >= 0m || covered.Amount >= 0m)
+            return false;
+        if (charge.AccountId is not int chargeAccount
+            || covered.AccountId is not int coveredAccount
+            || chargeAccount == coveredAccount)
+            return false;
+        var policy = AmountPolicies.Canonical(expense.AmountPolicy) ?? AmountPolicies.Unset;
+        if (policy == AmountPolicies.Estimate)
+            return false;
+        if (Math.Abs(charge.PostedDate.DayNumber - covered.PostedDate.DayNumber) > PassThroughWindowDays)
+            return false;
+        return IncomeTransferReviewRules.AmountsPair(covered.Amount, charge.Amount)
+            && IncomeTransferReviewRules.AmountsPair(expense.Amount, charge.Amount);
     }
 
     /// <summary>
