@@ -186,6 +186,58 @@ public class ApiBankTransactionCategoryTests
     }
 
     [Fact]
+    public async Task Categories_CoveredBy_IgnoresUnrelatedOneOffExpenses()
+    {
+        await using var world = await World.Start("loose-cover");
+        var today = UtcToday();
+        var restaurants = await world.Expense("Restaurants", 80m, today.AddDays(-40), "Estimate");
+        var groceries = await world.Expense("Groceries", 120m, today.AddDays(-40), "Estimate");
+        var grok = await world.Expense("X/Grok", 16m, today.AddDays(-40), "Estimate");
+        var cleaner = await world.Expense("House Cleaner", 150m, today.AddDays(-40), "Estimate");
+        var fastFood = await world.Expense("Fast Food", 60m, today.AddDays(-40), "Estimate");
+        var geico = await world.Expense("Geico", 140m, today.AddDays(-40), "Estimate");
+
+        await world.Ingest(
+            Charge("r-1", world.AccountId, today.AddDays(-8), -42.00m, "THE CHEESECAKE FACTORY", "Cheesecake Factory",
+                "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT"),
+            Charge("r-2", world.AccountId, today.AddDays(-6), -18.00m, "CHIPOTLE 441", "Chipotle",
+                "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT"),
+            Charge("r-3", world.AccountId, today.AddDays(-4), -16.00m, "XAI GROK SUBSCRIPTION", "X Grok",
+                "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT"),
+            Charge("g-1", world.AccountId, today.AddDays(-7), -54.00m, "WHOLE FOODS MARKET", "Whole Foods",
+                "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"),
+            Charge("g-2", world.AccountId, today.AddDays(-5), -61.00m, "SAFEWAY 221", "Safeway",
+                "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"),
+            Charge("g-3", world.AccountId, today.AddDays(-3), -16.00m, "GROK XAI", "X Grok",
+                "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"),
+            Charge("h-1", world.AccountId, today.AddDays(-9), -45.00m, "GREAT CLIPS", "Great Clips",
+                "PERSONAL_CARE", "PERSONAL_CARE_HAIR_AND_BEAUTY"),
+            Charge("h-2", world.AccountId, today.AddDays(-2), -140.00m, "GEICO AUTO", "Geico",
+                "PERSONAL_CARE", "PERSONAL_CARE_HAIR_AND_BEAUTY"));
+
+        var audit = await world.Audit();
+        var restaurantRow = Assert.Single(audit.Categories, c => c.CategoryDetailed == "FOOD_AND_DRINK_RESTAURANT");
+        Assert.True(restaurantRow.IsCovered);
+        Assert.Equal([restaurants.Id], restaurantRow.CoveredByExpenseIds);
+        Assert.Equal(["Restaurants"], restaurantRow.CoveredByExpenseNames);
+        Assert.DoesNotContain(grok.Id, restaurantRow.CoveredByExpenseIds);
+        Assert.DoesNotContain(cleaner.Id, restaurantRow.CoveredByExpenseIds);
+
+        var groceryRow = Assert.Single(audit.Categories, c => c.CategoryDetailed == "FOOD_AND_DRINK_GROCERIES");
+        Assert.True(groceryRow.IsCovered);
+        Assert.Equal([groceries.Id], groceryRow.CoveredByExpenseIds);
+        Assert.Equal(["Groceries"], groceryRow.CoveredByExpenseNames);
+        Assert.DoesNotContain(fastFood.Id, groceryRow.CoveredByExpenseIds);
+        Assert.DoesNotContain(grok.Id, groceryRow.CoveredByExpenseIds);
+
+        var hair = Assert.Single(audit.Categories, c => c.CategoryDetailed == "PERSONAL_CARE_HAIR_AND_BEAUTY");
+        Assert.False(hair.IsCovered);
+        Assert.Empty(hair.CoveredByExpenseIds);
+        Assert.DoesNotContain(geico.Id, hair.CoveredByExpenseIds);
+        Assert.DoesNotContain("Geico", hair.CoveredByExpenseNames);
+    }
+
+    [Fact]
     public async Task Categories_HonorAccountWindowAndRejectBadBounds()
     {
         await using var world = await World.Start("window");

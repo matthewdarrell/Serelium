@@ -1,6 +1,6 @@
 # Budget API (v1)
 
-New agents start at `GET /api/v1/onboarding`. No API key. The response explains the app, how the user creates a key on the signed-in API Keys page, every `/api/v1` route, and how to keep bank balances and transactions current. `?format=markdown` or `Accept: text/markdown` returns `text/markdown; charset=utf-8` from the same document. A valid `X-Api-Key` adds `connection` with `keyValid`, `workspaceId`, and `workspaceName` only. An invalid key is ignored and the response stays anonymous (still 200, no `connection`). The URL does not return user data, workspace rows, secrets, or environment values. Example URLs in the body use the request's scheme, host, and `PathBase` (`X-Forwarded-Prefix`).
+New agents start at `GET /api/v1/docs` (or the identical alias `GET /api/v1/onboarding`). No API key. The response explains the app, how the user creates a key on the signed-in API Keys page, every `/api/v1` route, and how to keep bank balances and transactions current. `?format=markdown` or `Accept: text/markdown` returns `text/markdown; charset=utf-8` from the same document. A valid `X-Api-Key` adds `connection` with `keyValid`, `workspaceId`, and `workspaceName` only. An invalid key is ignored and the response stays anonymous (still 200, no `connection`). The URL does not return user data, workspace rows, secrets, or environment values. Example URLs in the body use the request's scheme, host, and `PathBase` (`X-Forwarded-Prefix`).
 
 When `Saas:Enabled` is true, that same document adds a Hosted service section and absolute URLs use `Saas:PublicBaseUrl` when it is set. The section tells a new user's agent how a human signs up, verifies email, and resets a password on the web (there is no signup API); how the owner opens Checkout and the Customer Portal at `/billing`; what each subscription status means; the 402 ProblemDetails shape when writes are blocked and what still works (GET, Dashboard export, feedback, UI key revoke); how the owner creates a key at `/api-keys` (the API still cannot create or revoke one); `GET /api/v1/billing`; auth and API rate limits and the 429 `Retry-After` response; that one workspace cannot read another; where to file feedback; and that `/terms` and `/privacy` are DRAFT. `GET /api/v1/me` then also returns `subscriptionStatus` and `writesAllowed`. When the flag is off, that section is absent and the personal document stays as it is. The document still names no tenant, count, key, email, or Stripe id.
 
@@ -10,7 +10,15 @@ JSON API for an agent that holds a user's API key. It calls the same Application
 
 Base path: `/api/v1`. Behind the public site the prefix is `/budget`, so the URL is `https://athenity.ddns.net/budget/api/v1/...`. On the LAN there is no prefix: `http://budget.local/api/v1/...` or `http://localhost:8091/api/v1/...` for staging.
 
-Discovery: `GET /api/v1/onboarding` (no API key; this is the entry point) and `GET /api/v1/openapi.json` (no API key). Every other `/api` route requires a key.
+Discovery: `GET /api/v1/docs` (no API key; this is the entry point), the identical alias `GET /api/v1/onboarding`, and `GET /api/v1/openapi.json` (no API key). Every other `/api` route requires a key.
+
+## Docs version
+
+`X-Serelium-Docs-Version` is global across the entire app, not per-endpoint. It bumps whenever new APIs or recommended workflows ship. Every `/api/v1/*` response, including `/docs`, `/onboarding`, `/me`, `/accounts`, `/expenses`, `/bank-transactions`, `/bank-transactions/ingest`, `/forecast/overdrafts`, and `/spend-review`, also sends `X-Serelium-App-Version` and `X-Serelium-Docs-Url` (the path to `/api/v1/docs`, with `PathBase` when `X-Forwarded-Prefix` is set).
+
+Save the last `docsVersion` you read from `GET /api/v1/docs`, `GET /api/v1/onboarding`, or `GET /api/v1/me`. Whenever any `/api/v1/*` response returns a different `X-Serelium-Docs-Version`, re-fetch `GET /api/v1/docs` and check `changelog` for new APIs and updated workflows. You may also send `X-Serelium-Known-Docs-Version` with the version you last saved. If it does not match, the response adds `X-Serelium-Docs-Update-Available: true` and a one-line `X-Serelium-Docs-Notice` that points at `/api/v1/docs` and summarizes the latest change. A client that omits the known-version header still receives `X-Serelium-Docs-Version` on every response so it can compare against the last version it remembered.
+
+`GET /api/v1/docs` and `GET /api/v1/onboarding` (JSON and Markdown) include `docsVersion`, `appVersion`, `versioning`, and `changelog` (newest first). Each changelog entry has `version`, `date`, `summary`, `newEndpoints`, and `workflowChanges`. `GET /api/v1/me` includes `docsVersion` and `appVersion` so an agent that inspects JSON bodies without reading HTTP headers still catches updates.
 
 ## Auth
 
@@ -205,7 +213,7 @@ The response summary is `windowStart`, `windowEnd`, `categoryCount`, `totalSpend
 - `category` — the same humanized label spend review uses
 - `categoryPrimary` / `categoryDetailed` — raw Plaid values when present
 - `totalSpend`, `monthlyEquivalent`, `transactionCount`, `uniqueMerchantCount`
-- `isCovered`, `coveredByExpenseIds`, `coveredByExpenseNames` — an active real-budget expense covers the category when spend-review coverage hits at least one charge in it
+- `isCovered`, `coveredByExpenseIds`, `coveredByExpenseNames` — an active real-budget expense covers the category when its normalized name, description, or alias matches the category itself, or when that expense covers a meaningful share of the category's charges (at least half the transactions or half the spend, and more than one charge when the category has several). A single unrelated merchant or a loose substring such as `Geico` on a hair-and-beauty charge, `X/Grok` on restaurants or groceries, or `Fast Food` on `Whole Foods` does not put that expense on `coveredBy`.
 - `merchants` — collapsed by the spend-review merchant key, ordered by `totalSpend` descending. Ten Cheesecake Factory charges become one row. Each merchant has `merchantName`, `sampleRawName` (a raw transaction `Name`), `transactionCount`, `totalSpend`, `averageAmount`, `firstSeen`, and `lastSeen`
 
 ```bash
@@ -313,9 +321,10 @@ Caps, enforced in `FeedbackService` from rows already stored for the workspace (
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/v1/onboarding` | Anonymous. Agent entry point. `?format=markdown` or `Accept: text/markdown`. A valid key adds `connection` (`workspaceId`, `workspaceName` only). An invalid key is still 200. |
+| GET | `/api/v1/docs` | Anonymous. Agent entry point. `?format=markdown` or `Accept: text/markdown`. Includes `docsVersion`, `appVersion`, and `changelog`. A valid key adds `connection` (`workspaceId`, `workspaceName` only). An invalid key is still 200. |
+| GET | `/api/v1/onboarding` | Anonymous alias of `/api/v1/docs`. Same JSON, Markdown, and optional key behavior. |
 | GET | `/api/v1/openapi.json` | Anonymous. OpenAPI document. |
-| GET | `/api/v1/me` | User, workspace, active plan. |
+| GET | `/api/v1/me` | User, workspace, active plan, `docsVersion`, and `appVersion`. |
 | GET | `/api/v1/api-keys` | This key's workspace only. No plaintext. |
 | POST | `/api/v1/api-keys` | Always 403. Create keys on the signed-in `/api-keys` page. |
 | DELETE | `/api/v1/api-keys/{id}` | Always 403, even for an unknown id. Revoke on the signed-in page. |

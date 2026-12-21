@@ -40,7 +40,7 @@ public class ApiOnboardingTests
         {
             "baseUrl", "apiBaseUrl", "app", "auth", "apiReference",
             "financialConnections", "dailyRoutine", "rulesOfEngagement", "quickStart", "links",
-            "spendReview", "categoryAudit"
+            "spendReview", "categoryAudit", "docsVersion", "appVersion", "changelog", "versioning"
         })
         {
             Assert.True(root.TryGetProperty(name, out _), "missing " + name);
@@ -205,8 +205,10 @@ public class ApiOnboardingTests
         var headings = markdown.Replace("\r\n", "\n").Split('\n').Where(line => line.StartsWith('#')).ToList();
         Assert.Equal("# Budget app agent onboarding", headings[0]);
         Assert.Equal("## Start here", headings[1]);
-        Assert.Equal("## Why use this app", headings[2]);
-        Assert.Equal("## Feedback", headings[3]);
+        Assert.Equal("## Docs version", headings[2]);
+        Assert.Contains("## Why use this app", headings);
+        Assert.Contains("## Feedback", headings);
+        Assert.True(headings.IndexOf("## Why use this app") < headings.IndexOf("## Feedback"));
         Assert.Contains("only shows what already happened", markdown);
         Assert.Contains("full account numbers", markdown);
         Assert.Contains("SSNs", markdown);
@@ -229,7 +231,8 @@ public class ApiOnboardingTests
             "## App", "## Auth", "## API reference", "## Financial connections",
             "## Daily routine", "## Rules of engagement", "## Quick start", "## Links",
             "## Spend review",
-            "## Category audit"
+            "## Category audit",
+            "## Docs version"
         })
         {
             Assert.Contains(heading, markdown);
@@ -276,6 +279,7 @@ public class ApiOnboardingTests
         Assert.True(missing.Length == 0 && extra.Length == 0,
             "Missing from catalog: " + string.Join(", ", missing) + "\nNot a real route: " + string.Join(", ", extra));
         Assert.Contains(OnboardingCatalog.Key("GET", "/api/v1/onboarding"), served);
+        Assert.Contains(OnboardingCatalog.Key("GET", "/api/v1/docs"), served);
         Assert.Contains(OnboardingCatalog.Key("GET", "/api/v1/billing"), served);
         Assert.DoesNotContain(OnboardingCatalog.Key("POST", "/api/stripe/webhook"), served);
         Assert.DoesNotContain(served, key => key.Contains("openapi", StringComparison.OrdinalIgnoreCase));
@@ -300,15 +304,15 @@ public class ApiOnboardingTests
 
             var methods = endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? [];
             var anonymous = endpoint.Metadata.GetMetadata<IAllowAnonymous>() != null;
-            var onboarding = path == OnboardingCatalog.NormalizePath(OnboardingCatalog.OnboardingPath);
-            Assert.Equal(onboarding, anonymous);
+            var anonymousDocument = OnboardingCatalog.IsAnonymousDocument(path);
+            Assert.Equal(anonymousDocument, anonymous);
 
-            if (!onboarding)
+            if (!anonymousDocument)
                 Assert.NotNull(endpoint.Metadata.GetMetadata<IAuthorizeData>());
 
             if (!methods.Any(method => method.Equals("GET", StringComparison.OrdinalIgnoreCase)))
                 continue;
-            if (!seenGet.Add(path) || onboarding)
+            if (!seenGet.Add(path) || anonymousDocument)
                 continue;
 
             var url = Regex.Replace(path, @"\{[^}]+\}", "1");

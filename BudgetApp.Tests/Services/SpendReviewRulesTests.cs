@@ -139,6 +139,47 @@ public class SpendReviewRulesTests
     }
 
     [Fact]
+    public void Coverage_EstimateDoesNotTreatPartialNameTokensAsAHit()
+    {
+        var fastFood = new Expense { Name = "Fast Food", AmountPolicy = AmountPolicies.Estimate, IsActive = true };
+        var groceries = Txn(-54m, "WHOLE FOODS MARKET", merchant: "Whole Foods", accountId: 1,
+            category: "FOOD_AND_DRINK", detailed: "FOOD_AND_DRINK_GROCERIES");
+        Assert.False(SpendReviewRules.CoversExpense(fastFood, groceries));
+    }
+
+    [Fact]
+    public void CategoryCoverage_RequiresCategoryIdentityOrAMeaningfulShare()
+    {
+        var today = new DateOnly(2026, 12, 21);
+        var restaurants = new Expense { Id = 1, Name = "Restaurants", AmountPolicy = AmountPolicies.Estimate, IsActive = true };
+        var grok = new Expense { Id = 2, Name = "X/Grok", AmountPolicy = AmountPolicies.Estimate, IsActive = true };
+        var geico = new Expense { Id = 3, Name = "Geico", AmountPolicy = AmountPolicies.Estimate, IsActive = true };
+        var netflix = new Expense { Id = 4, Name = "Netflix", Amount = 15.99m, AmountPolicy = AmountPolicies.Fixed, IsActive = true, PaymentAccountId = 1 };
+
+        var restaurantRows = new[]
+        {
+            Txn(-42m, "THE CHEESECAKE FACTORY", merchant: "Cheesecake Factory", category: "FOOD_AND_DRINK", detailed: "FOOD_AND_DRINK_RESTAURANT", id: 1),
+            Txn(-18m, "CHIPOTLE", merchant: "Chipotle", category: "FOOD_AND_DRINK", detailed: "FOOD_AND_DRINK_RESTAURANT", id: 2),
+            Txn(-16m, "XAI GROK", merchant: "X Grok", category: "FOOD_AND_DRINK", detailed: "FOOD_AND_DRINK_RESTAURANT", id: 3)
+        };
+        Assert.True(SpendReviewRules.CoversCategory(restaurants, restaurantRows, "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT", today));
+        Assert.False(SpendReviewRules.CoversCategory(grok, restaurantRows, "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT", today));
+
+        var hairRows = new[]
+        {
+            Txn(-45m, "GREAT CLIPS", merchant: "Great Clips", category: "PERSONAL_CARE", detailed: "PERSONAL_CARE_HAIR_AND_BEAUTY", id: 4),
+            Txn(-140m, "GEICO AUTO", merchant: "Geico", category: "PERSONAL_CARE", detailed: "PERSONAL_CARE_HAIR_AND_BEAUTY", id: 5)
+        };
+        Assert.False(SpendReviewRules.CoversCategory(geico, hairRows, "PERSONAL_CARE", "PERSONAL_CARE_HAIR_AND_BEAUTY", today));
+
+        var tv = new[]
+        {
+            Txn(-15.99m, "NETFLIX.COM", merchant: "Netflix", accountId: 1, category: "ENTERTAINMENT", detailed: "ENTERTAINMENT_TV_AND_MOVIES", id: 6)
+        };
+        Assert.True(SpendReviewRules.CoversCategory(netflix, tv, "ENTERTAINMENT", "ENTERTAINMENT_TV_AND_MOVIES", today));
+    }
+
+    [Fact]
     public void Coverage_FixedBillIgnoresUnrelatedMicroChargesOnABroadAlias()
     {
         var fsd = new Expense

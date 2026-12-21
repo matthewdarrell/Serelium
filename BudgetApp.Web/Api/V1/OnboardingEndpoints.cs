@@ -19,12 +19,18 @@ public static class OnboardingEndpoints
 
     public static void Map(RouteGroupBuilder api)
     {
-        api.MapGet("/onboarding", GetAsync)
+        MapDocument(api, "/docs", "GetAgentDocs");
+        MapDocument(api, "/onboarding", "GetAgentOnboarding");
+    }
+
+    private static void MapDocument(RouteGroupBuilder api, string pattern, string name)
+    {
+        api.MapGet(pattern, GetAsync)
             .AllowAnonymous()
             .DisableRateLimiting()
-            .WithName("GetAgentOnboarding")
+            .WithName(name)
             .WithTags("Onboarding")
-            .WithSummary("How a new agent learns the app, asks the user for an API key, and keeps bank data current. No key required. An invalid key is ignored.");
+            .WithSummary("How a new agent learns the app, asks the user for an API key, and keeps bank data current. No key required. An invalid key is ignored. GET /api/v1/docs and GET /api/v1/onboarding return the same document.");
     }
 
     internal static string BaseUrl(HttpRequest request)

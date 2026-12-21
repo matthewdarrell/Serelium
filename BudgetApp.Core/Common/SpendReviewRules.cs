@@ -20,6 +20,13 @@ public static class SpendReviewRules
     public const int MaxTargetKeyLength = 200;
     public const int BurstCollapseDays = 4;
     public const decimal GapConsistencyRatio = 0.40m;
+    public const decimal CategoryCoverageShare = 0.50m;
+    public const int CategoryCoverageMinTransactions = 2;
+
+    private static readonly HashSet<string> CategoryStopWords = new(StringComparer.Ordinal)
+    {
+        "and", "the", "for", "of"
+    };
 
     private static readonly Regex NonKey = new(@"[^a-z0-9]+", RegexOptions.Compiled);
 
@@ -212,6 +219,42 @@ public static class SpendReviewRules
         => CoverageScore(expense, txn, asOf) > 0m;
 
     /// <summary>
+    /// Category-audit coverage. An expense belongs on coveredBy only when its name,
+    /// description, or alias matches the category itself, or when it covers a
+    /// meaningful share of that category's charges. One unrelated merchant is not enough.
+    /// </summary>
+    public static bool CoversCategory(
+        Expense expense,
+        IReadOnlyList<BankTransaction> rows,
+        string? categoryPrimary,
+        string? categoryDetailed,
+        DateOnly asOf)
+    {
+        if (rows.Count == 0 || !IsCurrent(expense, asOf))
+            return false;
+        if (ExpenseMatchesCategory(expense, categoryPrimary, categoryDetailed))
+            return true;
+
+        var covered = rows.Where(txn => CoversExpense(expense, txn, asOf)).ToList();
+        if (covered.Count == 0)
+            return false;
+
+        if (rows.Count > 1 && covered.Count < CategoryCoverageMinTransactions)
+            return false;
+
+        var txnShare = (decimal)covered.Count / rows.Count;
+        var spend = rows.Sum(txn => OutflowSpend(txn.Amount));
+        var coveredSpend = covered.Sum(txn => OutflowSpend(txn.Amount));
+        var spendShare = spend <= 0m ? 0m : coveredSpend / spend;
+        return txnShare >= CategoryCoverageShare || spendShare >= CategoryCoverageShare;
+    }
+
+    public static bool ExpenseMatchesCategory(Expense expense, string? categoryPrimary, string? categoryDetailed) =>
+        LabelMatchesCategory(expense.Name, categoryPrimary, categoryDetailed)
+        || LabelMatchesCategory(expense.Description, categoryPrimary, categoryDetailed)
+        || AliasMatchesCategory(expense.MatchAlias, categoryPrimary, categoryDetailed);
+
+    /// <summary>
     /// How strongly an expense covers a charge. 0 means no coverage.
     /// Fixed/Unset bills require a name or alias signal and an amount near the budgeted occurrence.
     /// Estimate bills match alias, name, description, merchant, or bank category.
@@ -239,12 +282,14 @@ public static class SpendReviewRules
         {
             var categoryHit = EstimateCategoryHit(expense, txn);
             var merchantHit = EstimateMerchantHit(expense, txn);
-            if (!alias && !nameHit && !categoryHit && !merchantHit)
+            // Partial token overlap is not enough: "Fast Food" must not cover "Whole Foods".
+            var estimateNameHit = alias || nameScore >= 1.0m;
+            if (!estimateNameHit && !categoryHit && !merchantHit)
                 return 0m;
 
             var estimateScore = 1m;
             if (alias) estimateScore += 4m;
-            if (nameHit) estimateScore += 2m + nameScore;
+            if (estimateNameHit) estimateScore += 2m + nameScore;
             if (merchantHit) estimateScore += 2m;
             if (categoryHit) estimateScore += 1.5m;
             if (accountMatch) estimateScore += 1m;
@@ -456,13 +501,43 @@ public static class SpendReviewRules
     private static bool EstimateMerchantHit(Expense expense, BankTransaction txn) =>
         LabelHitsMerchant(expense.Name, txn) || LabelHitsMerchant(expense.Description, txn);
 
-    private static bool LabelHitsCategory(string? label, BankTransaction txn)
+    private static bool LabelHitsCategory(string? label, BankTransaction txn) =>
+        LabelMatchesCategory(label, txn.CategoryPrimary, txn.CategoryDetailed);
+
+    private static bool LabelMatchesCategory(string? label, string? categoryPrimary, string? categoryDetailed)
     {
         var key = FoldPlural(NormalizeKey(label));
-        if (key.Length < 3)
+        if (!IsCategoryNeedle(key))
             return false;
-        return KeyContains(FoldPlural(NormalizeKey(txn.CategoryDetailed)), key)
-            || KeyContains(FoldPlural(NormalizeKey(txn.CategoryPrimary)), key);
+        return CategoryNeedles(categoryPrimary, categoryDetailed).Any(category =>
+            category == key || KeyContains(category, key));
+    }
+
+    private static bool AliasMatchesCategory(string? matchAlias, string? categoryPrimary, string? categoryDetailed)
+    {
+        if (string.IsNullOrWhiteSpace(matchAlias))
+            return false;
+        foreach (var raw in matchAlias.Split('|'))
+        {
+            if (LabelMatchesCategory(raw, categoryPrimary, categoryDetailed))
+                return true;
+        }
+        return false;
+    }
+
+    private static IEnumerable<string> CategoryNeedles(string? categoryPrimary, string? categoryDetailed)
+    {
+        yield return FoldPlural(CategoryKey(categoryPrimary, categoryDetailed));
+        yield return FoldPlural(NormalizeKey(CategoryLabel(categoryPrimary, categoryDetailed)));
+        yield return FoldPlural(NormalizeKey(categoryDetailed));
+        yield return FoldPlural(NormalizeKey(categoryPrimary));
+    }
+
+    private static bool IsCategoryNeedle(string key)
+    {
+        if (key.Length < 3 || CategoryStopWords.Contains(key))
+            return false;
+        return true;
     }
 
     private static bool LabelHitsMerchant(string? label, BankTransaction txn)

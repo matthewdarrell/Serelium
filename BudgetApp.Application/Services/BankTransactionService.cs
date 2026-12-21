@@ -309,7 +309,8 @@ public class BankTransactionService : IBankTransactionService
             .ToList();
 
         var covering = liveExpenses
-            .Where(expense => rows.Any(txn => SpendReviewRules.CoversExpense(expense, txn, asOf)))
+            .Where(expense => SpendReviewRules.CoversCategory(
+                expense, rows, representative.CategoryPrimary, representative.CategoryDetailed, asOf))
             .OrderBy(expense => expense.Id)
             .ToList();
 

@@ -6,6 +6,10 @@ namespace BudgetApp.Web.Api.V1;
 public sealed class OnboardingDocument
 {
     public string StartHere { get; init; } = "";
+    public string DocsVersion { get; init; } = "";
+    public string AppVersion { get; init; } = "";
+    public string Versioning { get; init; } = "";
+    public IReadOnlyList<DocsChangelogEntry> Changelog { get; init; } = [];
     public OnboardingHostedSection? Hosted { get; init; }
     public OnboardingWhyUse WhyUseThisApp { get; init; } = new();
     public OnboardingFeedbackSection Feedback { get; init; } = new();
@@ -132,6 +136,10 @@ public static class OnboardingDocumentBuilder
         return new OnboardingDocument
         {
             StartHere = hosted == null ? StartHereText(api, keysUrl) : StartHereHosted(api, keysUrl),
+            DocsVersion = ApiVersionInfo.DocsVersion,
+            AppVersion = ApiVersionInfo.AppVersion,
+            Versioning = Versioning(api),
+            Changelog = ApiVersionInfo.Changelog,
             Hosted = hosted,
             WhyUseThisApp = Why(),
             Feedback = Feedback(api),
@@ -143,7 +151,7 @@ public static class OnboardingDocumentBuilder
             Auth = Auth(api, keysUrl),
             ApiReference = new OnboardingApiReference
             {
-                Header = "X-Api-Key or Authorization: Bearer on every route below except GET /api/v1/onboarding. " +
+                Header = "X-Api-Key or Authorization: Bearer on every route below except GET /api/v1/docs and GET /api/v1/onboarding. " +
                          "Omit X-Budget-Plan, or send real, for the real budget. A plan id reads and writes that overlay. Categories ignore the header. " +
                          "Match, confirm, reject, undo, and manual link reject any other plan id with 400.",
                 Routes = OnboardingCatalog.Routes,
@@ -157,9 +165,9 @@ public static class OnboardingDocumentBuilder
             {
                 Onboarding = api + "/onboarding",
                 OpenApi = api + "/openapi.json",
-                OpenApiAuth = "GET /api/v1/openapi.json is anonymous and returns 200 with no key. It is the other unauthenticated /api route. " +
-                              "The document lists operations. This onboarding document is the one to follow. A global security scheme in the file does not mean this URL requires a key.",
-                Docs = "This app does not host a docs page. The human-readable contract is docs/API.md in the repository. It is not served over HTTP.",
+                OpenApiAuth = "GET /api/v1/openapi.json is anonymous and returns 200 with no key. GET /api/v1/docs and GET /api/v1/onboarding are the other unauthenticated /api routes and return this document. " +
+                              "The OpenAPI document lists operations. This docs document is the one to follow. A global security scheme in the file does not mean these URLs require a key.",
+                Docs = api + "/docs",
                 ApiKeys = keysUrl
             },
             Connection = connection
@@ -187,6 +195,15 @@ public static class OnboardingDocumentBuilder
         "Loans: confirm the numbers with the user before you create one, and do not keep the same payment as an expense.\n" +
         "Detail lives in the Hosted service, App, Auth, API reference, Financial connections, Daily routine, Rules of engagement, and Quick start sections.\n" +
         "Problems and ideas go to POST " + api + "/feedback. Use source User when the user raised it and source Agent when you did.";
+
+    private static string Versioning(string api) =>
+        "X-Serelium-Docs-Version is global across the entire app, not per-endpoint. It bumps whenever new APIs or recommended workflows ship. " +
+        "Every /api/v1 response also includes X-Serelium-App-Version and X-Serelium-Docs-Url (the path to GET " + api + "/docs, with PathBase when the public site uses a prefix). " +
+        "Save the last docsVersion you read. Whenever any /api/v1 response returns a different X-Serelium-Docs-Version, re-fetch GET " + api + "/docs and check changelog for new APIs and updated workflows. " +
+        "GET " + api + "/onboarding returns the same document for agents that already call that URL. " +
+        "You may also send X-Serelium-Known-Docs-Version with the version you last saved. If it does not match, the response adds X-Serelium-Docs-Update-Available: true and a one-line X-Serelium-Docs-Notice. " +
+        "GET " + api + "/me repeats docsVersion and appVersion in the JSON body for agents that do not read response headers. " +
+        "changelog is newest first. Each entry has version, date, summary, newEndpoints, and workflowChanges.";
 
     private static OnboardingWhyUse Why() => new()
     {
@@ -223,7 +240,7 @@ public static class OnboardingDocumentBuilder
     private static OnboardingCategoryAuditSection CategoryAudit(string api) => new()
     {
         When = "When you need to verify Plaid categorization, or when you are helping the user build a monthly budget from real spending, call GET " + api + "/bank-transactions/categories. Do this after ingest. It is the compact view: ten charges at the same merchant become one row. Confirm category corrections and new expenses with the user before writing.",
-        Audit = "GET " + api + "/bank-transactions/categories. Omit from and to for the last 90 days through UTC today, matching spend review. Optional accountId scopes one account (404 outside this workspace). includeExcluded defaults to false and drops pending rows, income, refunds, credits, internal transfers, and credit-card payments, using the same rules as spend review. includeExcluded=true keeps those rows so you can inspect them. categories is ordered by totalSpend descending and includes every category seen, plus Uncategorized when an outflow has no Plaid category. Each category has the humanized category label, raw categoryPrimary and categoryDetailed, totalSpend, monthlyEquivalent, transactionCount, uniqueMerchantCount, isCovered, coveredByExpenseIds, coveredByExpenseNames, and merchants. Each merchant has merchantName, sampleRawName (a raw Plaid Name), transactionCount, totalSpend, averageAmount, firstSeen, and lastSeen. X-Budget-Plan other than real is 400.",
+        Audit = "GET " + api + "/bank-transactions/categories. Omit from and to for the last 90 days through UTC today, matching spend review. Optional accountId scopes one account (404 outside this workspace). includeExcluded defaults to false and drops pending rows, income, refunds, credits, internal transfers, and credit-card payments, using the same rules as spend review. includeExcluded=true keeps those rows so you can inspect them. categories is ordered by totalSpend descending and includes every category seen, plus Uncategorized when an outflow has no Plaid category. Each category has the humanized category label, raw categoryPrimary and categoryDetailed, totalSpend, monthlyEquivalent, transactionCount, uniqueMerchantCount, isCovered, coveredByExpenseIds, coveredByExpenseNames, and merchants. coveredBy lists an active expense only when its name, description, or alias matches the category itself, or when that expense covers a meaningful share of the category's charges. A single unrelated merchant or a loose substring does not attribute the category. Each merchant has merchantName, sampleRawName (a raw Plaid Name), transactionCount, totalSpend, averageAmount, firstSeen, and lastSeen. X-Budget-Plan other than real is 400.",
         DrillDown = "To inspect the raw rows behind one category or merchant, call GET " + api + "/bank-transactions?category=Restaurants&merchant=Cheesecake&limit=200&offset=0. category matches the humanized label, CategoryDetailed, or CategoryPrimary, case-insensitive. merchant is a case-insensitive substring of MerchantName or Name. offset pages past limit (limit still max 1000). Omit the new parameters to keep the previous list behavior.",
         Budget = "Walk categories by totalSpend. For each uncovered category, read the deduplicated merchants and decide with the user whether a Fixed bill or an Estimate belongs in the budget. Use monthlyEquivalent as the starting monthly amount. Then GET " + api + "/spend-review for missing recurring charges, unbudgeted categories above the monthly floor, and drift on expenses that already exist. Create or patch an expense only after the user agrees."
     };

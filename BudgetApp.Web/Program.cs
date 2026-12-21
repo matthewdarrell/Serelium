@@ -131,7 +131,7 @@ builder.Services.AddOpenApi(options =>
             Title = "Budget API",
             Version = "v1",
             Description =
-                "New agents start at GET /api/v1/onboarding (no key; ?format=markdown returns the same document as text/markdown). " +
+                "New agents start at GET /api/v1/docs (no key; ?format=markdown returns the same document as text/markdown). GET /api/v1/onboarding is the same document. " +
                 "JSON API scoped to the workspace stored on the API key. The key acts as that workspace's current owner and is never a system admin. " +
                 "Authenticate with X-Api-Key or Authorization: Bearer. " +
                 "POST and DELETE /api/v1/api-keys always return 403; create and revoke keys while signed in at /api-keys. " +
@@ -308,6 +308,8 @@ app.Use(async (context, next) =>
 
     await next();
 });
+
+app.UseMiddleware<ApiDocsVersionMiddleware>();
 
 if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
 {
