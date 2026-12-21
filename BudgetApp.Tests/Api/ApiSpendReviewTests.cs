@@ -396,6 +396,77 @@ public class ApiSpendReviewTests
     }
 
     [Fact]
+    public async Task UnbudgetedCategories_MonthlyRentStaysCovered_OnThirtyAndSixtyDayWindows()
+    {
+        await using var world = await World.Start("rent-short");
+        var today = UtcToday();
+        var card = await ApiTestUsers.PostAsync<AccountResponse>(world.Client, "/api/v1/accounts", new
+        {
+            type = "CreditCard",
+            name = "Bilt",
+            currentBalance = 0,
+            creditLimit = 10000
+        });
+        var rent = await world.Expense("Astra Tower", 4375m, today.AddDays(-120), "Fixed", "BILT CARD HOUSING");
+        // Each month posts twice: the alias-matching funding leg on checking and the
+        // Bilt card-side rent charge a day or two later. The card leg at -29 pairs
+        // with a funding leg at -31, just outside a 30-day window.
+        await world.Ingest(
+            Charge("fund-1", world.AccountId, today.AddDays(-61), -4375m, "BILT CARD HOUSING", "Bilt", "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"),
+            Charge("fund-2", world.AccountId, today.AddDays(-31), -4375m, "BILT CARD HOUSING", "Bilt", "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"),
+            Charge("fund-3", world.AccountId, today.AddDays(-1), -4375m, "BILT CARD HOUSING", "Bilt", "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"),
+            Charge("card-1", card.Id, today.AddDays(-59), -4375m, "BPS*BILT RENT", "Bilt Rent", "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"),
+            Charge("card-2", card.Id, today.AddDays(-29), -4375m, "BPS*BILT RENT", "Bilt Rent", "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"),
+            Charge("card-3", card.Id, today, -4375m, "BPS*BILT RENT", "Bilt Rent", "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"),
+            Charge("storage", card.Id, today.AddDays(-10), -150m, "PUBLIC STORAGE", "Public Storage", "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"));
+
+        foreach (var query in new[]
+        {
+            "?days=30&unbudgetedCategoryMinMonthly=1",
+            $"?startDate={Iso(today.AddDays(-60))}&endDate={Iso(today)}&unbudgetedCategoryMinMonthly=1",
+            "?days=90&unbudgetedCategoryMinMonthly=1"
+        })
+        {
+            var review = await world.Review(query);
+            var rentRow = Assert.Single(review.UnbudgetedCategories, row => row.CategoryKey.Contains("rent"));
+            Assert.Equal(150m, rentRow.TotalSpend);
+            Assert.Equal(1, rentRow.TransactionCount);
+            Assert.DoesNotContain(review.MissingRecurring, row => row.MerchantKey.Contains("bilt"));
+            Assert.DoesNotContain(review.BudgetDrift, row => row.ExpenseId == rent.Id);
+        }
+    }
+
+    [Fact]
+    public async Task UnbudgetedCategories_DismissedMerchant_StaysHiddenOnShortWindows()
+    {
+        await using var world = await World.Start("rent-dismissed");
+        var today = UtcToday();
+        await world.Ingest(
+            Charge("rc-1", world.AccountId, today.AddDays(-61), -2100m, "RENTCAFE PORTAL", "RentCafe", "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"),
+            Charge("rc-2", world.AccountId, today.AddDays(-31), -2100m, "RENTCAFE PORTAL", "RentCafe", "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"),
+            Charge("rc-3", world.AccountId, today.AddDays(-1), -2100m, "RENTCAFE PORTAL", "RentCafe", "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"));
+
+        var ninety = await world.Review();
+        var finding = Assert.Single(ninety.MissingRecurring);
+        Assert.Empty(ninety.UnbudgetedCategories);
+        var thirtyBefore = await world.Review("?days=30");
+        Assert.Single(thirtyBefore.UnbudgetedCategories);
+
+        var created = await world.Client.PostAsJsonAsync("/api/v1/spend-review/dismissals", new
+        {
+            kind = "Merchant",
+            targetKey = finding.MerchantKey
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        Assert.Empty((await world.Review()).MissingRecurring);
+        Assert.Empty((await world.Review()).UnbudgetedCategories);
+        Assert.Empty((await world.Review("?days=30")).UnbudgetedCategories);
+        Assert.Empty((await world.Review(
+            $"?startDate={Iso(today.AddDays(-60))}&endDate={Iso(today)}")).UnbudgetedCategories);
+    }
+
+    [Fact]
     public async Task BudgetDrift_IgnoresExpensesWhoseEndDateHasPassed()
     {
         await using var world = await World.Start("ended");

@@ -70,8 +70,15 @@ public class SpendReviewService : ISpendReviewService
             .GroupBy(m => m.ItemId)
             .ToDictionary(g => g.Key, g => g.Select(m => m.BankTransactionId).ToHashSet());
 
-        var transactions = (await _unitOfWork.BankTransactions.GetInRangeAsync(
-            windowStart, windowEnd, postedOnly: true)).ToList();
+        // Padded so a pass-through leg just inside the window still finds its
+        // covered partner just outside it.
+        var padded = (await _unitOfWork.BankTransactions.GetInRangeAsync(
+            windowStart.AddDays(-SpendReviewRules.PassThroughWindowDays),
+            windowEnd.AddDays(SpendReviewRules.PassThroughWindowDays),
+            postedOnly: true)).ToList();
+        var transactions = padded
+            .Where(t => t.PostedDate >= windowStart && t.PostedDate <= windowEnd)
+            .ToList();
         var txnById = transactions.ToDictionary(t => t.Id);
 
         var dismissals = (await _unitOfWork.SpendReviewDismissals.GetAllAsync()).ToList();
@@ -89,10 +96,23 @@ public class SpendReviewService : ISpendReviewService
                 && !assignedIds.Contains(t.Id)
                 && !liveExpenses.Any(e => SpendReviewRules.CoversExpense(e, t, today)))
             .ToList();
+        var coveredCharges = CoveredCharges(padded, liveExpenses, matches, today);
+        uncovered = uncovered
+            .Where(t => !coveredCharges.Any(c => SpendReviewRules.IsPassThroughLeg(t, c.Txn, c.Expense)))
+            .ToList();
 
         var missing = DetectMissingRecurring(uncovered, categories, accountNames);
         var clusteredIds = missing.SelectMany(f => f.TransactionIds).ToHashSet();
-        var remaining = uncovered.Where(t => !clusteredIds.Contains(t.Id)).ToList();
+        // A dismissed merchant stays out of unbudgeted categories on every window,
+        // not only on windows long enough for its charges to form a cadence.
+        var dismissedMerchants = dismissals
+            .Where(d => d.Kind == SpendReviewKinds.Merchant && SpendReviewRules.IsDismissalActive(d, now))
+            .Select(d => d.TargetKey)
+            .ToHashSet(StringComparer.Ordinal);
+        var remaining = uncovered
+            .Where(t => !clusteredIds.Contains(t.Id)
+                && !dismissedMerchants.Contains(SpendReviewRules.MerchantKey(t.MerchantName, t.Name)))
+            .ToList();
         var unbudgeted = DetectUnbudgetedCategories(remaining, query, categories, accountNames, scalingDays);
         var drift = DetectDrift(liveExpenses, assigned, query, scalingDays);
 
@@ -904,6 +924,37 @@ public class SpendReviewService : ISpendReviewService
         return IncomeTransferReviewRules.RepeatingAmountSupportsIncome(income, amountHits)
             ? amountHits
             : [];
+    }
+
+    /// <summary>
+    /// Every posted outflow (including transfers and card payments) that a live
+    /// expense covers, by database match or by coverage score.
+    /// </summary>
+    private static List<(BankTransaction Txn, Expense Expense)> CoveredCharges(
+        List<BankTransaction> rows,
+        List<Expense> liveExpenses,
+        List<TransactionMatch> matches,
+        DateOnly today)
+    {
+        var byId = liveExpenses.ToDictionary(e => e.Id);
+        var matchedExpenses = matches
+            .Where(m => m.ItemType == "Expense" && byId.ContainsKey(m.ItemId))
+            .GroupBy(m => m.BankTransactionId)
+            .ToDictionary(g => g.Key, g => g.Select(m => byId[m.ItemId]).ToList());
+
+        var covered = new List<(BankTransaction, Expense)>();
+        foreach (var txn in rows.Where(t => t.Amount < 0m))
+        {
+            if (matchedExpenses.TryGetValue(txn.Id, out var linked))
+            {
+                covered.AddRange(linked.Select(e => (txn, e)));
+                continue;
+            }
+            covered.AddRange(liveExpenses
+                .Where(e => SpendReviewRules.CoverageScore(e, txn, today) > 0m)
+                .Select(e => (txn, e)));
+        }
+        return covered;
     }
 
     private static SpendReviewExample ToExample(BankTransaction txn) => new()
