@@ -98,10 +98,13 @@ public class SpendReviewService : ISpendReviewService
             .Where(t => IncomeTransferReviewRules.IsIncomeInflow(
                 t, t.AccountId is int id && cardIds.Contains(id), pairedIds.Contains(t.Id)))
             .ToList();
+        var budgetedIncomeRows = transactions
+            .Where(IncomeTransferReviewRules.IsBudgetedIncomeCandidate)
+            .ToList();
 
         var missingIncome = DetectMissingIncome(incomeRows, liveIncomes, categories, accountNames, today);
-        var incomeDrift = DetectIncomeDrift(liveIncomes, incomeRows, query, today);
-        var staleIncome = DetectStaleIncome(liveIncomes, incomeRows, windowStart, today);
+        var incomeDrift = DetectIncomeDrift(liveIncomes, budgetedIncomeRows, query, today);
+        var staleIncome = DetectStaleIncome(liveIncomes, budgetedIncomeRows, windowStart, today);
         var missingTransfers = DetectMissingTransfers(transferLegs, liveTransfers, categories, accountNames);
         var transferDrift = DetectTransferDrift(liveTransfers, transferLegs, query, today);
         var staleTransfers = DetectStaleTransfers(liveTransfers, transferLegs, windowStart, today);
@@ -512,6 +515,8 @@ public class SpendReviewService : ISpendReviewService
                 continue;
 
             var typical = SpendReviewRules.Median(amounts);
+            if (typical < IncomeTransferReviewRules.MinMissingIncomeAmount)
+                continue;
             var primary = rows
                 .Where(t => t.AccountId != null)
                 .GroupBy(t => t.AccountId!.Value)
@@ -572,11 +577,7 @@ public class SpendReviewService : ISpendReviewService
         var findings = new List<IncomeDriftCluster>();
         foreach (var income in incomes)
         {
-            var matched = incomeRows
-                .Where(t => IncomeTransferReviewRules.CoversIncome(income, t, today))
-                .OrderBy(t => t.PostedDate)
-                .ThenBy(t => t.Id)
-                .ToList();
+            var matched = MatchBudgetedIncomeRows(income, incomeRows, today);
             if (matched.Count == 0)
                 continue;
 
@@ -640,7 +641,7 @@ public class SpendReviewService : ISpendReviewService
             if (!SpendReviewRules.ExpectedInWindow(
                     income.StartDate, income.EndDate, income.Frequency, income.FrequencyInterval, windowStart, today))
                 continue;
-            if (incomeRows.Any(t => IncomeTransferReviewRules.CoversIncome(income, t, today)))
+            if (MatchBudgetedIncomeRows(income, incomeRows, today).Count > 0)
                 continue;
 
             var expected = RecurrenceCalculator.OccurrenceDates(
@@ -689,7 +690,7 @@ public class SpendReviewService : ISpendReviewService
             if (rows.Count < 2)
                 continue;
             var amounts = rows.Select(leg => leg.Amount).ToList();
-            if (!SpendReviewRules.AmountsAreStable(amounts))
+            if (!IncomeTransferReviewRules.TransferAmountsAreConsistent(amounts))
                 continue;
             var cadence = SpendReviewRules.DetectCadence(rows.Select(leg => leg.Date).ToList(), minOccurrences: 2);
             if (cadence == null)
@@ -864,6 +865,31 @@ public class SpendReviewService : ISpendReviewService
         return findings
             .OrderBy(f => f.Finding.TransferName)
             .ToList();
+    }
+
+    private static List<BankTransaction> MatchBudgetedIncomeRows(
+        Income income,
+        List<BankTransaction> rows,
+        DateOnly today)
+    {
+        var named = rows
+            .Where(t => IncomeTransferReviewRules.HasNameSignalForBudgetedIncome(income, t, today))
+            .OrderBy(t => t.PostedDate)
+            .ThenBy(t => t.Id)
+            .ToList();
+        if (named.Count > 0)
+            return named;
+
+        var amountHits = rows
+            .Where(t => SpendReviewRules.IsCurrent(income, today)
+                && t.Amount > 0m
+                && IncomeTransferReviewRules.AmountNearBudgetedIncome(income.Amount, t.Amount))
+            .OrderBy(t => t.PostedDate)
+            .ThenBy(t => t.Id)
+            .ToList();
+        return IncomeTransferReviewRules.RepeatingAmountSupportsIncome(income, amountHits)
+            ? amountHits
+            : [];
     }
 
     private static SpendReviewExample ToExample(BankTransaction txn) => new()

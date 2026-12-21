@@ -9,7 +9,7 @@ namespace BudgetApp.Web.Api.V1;
 /// </summary>
 public static class ApiVersionInfo
 {
-    public const string DocsVersion = "2026-12-21.2";
+    public const string DocsVersion = "2026-12-21.3";
 
     public const string DocsVersionHeader = "X-Serelium-Docs-Version";
     public const string AppVersionHeader = "X-Serelium-App-Version";
@@ -23,6 +23,20 @@ public static class ApiVersionInfo
     /// <summary>Newest first. The first row is the current docs release.</summary>
     public static IReadOnlyList<DocsChangelogEntry> Changelog { get; } =
     [
+        new()
+        {
+            Version = "2026-12-21.3",
+            Date = "2026-12-21",
+            Summary = "Spend review transfer pairing, income staleness, micro-interest, and category coveredBy now follow the real-bank matching rules more tightly.",
+            NewEndpoints = [],
+            WorkflowChanges =
+            [
+                "transferReview pairs opposite-sign legs only when at least one side looks like a transfer, card payment, loan payment, or a transfer keyword. Two credit-card retail purchases or refunds never pair.",
+                "A missing recurring transfer needs consistent occurrence amounts. Two Venmo deposits of very different sizes are not a finding.",
+                "incomeReview.missingRecurring skips streams whose typical amount is under $10. Stale and drift checks for a budgeted Income look at statement credits, refunds, and TRANSFER_IN deposits, matching by name keyword or a repeating near-amount cadence.",
+                "GET /api/v1/bank-transactions/categories coveredBy still rejects amount-only matches. A Fixed bill such as Model Y Lease covers Loan payments car payment when the alias or merchant matches and the occurrence amount is close."
+            ]
+        },
         new()
         {
             Version = "2026-12-21.2",

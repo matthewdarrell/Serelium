@@ -137,6 +137,66 @@ public class IncomeTransferReviewRulesTests
     }
 
     [Fact]
+    public void Pairing_DoesNotMatchOppositeRetailCardPurchaseAndRefund()
+    {
+        var cards = new HashSet<int> { 8, 9 };
+        var legs = IncomeTransferReviewRules.BuildTransferLegs(
+        [
+            Txn(-42.18m, "HARMONS GROCERY", "Harmons", 8, "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES", 1, new DateOnly(2026, 12, 1)),
+            Txn(42.18m, "AMAZON REFUND", "Amazon", 9, "GENERAL_MERCHANDISE", "GENERAL_MERCHANDISE_ONLINE_MARKETPLACES", 2, new DateOnly(2026, 12, 2)),
+            Txn(-18.40m, "TESLA SUPERCHARGER", "Tesla", 9, "TRANSPORTATION", "TRANSPORTATION_GAS", 3, new DateOnly(2026, 12, 4)),
+            Txn(18.40m, "STATEMENT CREDIT", null, 8, "GENERAL_MERCHANDISE", null, 4, new DateOnly(2026, 12, 5))
+        ], cards);
+
+        Assert.DoesNotContain(legs, leg => leg.Inflow != null);
+        Assert.False(IncomeTransferReviewRules.CanPairAsTransfer(
+            Txn(-42.18m, "HARMONS GROCERY", "Harmons", 8, "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES", 1),
+            Txn(42.18m, "AMAZON REFUND", "Amazon", 9, "GENERAL_MERCHANDISE", null, 2),
+            cards));
+    }
+
+    [Fact]
+    public void TransferAmounts_RejectTwoWildlyDifferentVenmoDeposits()
+    {
+        Assert.False(IncomeTransferReviewRules.TransferAmountsAreConsistent([300.55m, 940.00m]));
+        Assert.True(IncomeTransferReviewRules.TransferAmountsAreConsistent([500m, 500m]));
+        Assert.True(IncomeTransferReviewRules.TransferAmountsAreConsistent([500m, 510m, 495m]));
+    }
+
+    [Fact]
+    public void BudgetedIncome_MatchesDisneyCreditKeywordAndNearAmountReimbursement()
+    {
+        var today = new DateOnly(2026, 12, 21);
+        var hulu = new Income
+        {
+            Name = "Hulu Disney Bundle Refund",
+            Amount = 10m,
+            IsActive = true,
+            StartDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            Frequency = "Monthly"
+        };
+        var credit = Txn(10m, "$120 Disney Streaming Credit", null, 9, "ENTERTAINMENT", null, 1);
+        Assert.True(IncomeTransferReviewRules.HasNameSignalForBudgetedIncome(hulu, credit, today));
+        Assert.False(IncomeTransferReviewRules.IsIncomeInflow(credit, true, false));
+
+        var gma = new Income
+        {
+            Name = "GMA Nursing Center",
+            Amount = 544m,
+            DepositAccountId = 1,
+            IsActive = true,
+            StartDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            Frequency = "Monthly"
+        };
+        var first = Txn(549m, "HSA REIMBURSEMENT", null, 1, "TRANSFER_IN", "TRANSFER_IN_ACCOUNT_TRANSFER", 2, new DateOnly(2026, 10, 15));
+        var second = Txn(549m, "HSA REIMBURSEMENT", null, 1, "TRANSFER_IN", "TRANSFER_IN_ACCOUNT_TRANSFER", 3, new DateOnly(2026, 11, 14));
+        Assert.True(IncomeTransferReviewRules.AmountNearBudgetedIncome(544m, 549m));
+        Assert.True(IncomeTransferReviewRules.RepeatingAmountSupportsIncome(gma, [first, second]));
+        Assert.False(IncomeTransferReviewRules.RepeatingAmountSupportsIncome(gma, [first]));
+        Assert.False(IncomeTransferReviewRules.IsIncomeInflow(first, false, false));
+    }
+
+    [Fact]
     public void Pairing_RequiresDifferentAccountsAndACloseDate()
     {
         Assert.True(IncomeTransferReviewRules.AmountsPair(-200m, 200m));
