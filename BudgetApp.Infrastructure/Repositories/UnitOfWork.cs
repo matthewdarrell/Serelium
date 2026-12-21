@@ -109,7 +109,7 @@ public class UnitOfWork : IUnitOfWork
         Recipes = new RecipeRepository(_context);
         RecipeIngredients = new Repository<RecipeIngredient>(_context);
         ApiKeys = new ApiKeyRepository(_context);
-        BankTransactions = new Repository<BankTransaction>(_context);
+        BankTransactions = new BankTransactionRepository(_context);
         TransactionMatches = new Repository<TransactionMatch>(_context);
         ExpenseAmountHistory = new Repository<ExpenseAmountHistory>(_context);
         FeedbackItems = new FeedbackRepository(_context);
@@ -133,7 +133,7 @@ public class UnitOfWork : IUnitOfWork
     public IRecipeRepository Recipes { get; private set; } = null!;
     public IRepository<RecipeIngredient> RecipeIngredients { get; private set; } = null!;
     public IApiKeyRepository ApiKeys { get; private set; } = null!;
-    public IRepository<BankTransaction> BankTransactions { get; private set; } = null!;
+    public IBankTransactionRepository BankTransactions { get; private set; } = null!;
     public IRepository<TransactionMatch> TransactionMatches { get; private set; } = null!;
     public IRepository<ExpenseAmountHistory> ExpenseAmountHistory { get; private set; } = null!;
     public IFeedbackRepository FeedbackItems { get; private set; } = null!;

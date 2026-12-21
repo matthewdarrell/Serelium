@@ -9,9 +9,9 @@ namespace BudgetApp.Core.Common;
 /// </summary>
 public static class SpendReviewRules
 {
-    public const int DefaultLookbackDays = 90;
-    public const int MinLookbackDays = 30;
-    public const int MaxLookbackDays = 365;
+    public const int DefaultLookbackDays = ReviewWindowRules.DefaultDays;
+    public const int MinLookbackDays = ReviewWindowRules.MinDays;
+    public const int MaxLookbackDays = ReviewWindowRules.MaxDays;
     public const decimal DefaultUnbudgetedCategoryMinMonthly = 100m;
     public const decimal DefaultDriftMinPercent = 15m;
     public const decimal DefaultDriftMinMonthlyAmount = 15m;

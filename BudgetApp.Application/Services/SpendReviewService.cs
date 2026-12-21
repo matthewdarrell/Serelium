@@ -7,7 +7,7 @@ using BudgetApp.Core.Interfaces;
 namespace BudgetApp.Application.Services;
 
 /// <summary>
-/// 90-day (configurable) spend review over posted bank transactions.
+/// Configurable-window spend review over posted bank transactions.
 /// Real budget only: bank rows are not plan-scoped.
 /// </summary>
 public class SpendReviewService : ISpendReviewService
@@ -32,7 +32,17 @@ public class SpendReviewService : ISpendReviewService
         ValidateQuery(query);
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var windowStart = today.AddDays(-query.LookbackDays);
+        var window = ReviewWindowRules.Resolve(new ReviewWindowRules.Request
+        {
+            Days = query.Days,
+            LookbackDays = query.LookbackDays,
+            StartDate = query.StartDate,
+            EndDate = query.EndDate
+        }, today);
+        var windowStart = window.Start;
+        var windowEnd = window.End;
+        var earliest = await _unitOfWork.BankTransactions.GetEarliestPostedDateAsync();
+        var scalingDays = ReviewWindowRules.EffectiveDays(windowStart, windowEnd, earliest);
         var now = DateTime.UtcNow;
 
         var accounts = (await _unitOfWork.Accounts.GetAllAsync()).ToList();
@@ -60,9 +70,8 @@ public class SpendReviewService : ISpendReviewService
             .GroupBy(m => m.ItemId)
             .ToDictionary(g => g.Key, g => g.Select(m => m.BankTransactionId).ToHashSet());
 
-        var transactions = (await _unitOfWork.BankTransactions.GetAllAsync())
-            .Where(t => !t.Pending && t.PostedDate >= windowStart && t.PostedDate <= today)
-            .ToList();
+        var transactions = (await _unitOfWork.BankTransactions.GetInRangeAsync(
+            windowStart, windowEnd, postedOnly: true)).ToList();
         var txnById = transactions.ToDictionary(t => t.Id);
 
         var dismissals = (await _unitOfWork.SpendReviewDismissals.GetAllAsync()).ToList();
@@ -84,8 +93,8 @@ public class SpendReviewService : ISpendReviewService
         var missing = DetectMissingRecurring(uncovered, categories, accountNames);
         var clusteredIds = missing.SelectMany(f => f.TransactionIds).ToHashSet();
         var remaining = uncovered.Where(t => !clusteredIds.Contains(t.Id)).ToList();
-        var unbudgeted = DetectUnbudgetedCategories(remaining, query, categories, accountNames);
-        var drift = DetectDrift(liveExpenses, assigned, query);
+        var unbudgeted = DetectUnbudgetedCategories(remaining, query, categories, accountNames, scalingDays);
+        var drift = DetectDrift(liveExpenses, assigned, query, scalingDays);
 
         var suppressed = 0;
         missing = FilterDismissed(missing, f => (SpendReviewKinds.Merchant, f.Finding.MerchantKey), dismissals, now, query.IncludeDismissed, ref suppressed);
@@ -104,10 +113,10 @@ public class SpendReviewService : ISpendReviewService
 
         var missingIncome = DetectMissingIncome(incomeRows, liveIncomes, categories, accountNames, today);
         var incomeDrift = DetectIncomeDrift(liveIncomes, budgetedIncomeRows, query, today);
-        var staleIncome = DetectStaleIncome(liveIncomes, budgetedIncomeRows, windowStart, today);
+        var staleIncome = DetectStaleIncome(liveIncomes, budgetedIncomeRows, windowStart, windowEnd);
         var missingTransfers = DetectMissingTransfers(transferLegs, liveTransfers, categories, accountNames);
         var transferDrift = DetectTransferDrift(liveTransfers, transferLegs, query, today);
-        var staleTransfers = DetectStaleTransfers(liveTransfers, transferLegs, windowStart, today);
+        var staleTransfers = DetectStaleTransfers(liveTransfers, transferLegs, windowStart, windowEnd);
 
         missingIncome = FilterDismissed(missingIncome, f => (SpendReviewKinds.Income, f.Finding.FindingKey), dismissals, now, query.IncludeDismissed, ref suppressed);
         incomeDrift = FilterDismissed(incomeDrift, f => (SpendReviewKinds.IncomeDrift, f.Finding.FindingKey), dismissals, now, query.IncludeDismissed, ref suppressed);
@@ -119,8 +128,11 @@ public class SpendReviewService : ISpendReviewService
         return new SpendReviewResult
         {
             WindowStart = windowStart,
-            WindowEnd = today,
-            LookbackDays = query.LookbackDays,
+            WindowEnd = windowEnd,
+            LookbackDays = window.WindowDays,
+            WindowDays = window.WindowDays,
+            EarliestTransactionDate = earliest,
+            EffectiveDays = scalingDays,
             UnbudgetedCategoryMinMonthly = query.UnbudgetedCategoryMinMonthly,
             DriftMinPercent = query.DriftMinPercent,
             DriftMinMonthlyAmount = query.DriftMinMonthlyAmount,
@@ -339,7 +351,8 @@ public class SpendReviewService : ISpendReviewService
         List<BankTransaction> remaining,
         SpendReviewQuery query,
         List<Category> categories,
-        Dictionary<int, string> accountNames)
+        Dictionary<int, string> accountNames,
+        int scalingDays)
     {
         _ = accountNames;
         var findings = new List<CategoryCluster>();
@@ -347,7 +360,7 @@ public class SpendReviewService : ISpendReviewService
         {
             var rows = group.OrderByDescending(t => t.PostedDate).ThenByDescending(t => t.Id).ToList();
             var total = TransactionMatchRules.RoundMoney(rows.Sum(t => TransactionMatchRules.Charge(t.Amount)));
-            var monthly = SpendReviewRules.MonthlyEquivalent(total, query.LookbackDays);
+            var monthly = SpendReviewRules.MonthlyEquivalent(total, scalingDays);
             if (monthly < query.UnbudgetedCategoryMinMonthly)
                 continue;
 
@@ -418,7 +431,8 @@ public class SpendReviewService : ISpendReviewService
     private List<DriftCluster> DetectDrift(
         List<Expense> expenses,
         Dictionary<int, List<BankTransaction>> assigned,
-        SpendReviewQuery query)
+        SpendReviewQuery query,
+        int scalingDays)
     {
         var findings = new List<DriftCluster>();
         foreach (var expense in expenses)
@@ -429,7 +443,7 @@ public class SpendReviewService : ISpendReviewService
             var charges = matched.Select(t => TransactionMatchRules.Charge(t.Amount)).ToList();
             var actualTotal = charges.Sum();
             var observed = SpendReviewRules.ObservedOccurrenceAmount(
-                expense, charges, actualTotal, query.LookbackDays);
+                expense, charges, actualTotal, scalingDays);
             var budgetedMonthly = TransactionMatchRules.RoundMoney(
                 RecurrenceCalculator.NormalizeToMonthly(expense.Amount, expense.Frequency, expense.FrequencyInterval));
             var actualMonthly = TransactionMatchRules.RoundMoney(
@@ -1080,8 +1094,6 @@ public class SpendReviewService : ISpendReviewService
 
     private static void ValidateQuery(SpendReviewQuery query)
     {
-        if (!SpendReviewRules.IsLookbackValid(query.LookbackDays))
-            throw new ArgumentException($"lookbackDays must be between {SpendReviewRules.MinLookbackDays} and {SpendReviewRules.MaxLookbackDays}.");
         if (query.UnbudgetedCategoryMinMonthly < 0m)
             throw new ArgumentException("unbudgetedCategoryMinMonthly cannot be negative.");
         if (query.DriftMinPercent < 0m)

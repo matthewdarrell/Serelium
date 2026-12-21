@@ -9,7 +9,7 @@ namespace BudgetApp.Web.Api.V1;
 /// </summary>
 public static class ApiVersionInfo
 {
-    public const string DocsVersion = "2026-12-21.3";
+    public const string DocsVersion = "2026-12-21.4";
 
     public const string DocsVersionHeader = "X-Serelium-Docs-Version";
     public const string AppVersionHeader = "X-Serelium-App-Version";
@@ -23,6 +23,19 @@ public static class ApiVersionInfo
     /// <summary>Newest first. The first row is the current docs release.</summary>
     public static IReadOnlyList<DocsChangelogEntry> Changelog { get; } =
     [
+        new()
+        {
+            Version = "2026-12-21.4",
+            Date = "2026-12-21",
+            Summary = "Spend review and the category audit accept a flexible lookback: days 1-730, or startDate/endDate, and report how much bank history actually exists.",
+            NewEndpoints = [],
+            WorkflowChanges =
+            [
+                "GET /api/v1/spend-review and GET /api/v1/bank-transactions/categories default to the same 90-day window when called with no parameters. Send days=30 for a recent check, days=180 or days=365 for a seasonal or annual check, or startDate and endDate (yyyy-MM-dd) for an explicit window. lookbackDays remains an alias of days on spend review. from and to remain aliases of startDate and endDate on the category audit.",
+                "days must be 1-730. startDate after endDate, a span longer than 730 days, or days supplied together with both startDate and endDate is 400. If only startDate is sent, endDate defaults to UTC today. If only endDate is sent, startDate defaults to endDate minus (days ?? 90).",
+                "Both responses add windowDays (requested span), earliestTransactionDate (oldest bank transaction in the workspace, or null), and effectiveDays (history that overlaps the requested window). Monthly averages, unbudgeted-category floors, and estimate drift scale to effectiveDays so a 365-day request on 90 days of Plaid history does not look like spend collapsed."
+            ]
+        },
         new()
         {
             Version = "2026-12-21.3",

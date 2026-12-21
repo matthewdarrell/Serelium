@@ -12,8 +12,8 @@ public class BankTransactionService : IBankTransactionService
     public const int MaxList = 1000;
     public const int DefaultList = 200;
 
-    public const int DefaultCategoryLookbackDays = SpendReviewRules.DefaultLookbackDays;
-    public const int MaxCategoryWindowDays = SpendReviewRules.MaxLookbackDays;
+    public const int DefaultCategoryLookbackDays = ReviewWindowRules.DefaultDays;
+    public const int MaxCategoryWindowDays = ReviewWindowRules.MaxDays;
 
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPlanContextService _planContext;
@@ -170,8 +170,18 @@ public class BankTransactionService : IBankTransactionService
     {
         EnsureRealBudget();
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var (windowStart, windowEnd) = ResolveCategoryWindow(query.From, query.To, today);
-        var lookbackDays = Math.Max(1, windowEnd.DayNumber - windowStart.DayNumber);
+        var window = ReviewWindowRules.Resolve(new ReviewWindowRules.Request
+        {
+            Days = query.Days,
+            StartDate = query.StartDate,
+            EndDate = query.EndDate,
+            From = query.From,
+            To = query.To
+        }, today);
+        var windowStart = window.Start;
+        var windowEnd = window.End;
+        var earliest = await _unitOfWork.BankTransactions.GetEarliestPostedDateAsync();
+        var scalingDays = ReviewWindowRules.EffectiveDays(windowStart, windowEnd, earliest);
 
         var accounts = (await _unitOfWork.Accounts.GetAllAsync()).ToList();
         var cardIds = accounts.OfType<CreditCardAccount>().Select(a => a.Id).ToHashSet();
@@ -179,16 +189,15 @@ public class BankTransactionService : IBankTransactionService
             .Where(e => e.BudgetPlanId == null && SpendReviewRules.IsCurrent(e, today))
             .ToList();
 
-        var transactions = (await _unitOfWork.BankTransactions.GetAllAsync())
-            .Where(t => t.PostedDate >= windowStart && t.PostedDate <= windowEnd)
-            .Where(t => query.AccountId is not int id || t.AccountId == id)
+        var transactions = (await _unitOfWork.BankTransactions.GetInRangeAsync(
+                windowStart, windowEnd, query.AccountId))
             .Where(t => query.IncludeExcluded
                 || !SpendReviewRules.IsExcludedOutflow(t, t.AccountId is int acct && cardIds.Contains(acct)))
             .ToList();
 
         var categories = transactions
             .GroupBy(t => SpendReviewRules.CategoryKey(t.CategoryPrimary, t.CategoryDetailed))
-            .Select(group => BuildCategory(group.ToList(), liveExpenses, lookbackDays, today))
+            .Select(group => BuildCategory(group.ToList(), liveExpenses, scalingDays, today))
             .OrderByDescending(c => c.TotalSpend)
             .ThenBy(c => c.Category, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -202,6 +211,9 @@ public class BankTransactionService : IBankTransactionService
         {
             WindowStart = windowStart,
             WindowEnd = windowEnd,
+            WindowDays = window.WindowDays,
+            EarliestTransactionDate = earliest,
+            EffectiveDays = scalingDays,
             CategoryCount = categories.Count,
             TotalSpend = TransactionMatchRules.RoundMoney(categories.Sum(c => c.TotalSpend)),
             TotalTransactionCount = transactions.Count,
@@ -212,14 +224,12 @@ public class BankTransactionService : IBankTransactionService
 
     public static (DateOnly Start, DateOnly End) ResolveCategoryWindow(DateOnly? from, DateOnly? to, DateOnly today)
     {
-        var end = to ?? today;
-        var start = from ?? end.AddDays(-DefaultCategoryLookbackDays);
-        if (start > end)
-            throw new ArgumentException("from cannot be after to.");
-        var span = end.DayNumber - start.DayNumber;
-        if (span > MaxCategoryWindowDays)
-            throw new ArgumentException($"The category audit window cannot exceed {MaxCategoryWindowDays} days.");
-        return (start, end);
+        var window = ReviewWindowRules.Resolve(new ReviewWindowRules.Request
+        {
+            From = from,
+            To = to
+        }, today);
+        return (window.Start, window.End);
     }
 
     internal static BankTransactionDto ToDto(

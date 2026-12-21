@@ -28,14 +28,101 @@ public class ApiSpendReviewTests
     }
 
     [Fact]
-    public async Task Review_RejectsLookbackOutsideThirtyToThreeSixtyFive()
+    public async Task Review_DefaultsToNinetyDays_AndRejectsInvalidWindows()
     {
         await using var world = await World.Start("lookback");
-        Assert.Equal(HttpStatusCode.BadRequest, (await world.Client.GetAsync("/api/v1/spend-review?lookbackDays=10")).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await world.Client.GetAsync("/api/v1/spend-review?lookbackDays=400")).StatusCode);
+        var today = UtcToday();
+        Assert.Equal(HttpStatusCode.BadRequest, (await world.Client.GetAsync("/api/v1/spend-review?days=0")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await world.Client.GetAsync("/api/v1/spend-review?days=731")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await world.Client.GetAsync("/api/v1/spend-review?lookbackDays=0")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await world.Client.GetAsync("/api/v1/spend-review?lookbackDays=731")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await world.Client.GetAsync(
+            $"/api/v1/spend-review?startDate={Iso(today)}&endDate={Iso(today.AddDays(-1))}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await world.Client.GetAsync(
+            $"/api/v1/spend-review?startDate={Iso(today.AddDays(-731))}&endDate={Iso(today)}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await world.Client.GetAsync(
+            $"/api/v1/spend-review?days=90&startDate={Iso(today.AddDays(-30))}&endDate={Iso(today)}")).StatusCode);
+
         var ok = await world.Review();
         Assert.Equal(90, ok.LookbackDays);
+        Assert.Equal(90, ok.WindowDays);
+        Assert.Equal(90, ok.EffectiveDays);
+        Assert.Null(ok.EarliestTransactionDate);
+        Assert.Equal(today.AddDays(-90), ok.WindowStart);
+        Assert.Equal(today, ok.WindowEnd);
         Assert.Equal(100m, ok.UnbudgetedCategoryMinMonthly);
+
+        var alias = await world.Review("?lookbackDays=30");
+        Assert.Equal(30, alias.WindowDays);
+        Assert.Equal(today.AddDays(-30), alias.WindowStart);
+    }
+
+    [Fact]
+    public async Task Review_HonorsDaysStartDateAndEndDate()
+    {
+        await using var world = await World.Start("windows");
+        var today = UtcToday();
+        await world.Ingest(
+            Charge("recent", world.AccountId, today.AddDays(-10), -40m, "SAFEWAY", "Safeway", "FOOD_AND_DRINK"),
+            Charge("mid", world.AccountId, today.AddDays(-50), -40m, "KROGER", "Kroger", "FOOD_AND_DRINK"),
+            Charge("old", world.AccountId, today.AddDays(-200), -40m, "COSTCO", "Costco", "FOOD_AND_DRINK"),
+            Charge("ancient", world.AccountId, today.AddDays(-400), -40m, "TARGET", "Target", "GENERAL_MERCHANDISE"));
+
+        var thirty = await world.Review("?days=30&unbudgetedCategoryMinMonthly=1");
+        Assert.Equal(30, thirty.WindowDays);
+        Assert.Equal(today.AddDays(-30), thirty.WindowStart);
+        Assert.Equal(today, thirty.WindowEnd);
+        Assert.DoesNotContain(thirty.UnbudgetedCategories, row => row.TopMerchants.Contains("Kroger"));
+        Assert.Contains(thirty.UnbudgetedCategories, row => row.TopMerchants.Contains("Safeway"));
+
+        var year = await world.Review("?days=365&unbudgetedCategoryMinMonthly=1");
+        Assert.Equal(365, year.WindowDays);
+        Assert.Contains(year.UnbudgetedCategories, row =>
+            row.TopMerchants.Any(m => m.Contains("Costco") || m.Contains("Kroger") || m.Contains("Safeway")));
+
+        var twoYears = await world.Review("?days=730");
+        Assert.Equal(730, twoYears.WindowDays);
+        Assert.Equal(today.AddDays(-400), twoYears.EarliestTransactionDate);
+
+        var custom = await world.Review($"?startDate={Iso(today.AddDays(-60))}&endDate={Iso(today.AddDays(-40))}");
+        Assert.Equal(today.AddDays(-60), custom.WindowStart);
+        Assert.Equal(today.AddDays(-40), custom.WindowEnd);
+        Assert.Equal(20, custom.WindowDays);
+
+        var startOnly = await world.Review($"?startDate={Iso(today.AddDays(-15))}");
+        Assert.Equal(today.AddDays(-15), startOnly.WindowStart);
+        Assert.Equal(today, startOnly.WindowEnd);
+
+        var endOnly = await world.Review($"?endDate={Iso(today.AddDays(-5))}&days=10");
+        Assert.Equal(today.AddDays(-15), endOnly.WindowStart);
+        Assert.Equal(today.AddDays(-5), endOnly.WindowEnd);
+        Assert.Equal(10, endOnly.WindowDays);
+    }
+
+    [Fact]
+    public async Task Review_PartialHistory_ScalesMonthlyAveragesToEffectiveDays()
+    {
+        await using var world = await World.Start("partial");
+        var today = UtcToday();
+        var oldest = today.AddDays(-89);
+        await world.Ingest(
+            Charge("g1", world.AccountId, oldest, -90m, "SAFEWAY", "Safeway", "FOOD_AND_DRINK"),
+            Charge("g2", world.AccountId, today.AddDays(-60), -90m, "KROGER", "Kroger", "FOOD_AND_DRINK"),
+            Charge("g3", world.AccountId, today.AddDays(-30), -90m, "WHOLE FOODS", "Whole Foods", "FOOD_AND_DRINK"),
+            Charge("g4", world.AccountId, today.AddDays(-2), -90m, "TRADER JOES", "Trader Joe's", "FOOD_AND_DRINK"));
+
+        var review = await world.Review("?days=365");
+        Assert.Equal(365, review.WindowDays);
+        Assert.Equal(oldest, review.EarliestTransactionDate);
+        Assert.Equal(89, review.EffectiveDays);
+
+        var food = Assert.Single(review.UnbudgetedCategories);
+        var scaled = BudgetApp.Core.Common.SpendReviewRules.MonthlyEquivalent(360m, 89);
+        var distorted = BudgetApp.Core.Common.SpendReviewRules.MonthlyEquivalent(360m, 365);
+        Assert.Equal(scaled, food.MonthlyEquivalentSpend);
+        Assert.True(food.MonthlyEquivalentSpend >= 100m);
+        Assert.True(distorted < 100m);
+        Assert.NotEqual(distorted, food.MonthlyEquivalentSpend);
     }
 
     [Fact]
@@ -429,6 +516,8 @@ public class ApiSpendReviewTests
         var text = section.GetRawText();
         Assert.Contains("/spend-review", text);
         Assert.Contains("lookbackDays", text);
+        Assert.Contains("effectiveDays", text);
+        Assert.Contains("days=30", text);
         Assert.Contains("unbudgetedCategoryMinMonthly", text);
         Assert.Contains("missingRecurring", text);
         Assert.Contains("suggestedExpense", text);
@@ -441,6 +530,8 @@ public class ApiSpendReviewTests
     }
 
     private static DateOnly UtcToday() => DateOnly.FromDateTime(DateTime.UtcNow);
+
+    private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd");
 
     private static object Charge(
         string id,

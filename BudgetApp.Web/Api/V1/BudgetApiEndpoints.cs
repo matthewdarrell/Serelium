@@ -982,9 +982,12 @@ public static class BudgetApiEndpoints
             IBankTransactionService service,
             IAccountService accounts,
             IPlanContextService plans,
-            DateOnly? from,
-            DateOnly? to,
-            int? accountId,
+            int? days = null,
+            DateOnly? from = null,
+            DateOnly? to = null,
+            DateOnly? startDate = null,
+            DateOnly? endDate = null,
+            int? accountId = null,
             bool includeExcluded = false) =>
         {
             if (plans.IsViewingPlan)
@@ -997,14 +1000,17 @@ public static class BudgetApiEndpoints
 
             return Results.Ok(await service.GetCategoryAuditAsync(new BankTransactionCategoryQuery
             {
+                Days = days,
                 From = from,
                 To = to,
+                StartDate = startDate,
+                EndDate = endDate,
                 AccountId = accountId,
                 IncludeExcluded = includeExcluded
             }));
         })
             .WithName("GetBankTransactionCategories")
-            .WithSummary("Category audit of posted spending. Merchants collapse by normalized name so repeated charges become one row with count, total, average, and first/last seen. Defaults to the last 90 days through today (UTC). includeExcluded=false drops pending, income, refunds, transfers, and credit-card payments. Real budget only.");
+            .WithSummary("Category audit of posted spending. Merchants collapse by normalized name so repeated charges become one row with count, total, average, and first/last seen. Defaults to the last 90 days through today (UTC). days (1-730) or startDate/endDate (yyyy-MM-dd; from/to remain aliases) select the window. Use days=30 for a recent check, days=180 or days=365 for seasonal and annual checks. Responses include windowDays, earliestTransactionDate, and effectiveDays so monthlyEquivalent uses the history that actually exists. includeExcluded=false drops pending, income, refunds, transfers, and credit-card payments. Real budget only.");
 
         bank.MapGet("/", async (
             IBankTransactionService service,
