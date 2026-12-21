@@ -156,6 +156,50 @@ public class IncomeTransferReviewRulesTests
     }
 
     [Fact]
+    public void Pairing_CardMedicalPurchaseAndCheckingHsaReimbursement_StayUnpaired()
+    {
+        var cards = new HashSet<int> { 9 };
+        var medical = Txn(-549m, "NATIVE MEDICINE", "Native Medicine", 9, "MEDICAL", "MEDICAL_PRIMARY_CARE", 1, new DateOnly(2026, 12, 1));
+        var hsa = Txn(549m, "HSA REIMBURSEMENT", null, 1, "TRANSFER_IN", "TRANSFER_IN_ACCOUNT_TRANSFER", 2, new DateOnly(2026, 12, 3));
+
+        Assert.False(IncomeTransferReviewRules.CanPairAsTransfer(medical, hsa, cards));
+        var legs = IncomeTransferReviewRules.BuildTransferLegs([medical, hsa], cards);
+        Assert.DoesNotContain(legs, leg => leg.Inflow != null);
+        Assert.DoesNotContain(legs, leg => leg.Outflow.Id == medical.Id);
+
+        foreach (var (primary, detailed) in new[]
+        {
+            ("FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT"),
+            ("GENERAL_MERCHANDISE", null),
+            ("GENERAL_SERVICES", "GENERAL_SERVICES_INSURANCE"),
+            ("ENTERTAINMENT", null),
+            ("TRAVEL", "TRAVEL_FLIGHTS"),
+            ("TRANSPORTATION", "TRANSPORTATION_GAS"),
+            ("PERSONAL_CARE", null),
+            ("RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"),
+            ("HOME_IMPROVEMENT", "HOME_IMPROVEMENT_HARDWARE")
+        })
+        {
+            var purchase = Txn(-549m, "AUTOPAY PAYMENT", "Merchant", 9, primary, detailed, 3);
+            Assert.False(IncomeTransferReviewRules.CanPairAsTransfer(purchase, hsa, cards));
+        }
+    }
+
+    [Fact]
+    public void Pairing_CheckingPaymentOntoCard_StillPairs()
+    {
+        var cards = new HashSet<int> { 9 };
+        var payment = Txn(-549m, "RH GOLD AUTOPAY", null, 1, "LOAN_PAYMENTS", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT", 1, new DateOnly(2026, 12, 1));
+        var credit = Txn(549m, "PAYMENT THANK YOU", null, 9, "LOAN_PAYMENTS", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT", 2, new DateOnly(2026, 12, 2));
+        var cardCashAdvance = Txn(-300m, "CASH ADVANCE TRANSFER", null, 9, "TRANSFER_OUT", "TRANSFER_OUT_ACCOUNT_TRANSFER", 3, new DateOnly(2026, 12, 4));
+        var checkingIn = Txn(300m, "TRANSFER FROM RH GOLD", null, 1, "TRANSFER_IN", "TRANSFER_IN_ACCOUNT_TRANSFER", 4, new DateOnly(2026, 12, 4));
+
+        var legs = IncomeTransferReviewRules.BuildTransferLegs([payment, credit, cardCashAdvance, checkingIn], cards);
+        Assert.Contains(legs, leg => leg.FromAccountId == 1 && leg.ToAccountId == 9 && leg.Inflow != null);
+        Assert.Contains(legs, leg => leg.FromAccountId == 9 && leg.ToAccountId == 1 && leg.Inflow != null);
+    }
+
+    [Fact]
     public void TransferKeywords_DoNotMatchNachoDaddyOrWireless()
     {
         var nacho = Txn(-28.40m, "Nacho Daddy", "Nacho Daddy", 9, "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT", 1);

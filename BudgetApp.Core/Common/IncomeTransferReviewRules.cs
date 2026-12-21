@@ -33,6 +33,12 @@ public static class IncomeTransferReviewRules
         "general_services", "general services"
     ];
 
+    private static readonly string[] CardPurchaseCategoryNeedles =
+    [
+        .. RetailCategoryNeedles,
+        "medical", "rent_and_utilities", "rent and utilities", "home_improvement", "home improvement"
+    ];
+
     private static readonly HashSet<string> IncomeKeywordStopWords = new(StringComparer.OrdinalIgnoreCase)
     {
         "refund", "credit", "return", "reversal", "reimbursement", "deposit",
@@ -142,10 +148,17 @@ public static class IncomeTransferReviewRules
         ContainsAny(categoryPrimary, RetailCategoryNeedles)
         || ContainsAny(categoryDetailed, RetailCategoryNeedles);
 
+    public static bool IsCardPurchaseCategory(string? categoryPrimary, string? categoryDetailed) =>
+        ContainsAny(categoryPrimary, CardPurchaseCategoryNeedles)
+        || ContainsAny(categoryDetailed, CardPurchaseCategoryNeedles);
+
     /// <summary>
     /// Opposite-sign pairs need a transfer-like signal on at least one leg.
     /// Two credit-card retail purchases or refunds never pair, even when the
-    /// amounts happen to match.
+    /// amounts happen to match. A merchant purchase on a card is never the
+    /// source of a transfer into checking or savings: money moves from a
+    /// bank account to a card (a payment), not out of a card purchase, so a
+    /// medical charge and a same-amount HSA reimbursement stay unpaired.
     /// </summary>
     public static bool CanPairAsTransfer(
         BankTransaction outflow,
@@ -157,6 +170,10 @@ public static class IncomeTransferReviewRules
         if (outflowOnCard && inflowOnCard
             && IsRetailSpendCategory(outflow.CategoryPrimary, outflow.CategoryDetailed)
             && IsRetailSpendCategory(inflow.CategoryPrimary, inflow.CategoryDetailed))
+            return false;
+        if (outflowOnCard && !inflowOnCard
+            && IsCardPurchaseCategory(outflow.CategoryPrimary, outflow.CategoryDetailed)
+            && !HasCategoryTransferSignal(outflow, postedOnCreditCard: true))
             return false;
 
         return HasTransferSignal(outflow, outflowOnCard) || HasTransferSignal(inflow, inflowOnCard);
