@@ -79,6 +79,15 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.Property<int>("AccountId")
                         .HasColumnType("integer");
 
+                    b.Property<bool?>("AccruesInterest")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal?>("Apr")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<decimal?>("Apy")
+                        .HasColumnType("decimal(18,4)");
+
                     b.Property<bool?>("AutoPay")
                         .HasColumnType("boolean");
 
@@ -105,6 +114,9 @@ namespace BudgetApp.Infrastructure.Migrations
 
                     b.Property<decimal?>("FlexibleRemaining")
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<int?>("InterestPostingDay")
+                        .HasColumnType("integer");
 
                     b.Property<decimal?>("InterestRate")
                         .HasColumnType("decimal(18,4)");
@@ -146,6 +158,9 @@ namespace BudgetApp.Infrastructure.Migrations
 
                     b.Property<decimal?>("ProjectedBalance")
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("PromoAprEndDate")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<decimal?>("StatementBalance")
                         .HasColumnType("decimal(18,2)");
@@ -2000,12 +2015,24 @@ namespace BudgetApp.Infrastructure.Migrations
                 {
                     b.HasBaseType("BudgetApp.Core.Entities.Account");
 
+                    b.Property<decimal?>("Apy")
+                        .HasColumnType("decimal(7,4)");
+
+                    b.Property<int?>("InterestPostingDay")
+                        .HasColumnType("integer");
+
                     b.ToTable("CheckingAccounts");
                 });
 
             modelBuilder.Entity("BudgetApp.Core.Entities.CreditCardAccount", b =>
                 {
                     b.HasBaseType("BudgetApp.Core.Entities.Account");
+
+                    b.Property<bool>("AccruesInterest")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal?>("Apr")
+                        .HasColumnType("decimal(7,4)");
 
                     b.Property<bool>("AutoPay")
                         .HasColumnType("boolean");
@@ -2022,6 +2049,9 @@ namespace BudgetApp.Infrastructure.Migrations
                     b.Property<decimal>("FlexibleRemaining")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int?>("InterestPostingDay")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("LastStatementDate")
                         .HasColumnType("timestamp with time zone");
 
@@ -2033,6 +2063,9 @@ namespace BudgetApp.Infrastructure.Migrations
 
                     b.Property<decimal>("ProjectedBalance")
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("PromoAprEndDate")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<decimal>("StatementBalance")
                         .HasColumnType("decimal(18,2)");
@@ -2092,6 +2125,12 @@ namespace BudgetApp.Infrastructure.Migrations
             modelBuilder.Entity("BudgetApp.Core.Entities.SavingsAccount", b =>
                 {
                     b.HasBaseType("BudgetApp.Core.Entities.Account");
+
+                    b.Property<decimal?>("Apy")
+                        .HasColumnType("decimal(7,4)");
+
+                    b.Property<int?>("InterestPostingDay")
+                        .HasColumnType("integer");
 
                     b.ToTable("SavingsAccounts");
                 });

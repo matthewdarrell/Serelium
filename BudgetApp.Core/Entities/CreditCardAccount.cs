@@ -16,6 +16,24 @@ public class CreditCardAccount : Account
     public bool AutoPay { get; set; }
     public decimal ProjectedBalance { get; set; }
 
+    /// <summary>
+    /// Opt-in. False (the default) means the card is paid in full and accrues no interest,
+    /// even when <see cref="Apr"/> is set.
+    /// </summary>
+    public bool AccruesInterest { get; set; }
+
+    /// <summary>Purchase APR as a percent (24.99 means 24.99%). Used only when <see cref="AccruesInterest"/> is true.</summary>
+    public decimal? Apr { get; set; }
+
+    /// <summary>
+    /// Day of month interest is charged (1-31, clamped to month-end).
+    /// Null = <see cref="StatementDay"/>, then the last day of the month.
+    /// </summary>
+    public int? InterestPostingDay { get; set; }
+
+    /// <summary>No interest accrues on or before this date. Accrual starts the day after.</summary>
+    public DateTime? PromoAprEndDate { get; set; }
+
     // Calculated properties
     [JsonIgnore]
     public decimal? AvailableCredit => CreditLimit.HasValue ? CreditLimit.Value - CurrentBalance : null;

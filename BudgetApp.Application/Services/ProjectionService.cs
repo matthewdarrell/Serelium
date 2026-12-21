@@ -43,7 +43,7 @@ public class ProjectionService : IProjectionService
             .ToDictionary(
                 g => g.Key,
                 g => g.OrderBy(t => t.TransactionDate)
-                      .ThenBy(t => t.TransactionType == "StatementClose" ? 0 : 1)
+                      .ThenBy(t => SameDayOrder(t.TransactionType))
                       .ToList());
 
         var allProjectionItems = new List<ProjectionItem>();
@@ -146,9 +146,15 @@ public class ProjectionService : IProjectionService
                 }
             }
 
+            var interestPosted = accountTxns
+                .Where(t => t.TransactionType == InterestTransactionType)
+                .Sum(t => t.Amount);
+
             result[account.Id] = new AccountProjectionSummary
             {
                 ProjectedBalance = runningBalance,
+                ProjectedInterestEarned = isCreditCard ? 0m : interestPosted,
+                ProjectedInterestCharged = isCreditCard ? -interestPosted : 0m,
                 WillOverdraft = firstOverdraftDate.HasValue,
                 FirstOverdraftDate = firstOverdraftDate,
                 FirstOverdraftAmount = firstOverdraftAmount,
@@ -215,7 +221,7 @@ public class ProjectionService : IProjectionService
         var accountTransactions = allProjectedTransactions
             .Where(t => t.AccountId == accountId)
             .OrderBy(t => t.TransactionDate)
-            .ThenBy(t => t.TransactionType == "StatementClose" ? 0 : 1) // Statement closes happen first on the day
+            .ThenBy(t => SameDayOrder(t.TransactionType)) // Statement closes happen first on the day
             .ToList();
 
         var projectionItems = new List<ProjectionItem>();
@@ -326,7 +332,8 @@ public class ProjectionService : IProjectionService
             Type = transaction.TransactionType,
             AccountName = account.Name,
             SourceItemId = transaction.ExpenseId ?? transaction.IncomeId ?? transaction.TransferId ?? transaction.LoanAccountId,
-            CanSkip = transaction.TransactionType != "StatementClose" // Can't skip statement closes
+            CanSkip = transaction.TransactionType != "StatementClose" // Can't skip statement closes or interest
+                && transaction.TransactionType != InterestTransactionType
         };
 
         // Surface lock state for transfer occurrences (per-side amount override)
@@ -385,6 +392,12 @@ public class ProjectionService : IProjectionService
                 {
                     newStatementBalance -= transaction.Amount;
                     newStatementBalance = Math.Max(0, newStatementBalance);
+                }
+                else if (transaction.TransactionType == InterestTransactionType
+                         && IsStatementDay(transaction.TransactionDate, creditCard.StatementDay))
+                {
+                    // Interest charged on the closing date is part of that statement.
+                    newStatementBalance -= transaction.Amount;
                 }
                 // Note: New charges don't affect statement balance until statement closes
             }
@@ -785,7 +798,7 @@ public class ProjectionService : IProjectionService
         // Statement closes sort BEFORE other transactions on the same day
         var sortedTransactions = projectedTransactions
             .OrderBy(t => t.TransactionDate)
-            .ThenBy(t => t.TransactionType == "StatementClose" ? 0 : 1)
+            .ThenBy(t => SameDayOrder(t.TransactionType))
             .ToList();
 
         // Track running balances for each credit card
@@ -795,9 +808,52 @@ public class ProjectionService : IProjectionService
             creditCardStates[card.Id] = (card.CurrentBalance, card.StatementBalance);
         }
 
+        // Interest accrues from today (stored balances are as of today) through endDate.
+        // Each day closes after every transaction dated that day has been applied, so
+        // accrual uses the ending daily balance and sees dynamic card payments. A posting
+        // lands at the end of its day and feeds the card state before later dynamic payments.
+        var interestStart = DateTime.UtcNow.Date > startDate.Date ? DateTime.UtcNow.Date : startDate.Date;
+        var interest = BuildInterestAccumulators(mergedAccounts);
+        var cardsById = creditCards.ToDictionary(c => c.Id);
+        var nextInterestDay = interestStart;
+
+        void CloseInterestDaysBefore(DateTime exclusiveEnd)
+        {
+            for (; nextInterestDay < exclusiveEnd && nextInterestDay <= endDate.Date; nextInterestDay = nextInterestDay.AddDays(1))
+            {
+                foreach (var (accountId, accumulator) in interest)
+                {
+                    if (accumulator.CloseDay(nextInterestDay) is not decimal posted)
+                        continue;
+
+                    var isCard = accumulator.Kind == InterestAccrualKind.CreditCardApr;
+                    projectedTransactions.Add(new Transaction
+                    {
+                        AccountId = accountId,
+                        Amount = isCard ? -posted : posted,
+                        Description = isCard ? InterestChargeDescription : InterestEarnedDescription,
+                        TransactionType = InterestTransactionType,
+                        TransactionDate = nextInterestDay,
+                        CreatedDate = DateTime.UtcNow
+                    });
+
+                    if (isCard && creditCardStates.TryGetValue(accountId, out var state))
+                    {
+                        var statement = IsStatementDay(nextInterestDay, cardsById[accountId].StatementDay)
+                            ? state.statement + posted
+                            : state.statement;
+                        creditCardStates[accountId] = (state.debt + posted, statement);
+                    }
+                }
+            }
+        }
+
         // Process transactions chronologically to calculate dynamic amounts
         foreach (var transaction in sortedTransactions)
         {
+            if (interest.Count > 0)
+                CloseInterestDaysBefore(transaction.TransactionDate.Date);
+
             // Handle statement close events - snapshot current debt as statement balance
             if (transaction.TransactionType == "StatementClose" &&
                 transaction.AccountId.HasValue &&
@@ -886,9 +942,52 @@ public class ProjectionService : IProjectionService
 
                 creditCardStates[transaction.AccountId.Value] = (debt, statement);
             }
+
+            if (transaction.AccountId is int interestAccountId
+                && transaction.TransactionType != "StatementClose"
+                && transaction.TransactionDate.Date >= interestStart
+                && interest.TryGetValue(interestAccountId, out var accrual))
+            {
+                // Deposit: cash moves with the amount. Card: debt moves opposite the amount.
+                accrual.Apply(accrual.Kind == InterestAccrualKind.CreditCardApr ? -transaction.Amount : transaction.Amount);
+            }
         }
 
+        if (interest.Count > 0)
+            CloseInterestDaysBefore(endDate.Date.AddDays(1));
+
         return projectedTransactions;
+    }
+
+    public const string InterestTransactionType = "Interest";
+    public const string InterestEarnedDescription = "Interest earned";
+    public const string InterestChargeDescription = "Interest charge";
+
+    // Statement close is the start of its day; interest posts at the end of its day.
+    private static int SameDayOrder(string? transactionType) => transactionType switch
+    {
+        "StatementClose" => 0,
+        InterestTransactionType => 2,
+        _ => 1
+    };
+
+    private static Dictionary<int, InterestAccumulator> BuildInterestAccumulators(IEnumerable<Account> accounts)
+    {
+        var result = new Dictionary<int, InterestAccumulator>();
+        foreach (var account in accounts)
+        {
+            var accumulator = account switch
+            {
+                CreditCardAccount card => InterestAccrualCalculator.ForCreditCard(
+                    card.AccruesInterest, card.Apr, card.InterestPostingDay, card.StatementDay, card.PromoAprEndDate, card.CurrentBalance),
+                IInterestBearingDeposit deposit => InterestAccrualCalculator.ForDeposit(
+                    deposit.Apy, deposit.InterestPostingDay, account.Balance),
+                _ => null
+            };
+            if (accumulator != null)
+                result[account.Id] = accumulator;
+        }
+        return result;
     }
 
     /// <summary>

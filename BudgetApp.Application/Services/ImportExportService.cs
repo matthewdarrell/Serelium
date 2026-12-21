@@ -120,6 +120,10 @@ public class ImportExportService : IImportExportService
                 {
                     creditCard.LastStatementDate = DateTime.SpecifyKind(creditCard.LastStatementDate.Value, DateTimeKind.Utc);
                 }
+                if (account is CreditCardAccount importedCard)
+                {
+                    importedCard.PromoAprEndDate = ToUtc(importedCard.PromoAprEndDate);
+                }
                 if (account is LoanAccount importedLoan)
                 {
                     importedLoan.StartDate = ToUtc(importedLoan.StartDate);

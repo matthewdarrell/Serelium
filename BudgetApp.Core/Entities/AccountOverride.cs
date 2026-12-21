@@ -38,6 +38,15 @@ public class AccountOverride : IWorkspaceScoped
     public int? StatementDay { get; set; }
     public bool? AutoPay { get; set; }
     public decimal? ProjectedBalance { get; set; }
+    public bool? AccruesInterest { get; set; }
+    public decimal? Apr { get; set; }
+    public DateTime? PromoAprEndDate { get; set; }
+
+    // CheckingAccount / SavingsAccount fields
+    public decimal? Apy { get; set; }
+
+    // Shared by CreditCardAccount, CheckingAccount, and SavingsAccount
+    public int? InterestPostingDay { get; set; }
 
     // LoanAccount fields
     public decimal? LoanBalance { get; set; }
