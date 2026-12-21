@@ -13,6 +13,30 @@ public static class OnboardingMarkdown
         sb.Append("# Budget app agent onboarding\n\n");
         sb.Append("## Start here\n\n");
         sb.Append(doc.StartHere.Trim()).Append("\n\n");
+        sb.Append("## Docs version\n\n");
+        sb.Append("docsVersion: ").Append(doc.DocsVersion).Append('\n');
+        sb.Append("appVersion: ").Append(doc.AppVersion).Append("\n\n");
+        sb.Append(doc.Versioning.Trim()).Append("\n\n");
+        sb.Append("### Changelog\n\n");
+        foreach (var entry in doc.Changelog)
+        {
+            sb.Append("#### ").Append(entry.Version).Append(" (").Append(entry.Date).Append(")\n\n");
+            sb.Append(entry.Summary).Append("\n\n");
+            if (entry.NewEndpoints.Count > 0)
+            {
+                sb.Append("New endpoints:\n");
+                foreach (var endpoint in entry.NewEndpoints)
+                    sb.Append("- ").Append(endpoint).Append('\n');
+                sb.Append('\n');
+            }
+            if (entry.WorkflowChanges.Count > 0)
+            {
+                sb.Append("Workflow changes:\n");
+                foreach (var change in entry.WorkflowChanges)
+                    sb.Append("- ").Append(change).Append('\n');
+                sb.Append('\n');
+            }
+        }
         if (doc.Hosted != null)
             AppendHosted(sb, doc.Hosted);
         sb.Append("## Why use this app\n\n");

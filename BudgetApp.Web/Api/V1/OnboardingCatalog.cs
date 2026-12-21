@@ -10,6 +10,10 @@ namespace BudgetApp.Web.Api.V1;
 public static class OnboardingCatalog
 {
     public const string OnboardingPath = "/api/v1/onboarding";
+    public const string DocsPath = "/api/v1/docs";
+
+    public static bool IsAnonymousDocument(string normalizedPath) =>
+        normalizedPath == NormalizePath(OnboardingPath) || normalizedPath == NormalizePath(DocsPath);
 
     private const string AccountBody =
         "type: string required (Checking|Savings|CreditCard|Loan). name: string required max 100. description: string? max 500. " +
@@ -89,18 +93,24 @@ public static class OnboardingCatalog
 
         return
         [
-            R("GET", "/onboarding",
-                "How a new agent learns the app, asks the user for an API key, and keeps bank data current. No user data.",
+            R("GET", "/docs",
+                "How a new agent learns the app, asks the user for an API key, and keeps bank data current. Same document as GET /api/v1/onboarding. No user data. Includes the global docsVersion, appVersion, and changelog.",
                 "format: json (default) or markdown. Accept: text/markdown also selects markdown. The query wins.",
                 "none",
-                "200 JSON, or 200 text/markdown; charset=utf-8. Unknown format is 400. Never 401. A valid key adds connection { keyValid, workspaceId, workspaceName } only.",
+                "200 JSON, or 200 text/markdown; charset=utf-8. Unknown format is 400. Never 401. A valid key adds connection { keyValid, workspaceId, workspaceName } only. Body includes docsVersion, appVersion, versioning, and changelog (newest first).",
+                "none"),
+            R("GET", "/onboarding",
+                "Alias of GET /api/v1/docs. Same JSON and Markdown negotiation and optional X-Api-Key behavior. Kept so existing agents never break.",
+                "format: json (default) or markdown. Accept: text/markdown also selects markdown. The query wins.",
+                "none",
+                "200 JSON, or 200 text/markdown; charset=utf-8. Unknown format is 400. Never 401. A valid key adds connection { keyValid, workspaceId, workspaceName } only. Body includes docsVersion, appVersion, versioning, and changelog (newest first).",
                 "none"),
 
             R("GET", "/me",
                 "Who this key acts as: the current owner of the key's workspace. isSystemAdmin is always false.",
                 "none. Header X-Budget-Plan selects the plan reported as activePlanId.",
                 "none",
-                "200 { userId, userName, workspaceId, isSystemAdmin, isWorkspaceOwner, activePlanId, activePlanName }."),
+                "200 { userId, userName, workspaceId, isSystemAdmin, isWorkspaceOwner, activePlanId, activePlanName, docsVersion, appVersion }. docsVersion is the global agent docs version, the same value as X-Serelium-Docs-Version."),
             R("GET", "/billing",
                 "Read-only billing status for this key's workspace. Checkout and the customer portal stay on the signed-in Billing page.",
                 "none",
@@ -338,7 +348,7 @@ public static class OnboardingCatalog
                 IngestBody,
                 "200 ingest result. 400 when accountId is not a real-budget account in this workspace, or the batch is too large."),
             R("GET", "/bank-transactions/categories",
-                "Category audit of posted bank spending. Every Plaid category in the window is listed, including Uncategorized. Repeated merchant or transaction names collapse into one row with count, total spend, average, firstSeen, lastSeen, and a sample raw name. isCovered and coveredByExpenseIds/Names reuse spend-review coverage. Defaults to the last 90 days through today (UTC). Real budget only.",
+                "Category audit of posted bank spending. Every Plaid category in the window is listed, including Uncategorized. Repeated merchant or transaction names collapse into one row with count, total spend, average, firstSeen, lastSeen, and a sample raw name. isCovered and coveredByExpenseIds/Names list an expense only when its name, description, or alias matches the category, or when it covers a meaningful share of that category's charges. Defaults to the last 90 days through today (UTC). Real budget only.",
                 "from: date?. to: date?. When both omitted, UTC today-90 through today. from cannot be after to. Window max 365 days. accountId: int? (404 outside this workspace). includeExcluded: bool default false (pending, income, refunds, credits, internal transfers, and credit-card payments stay out).",
                 "none",
                 "200 { windowStart, windowEnd, categoryCount, totalSpend, totalTransactionCount, uniqueMerchantCount, categories[] }. Each category has category, categoryPrimary, categoryDetailed, totalSpend, monthlyEquivalent, transactionCount, uniqueMerchantCount, isCovered, coveredByExpenseIds, coveredByExpenseNames, merchants[]. 400 on a plan header or a bad window. 404 when accountId is missing."),

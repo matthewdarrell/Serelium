@@ -53,7 +53,9 @@ public static class BudgetApiEndpoints
                 IsSystemAdmin = workspace.IsSystemAdmin,
                 IsWorkspaceOwner = workspace.IsWorkspaceOwner,
                 ActivePlanId = plans.ActivePlanId,
-                ActivePlanName = plans.ActivePlanName
+                ActivePlanName = plans.ActivePlanName,
+                DocsVersion = ApiVersionInfo.DocsVersion,
+                AppVersion = ApiVersionInfo.AppVersion
             };
             if (!saas.Value.Enabled)
                 return Results.Ok(me);
@@ -68,6 +70,8 @@ public static class BudgetApiEndpoints
                 IsWorkspaceOwner = me.IsWorkspaceOwner,
                 ActivePlanId = me.ActivePlanId,
                 ActivePlanName = me.ActivePlanName,
+                DocsVersion = me.DocsVersion,
+                AppVersion = me.AppVersion,
                 SubscriptionStatus = access.Status,
                 WritesAllowed = access.WritesAllowed
             });

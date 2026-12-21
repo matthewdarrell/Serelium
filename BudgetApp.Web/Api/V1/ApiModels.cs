@@ -14,6 +14,8 @@ public class MeResponse
     public bool IsWorkspaceOwner { get; set; }
     public int? ActivePlanId { get; set; }
     public string? ActivePlanName { get; set; }
+    public string DocsVersion { get; set; } = "";
+    public string AppVersion { get; set; } = "";
 }
 
 /// <summary>

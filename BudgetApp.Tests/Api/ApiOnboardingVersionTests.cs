@@ -1,0 +1,147 @@
+using System.Net;
+using System.Text.Json;
+using BudgetApp.Web.Api.V1;
+
+namespace BudgetApp.Tests.Api;
+
+public class ApiOnboardingVersionTests
+{
+    [Fact]
+    public async Task VersionHeaders_AppearOnDistinctApiRoutes()
+    {
+        using var factory = new BudgetApiFactory();
+        var user = await ApiTestUsers.SeedAsync(factory, "version-headers");
+        using var keyed = ApiTestUsers.Client(factory, user.ApiKey);
+        using var anonymous = ApiTestUsers.Client(factory, null);
+
+        foreach (var path in new[]
+        {
+            "/api/v1/me",
+            "/api/v1/accounts",
+            "/api/v1/expenses",
+            "/api/v1/bank-transactions",
+            "/api/v1/spend-review"
+        })
+        {
+            var response = await keyed.GetAsync(path);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            AssertVersionHeaders(response, "/api/v1/docs");
+            Assert.False(response.Headers.Contains(ApiVersionInfo.UpdateAvailableHeader));
+            Assert.False(response.Headers.Contains(ApiVersionInfo.NoticeHeader));
+        }
+
+        foreach (var path in new[] { "/api/v1/docs", "/api/v1/onboarding" })
+        {
+            var document = await anonymous.GetAsync(path);
+            Assert.Equal(HttpStatusCode.OK, document.StatusCode);
+            AssertVersionHeaders(document, "/api/v1/docs");
+        }
+
+        using var prefixed = factory.CreateClient(new() { AllowAutoRedirect = false });
+        prefixed.DefaultRequestHeaders.TryAddWithoutValidation("X-Forwarded-Prefix", "/budget");
+        var forwarded = await prefixed.GetAsync("/api/v1/docs");
+        AssertVersionHeaders(forwarded, "/budget/api/v1/docs");
+
+        var unauthorized = await anonymous.GetAsync("/api/v1/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+        AssertVersionHeaders(unauthorized, "/api/v1/docs");
+    }
+
+    [Fact]
+    public async Task StaleKnownVersion_AddsUpdateHeaders_CurrentVersionDoesNot()
+    {
+        using var factory = new BudgetApiFactory();
+        var user = await ApiTestUsers.SeedAsync(factory, "version-stale");
+        using var stale = ApiTestUsers.Client(factory, user.ApiKey);
+        stale.DefaultRequestHeaders.TryAddWithoutValidation(
+            ApiVersionInfo.KnownDocsVersionHeader, "2026-12-20.1");
+
+        var staleResponse = await stale.GetAsync("/api/v1/me");
+        Assert.Equal(HttpStatusCode.OK, staleResponse.StatusCode);
+        Assert.Equal("true", Header(staleResponse, ApiVersionInfo.UpdateAvailableHeader));
+        var notice = Header(staleResponse, ApiVersionInfo.NoticeHeader);
+        Assert.Contains("/api/v1/docs", notice);
+        Assert.Contains("docs", notice, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain('\n', notice);
+
+        using var current = ApiTestUsers.Client(factory, user.ApiKey);
+        current.DefaultRequestHeaders.TryAddWithoutValidation(
+            ApiVersionInfo.KnownDocsVersionHeader, ApiVersionInfo.DocsVersion);
+        var currentResponse = await current.GetAsync("/api/v1/accounts");
+        Assert.Equal(HttpStatusCode.OK, currentResponse.StatusCode);
+        Assert.False(currentResponse.Headers.Contains(ApiVersionInfo.UpdateAvailableHeader));
+        Assert.False(currentResponse.Headers.Contains(ApiVersionInfo.NoticeHeader));
+        AssertVersionHeaders(currentResponse, "/api/v1/docs");
+    }
+
+    [Fact]
+    public async Task DocsAndOnboardingAndMe_IncludeVersionAndChangelog()
+    {
+        using var factory = new BudgetApiFactory();
+        using var anonymous = ApiTestUsers.Client(factory, null);
+
+        var docsJson = await anonymous.GetStringAsync("/api/v1/docs");
+        var onboardingJson = await anonymous.GetStringAsync("/api/v1/onboarding");
+        Assert.Equal(docsJson, onboardingJson);
+
+        using var doc = JsonDocument.Parse(docsJson);
+        var root = doc.RootElement;
+        Assert.Equal(ApiVersionInfo.DocsVersion, root.GetProperty("docsVersion").GetString());
+        Assert.Equal(ApiVersionInfo.AppVersion, root.GetProperty("appVersion").GetString());
+        Assert.False(root.TryGetProperty("onboardingVersion", out _));
+        var versioning = root.GetProperty("versioning").GetString()!;
+        Assert.Contains("global across the entire app", versioning);
+        Assert.Contains("X-Serelium-Docs-Version", versioning);
+        Assert.Contains("X-Serelium-Known-Docs-Version", versioning);
+        Assert.Contains("changelog", versioning);
+
+        var changelog = root.GetProperty("changelog");
+        Assert.True(changelog.GetArrayLength() >= 2);
+        var latest = changelog[0];
+        Assert.Equal(ApiVersionInfo.DocsVersion, latest.GetProperty("version").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(latest.GetProperty("date").GetString()));
+        Assert.False(string.IsNullOrWhiteSpace(latest.GetProperty("summary").GetString()));
+        Assert.Equal(JsonValueKind.Array, latest.GetProperty("newEndpoints").ValueKind);
+        Assert.Equal(JsonValueKind.Array, latest.GetProperty("workflowChanges").ValueKind);
+
+        var prior = changelog[1];
+        var priorText = prior.GetRawText();
+        Assert.Contains("/api/v1/spend-review", priorText);
+        Assert.Contains("/api/v1/spend-review/dismissals", priorText);
+        Assert.Contains("/api/v1/bank-transactions/categories", priorText);
+        Assert.Contains("category", priorText);
+        Assert.Contains("merchant", priorText);
+        Assert.Contains("offset", priorText);
+
+        var markdown = await anonymous.GetStringAsync("/api/v1/docs?format=markdown");
+        var onboardingMarkdown = await anonymous.GetStringAsync("/api/v1/onboarding?format=markdown");
+        Assert.Equal(markdown, onboardingMarkdown);
+        Assert.Contains("## Docs version", markdown);
+        Assert.Contains("docsVersion: " + ApiVersionInfo.DocsVersion, markdown);
+        Assert.Contains("appVersion: " + ApiVersionInfo.AppVersion, markdown);
+        Assert.Contains("### Changelog", markdown);
+        Assert.Contains("GET /api/v1/spend-review", markdown);
+        Assert.Contains("X-Serelium-Docs-Version", markdown);
+
+        var user = await ApiTestUsers.SeedAsync(factory, "version-me");
+        using var keyed = ApiTestUsers.Client(factory, user.ApiKey);
+        using var me = JsonDocument.Parse(await keyed.GetStringAsync("/api/v1/me"));
+        Assert.Equal(ApiVersionInfo.DocsVersion, me.RootElement.GetProperty("docsVersion").GetString());
+        Assert.Equal(ApiVersionInfo.AppVersion, me.RootElement.GetProperty("appVersion").GetString());
+        Assert.False(me.RootElement.TryGetProperty("onboardingVersion", out _));
+        Assert.False(me.RootElement.TryGetProperty("changelog", out _));
+    }
+
+    private static void AssertVersionHeaders(HttpResponseMessage response, string docsUrl)
+    {
+        Assert.Equal(ApiVersionInfo.DocsVersion, Header(response, ApiVersionInfo.DocsVersionHeader));
+        Assert.Equal(ApiVersionInfo.AppVersion, Header(response, ApiVersionInfo.AppVersionHeader));
+        Assert.Equal(docsUrl, Header(response, ApiVersionInfo.DocsUrlHeader));
+    }
+
+    private static string Header(HttpResponseMessage response, string name)
+    {
+        Assert.True(response.Headers.TryGetValues(name, out var values), "missing " + name);
+        return Assert.Single(values!);
+    }
+}
