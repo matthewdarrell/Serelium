@@ -104,11 +104,16 @@ public class ApiOnboardingVersionTests
         Assert.Equal(JsonValueKind.Array, latest.GetProperty("newEndpoints").ValueKind);
         Assert.Equal(JsonValueKind.Array, latest.GetProperty("workflowChanges").ValueKind);
         var latestText = latest.GetRawText();
-        Assert.Contains("days=30", latestText);
-        Assert.Contains("effectiveDays", latestText);
-        Assert.Contains("startDate", latestText);
+        Assert.Contains("apy", latestText);
+        Assert.Contains("accruesInterest", latestText);
+        Assert.Contains("Interest", latestText);
 
-        var prior = changelog[4];
+        var previousText = changelog[1].GetRawText();
+        Assert.Contains("days=30", previousText);
+        Assert.Contains("effectiveDays", previousText);
+        Assert.Contains("startDate", previousText);
+
+        var prior = changelog[5];
         var priorText = prior.GetRawText();
         Assert.Contains("/api/v1/spend-review", priorText);
         Assert.Contains("/api/v1/spend-review/dismissals", priorText);

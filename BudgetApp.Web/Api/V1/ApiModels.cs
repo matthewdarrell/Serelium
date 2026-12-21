@@ -96,10 +96,40 @@ public sealed class AccountWriteRequest : IValidatableObject
     [MaxLength(20)]
     public string? InterestMethod { get; set; }
 
+    /// <summary>Checking/Savings APY as a percent (4.00 = 4.00%). Null on PUT keeps the stored value.</summary>
+    public decimal? Apy { get; set; }
+
+    /// <summary>Credit card opt-in. Null on PUT keeps the stored value; a new card defaults to false.</summary>
+    public bool? AccruesInterest { get; set; }
+
+    /// <summary>Credit card APR as a percent (24.99 = 24.99%). Null on PUT keeps the stored value.</summary>
+    public decimal? Apr { get; set; }
+
+    /// <summary>Checking, Savings, or CreditCard. 1-31, clamped to month-end. Null on PUT keeps the stored value.</summary>
+    public int? InterestPostingDay { get; set; }
+
+    /// <summary>Credit card. No interest accrues on or before this date. Null on PUT keeps the stored value.</summary>
+    public DateTime? PromoAprEndDate { get; set; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (ApiMapping.CanonicalAccountType(Type) == null)
+        var canonicalType = ApiMapping.CanonicalAccountType(Type);
+        if (canonicalType == null)
             yield return new ValidationResult("Type must be Checking, Savings, CreditCard, or Loan.", [nameof(Type)]);
+        if (InterestAccrualCalculator.ValidateRate(Apy, "apy") is string apyError)
+            yield return new ValidationResult(apyError, [nameof(Apy)]);
+        if (InterestAccrualCalculator.ValidateRate(Apr, "apr") is string aprError)
+            yield return new ValidationResult(aprError, [nameof(Apr)]);
+        if (InterestAccrualCalculator.ValidatePostingDay(InterestPostingDay) is string dayError)
+            yield return new ValidationResult(dayError, [nameof(InterestPostingDay)]);
+        if (canonicalType is "CreditCard" or "Loan" && Apy is not null)
+            yield return new ValidationResult("apy applies to Checking and Savings accounts. Credit cards use apr with accruesInterest.", [nameof(Apy)]);
+        if (canonicalType is "Checking" or "Savings" or "Loan" && (Apr is not null || AccruesInterest == true || PromoAprEndDate is not null))
+            yield return new ValidationResult("apr, accruesInterest, and promoAprEndDate apply to CreditCard accounts.", [nameof(Apr)]);
+        if (canonicalType == "Loan" && InterestPostingDay is not null)
+            yield return new ValidationResult("interestPostingDay applies to Checking, Savings, and CreditCard accounts. Loans use loanPaymentDay.", [nameof(InterestPostingDay)]);
+        if (PromoAprEndDate is DateTime promo && (promo.Year < 1970 || promo.Year > 2200))
+            yield return new ValidationResult("promoAprEndDate must be between 1970 and 2200.", [nameof(PromoAprEndDate)]);
         if (CreditLimit is < 0)
             yield return new ValidationResult("Credit limit cannot be negative.", [nameof(CreditLimit)]);
         if (OriginalAmount is < 0)
@@ -175,6 +205,15 @@ public sealed class AccountResponse
     public decimal? AccruedInterest { get; set; }
     public DateTime? BalanceAsOfDate { get; set; }
     public string? InterestMethod { get; set; }
+
+    public decimal? Apy { get; set; }
+    public bool? AccruesInterest { get; set; }
+    public decimal? Apr { get; set; }
+    public int? InterestPostingDay { get; set; }
+    public DateTime? PromoAprEndDate { get; set; }
+
+    /// <summary>Day interest actually posts after defaults, or null when the account accrues no interest.</summary>
+    public int? EffectiveInterestPostingDay { get; set; }
 }
 
 public sealed class LoanWarningResponse

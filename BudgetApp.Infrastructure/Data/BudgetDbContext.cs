@@ -117,6 +117,17 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>, IDataProtecti
             entity.Property(e => e.FlexibleRemaining).HasColumnType("decimal(18,2)");
             entity.Property(e => e.PaymentsPending).HasColumnType("decimal(18,2)");
             entity.Property(e => e.ProjectedBalance).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.Apr).HasColumnType("decimal(7,4)");
+        });
+
+        // Earned interest (percent APY). Nullable; null or 0 earns nothing.
+        modelBuilder.Entity<CheckingAccount>(entity =>
+        {
+            entity.Property(e => e.Apy).HasColumnType("decimal(7,4)");
+        });
+        modelBuilder.Entity<SavingsAccount>(entity =>
+        {
+            entity.Property(e => e.Apy).HasColumnType("decimal(7,4)");
         });
 
         // LoanAccount configuration
@@ -453,6 +464,8 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>, IDataProtecti
             entity.Property(e => e.LoanBalance).HasColumnType("decimal(18,2)");
             entity.Property(e => e.MonthlyPayment).HasColumnType("decimal(18,2)");
             entity.Property(e => e.InterestRate).HasColumnType("decimal(18,4)");
+            entity.Property(e => e.Apr).HasColumnType("decimal(18,4)");
+            entity.Property(e => e.Apy).HasColumnType("decimal(18,4)");
             entity.Property(e => e.OverriddenFields).IsRequired().HasMaxLength(2000);
 
             entity.HasOne(e => e.BudgetPlan)

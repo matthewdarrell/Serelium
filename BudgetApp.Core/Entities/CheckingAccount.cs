@@ -1,7 +1,10 @@
 namespace BudgetApp.Core.Entities;
 
-public class CheckingAccount : Account
+public class CheckingAccount : Account, IInterestBearingDeposit
 {
-    // Placeholder for checking account specific properties
-    // Future: OverdraftProtection, MonthlyFee, MinimumBalance, etc.
+    /// <inheritdoc />
+    public decimal? Apy { get; set; }
+
+    /// <inheritdoc />
+    public int? InterestPostingDay { get; set; }
 }

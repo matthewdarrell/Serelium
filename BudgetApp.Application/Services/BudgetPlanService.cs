@@ -264,7 +264,9 @@ public class BudgetPlanService : IBudgetPlanService
                     StatementBalance = cc.StatementBalance, LastStatementDate = cc.LastStatementDate,
                     FixedRemaining = cc.FixedRemaining, FlexibleRemaining = cc.FlexibleRemaining,
                     PaymentsPending = cc.PaymentsPending, PaymentDate = cc.PaymentDate,
-                    StatementDay = cc.StatementDay, AutoPay = cc.AutoPay, ProjectedBalance = cc.ProjectedBalance
+                    StatementDay = cc.StatementDay, AutoPay = cc.AutoPay, ProjectedBalance = cc.ProjectedBalance,
+                    AccruesInterest = cc.AccruesInterest, Apr = cc.Apr,
+                    InterestPostingDay = cc.InterestPostingDay, PromoAprEndDate = cc.PromoAprEndDate
                 },
                 LoanAccount loan => new LoanAccount
                 {
@@ -281,12 +283,14 @@ public class BudgetPlanService : IBudgetPlanService
                 SavingsAccount sa => new SavingsAccount
                 {
                     Name = sa.Name, Balance = sa.Balance, Description = sa.Description, IsActive = sa.IsActive,
-                    CreatedDate = DateTime.UtcNow, BudgetPlanId = targetPlanId
+                    CreatedDate = DateTime.UtcNow, BudgetPlanId = targetPlanId,
+                    Apy = sa.Apy, InterestPostingDay = sa.InterestPostingDay
                 },
                 CheckingAccount ca => new CheckingAccount
                 {
                     Name = ca.Name, Balance = ca.Balance, Description = ca.Description, IsActive = ca.IsActive,
-                    CreatedDate = DateTime.UtcNow, BudgetPlanId = targetPlanId
+                    CreatedDate = DateTime.UtcNow, BudgetPlanId = targetPlanId,
+                    Apy = ca.Apy, InterestPostingDay = ca.InterestPostingDay
                 },
                 _ => throw new NotSupportedException($"Unknown account type {src.GetType().Name}")
             };
@@ -420,6 +424,8 @@ public class BudgetPlanService : IBudgetPlanService
                 FlexibleRemaining = src.FlexibleRemaining, PaymentsPending = src.PaymentsPending,
                 PaymentDate = src.PaymentDate, StatementDay = src.StatementDay, AutoPay = src.AutoPay,
                 ProjectedBalance = src.ProjectedBalance,
+                AccruesInterest = src.AccruesInterest, Apr = src.Apr, PromoAprEndDate = src.PromoAprEndDate,
+                Apy = src.Apy, InterestPostingDay = src.InterestPostingDay,
                 LoanBalance = src.LoanBalance, MonthlyPayment = src.MonthlyPayment,
                 InterestRate = src.InterestRate, PaymentDay = src.PaymentDay,
                 LoanPaymentAccountId = src.LoanPaymentAccountId,
@@ -538,6 +544,15 @@ public class BudgetPlanService : IBudgetPlanService
             if (fields.Contains(nameof(CreditCardAccount.StatementDay)) && ov.StatementDay.HasValue) cc.StatementDay = ov.StatementDay.Value;
             if (fields.Contains(nameof(CreditCardAccount.AutoPay)) && ov.AutoPay.HasValue) cc.AutoPay = ov.AutoPay.Value;
             if (fields.Contains(nameof(CreditCardAccount.ProjectedBalance)) && ov.ProjectedBalance.HasValue) cc.ProjectedBalance = ov.ProjectedBalance.Value;
+            if (fields.Contains(nameof(CreditCardAccount.AccruesInterest)) && ov.AccruesInterest.HasValue) cc.AccruesInterest = ov.AccruesInterest.Value;
+            if (fields.Contains(nameof(CreditCardAccount.Apr))) cc.Apr = ov.Apr;
+            if (fields.Contains(nameof(CreditCardAccount.InterestPostingDay))) cc.InterestPostingDay = ov.InterestPostingDay;
+            if (fields.Contains(nameof(CreditCardAccount.PromoAprEndDate))) cc.PromoAprEndDate = ov.PromoAprEndDate;
+        }
+        else if (real is IInterestBearingDeposit deposit)
+        {
+            if (fields.Contains(nameof(IInterestBearingDeposit.Apy))) deposit.Apy = ov.Apy;
+            if (fields.Contains(nameof(IInterestBearingDeposit.InterestPostingDay))) deposit.InterestPostingDay = ov.InterestPostingDay;
         }
         else if (real is LoanAccount loan)
         {

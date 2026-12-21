@@ -9,7 +9,7 @@ namespace BudgetApp.Web.Api.V1;
 /// </summary>
 public static class ApiVersionInfo
 {
-    public const string DocsVersion = "2026-12-21.4";
+    public const string DocsVersion = "2026-12-21.5";
 
     public const string DocsVersionHeader = "X-Serelium-Docs-Version";
     public const string AppVersionHeader = "X-Serelium-App-Version";
@@ -23,6 +23,20 @@ public static class ApiVersionInfo
     /// <summary>Newest first. The first row is the current docs release.</summary>
     public static IReadOnlyList<DocsChangelogEntry> Changelog { get; } =
     [
+        new()
+        {
+            Version = "2026-12-21.5",
+            Date = "2026-12-21",
+            Summary = "Checking and savings accounts can earn interest (apy), credit cards can opt in to carried-balance interest (accruesInterest + apr), and projections now post interest as Interest rows.",
+            NewEndpoints = [],
+            WorkflowChanges =
+            [
+                "Set apy (percent, 4.00 = 4.00% APY) and optional interestPostingDay (1-31, clamped to month-end, default last day of the month) on a Checking or Savings account with POST, PUT, or PATCH /api/v1/accounts. Interest compounds daily at (1 + APY)^(1/365) - 1 on each day's ending balance and posts monthly, rounded to cents. A balance at or below zero earns nothing.",
+                "For a credit card that carries a balance, set accruesInterest true and apr (percent, 24.99 = 24.99% APR). Each day with debt accrues debt * APR / 365; the rounded total posts on interestPostingDay (default statementDay) and becomes debt that compounds in later cycles. Optional promoAprEndDate holds accrual at $0 through that date. accruesInterest defaults to false, so paid-in-full cards are unchanged.",
+                "Projection rows now include type Interest (Interest earned on checking/savings, Interest charge on cards). GET /api/v1/projections/summaries adds projectedInterestEarned and projectedInterestCharged per account. Interest rows cannot be skipped or locked.",
+                "PUT /api/v1/accounts/{id} keeps the stored interest fields when the body omits them. Use PATCH with an explicit null to clear apy, apr, interestPostingDay, or promoAprEndDate. All five interest fields are plan-overlay fields, so a what-if plan can try a different rate."
+            ]
+        },
         new()
         {
             Version = "2026-12-21.4",

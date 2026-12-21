@@ -398,6 +398,62 @@ public class BudgetPlanServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UserAppliesPlan_WithInterestOverrides_WritesThemToRealAccounts()
+    {
+        var savings = new SavingsAccount { Name = "HYSA", Balance = 1000m, IsActive = true };
+        var card = new CreditCardAccount { Name = "Visa", CurrentBalance = 500m, CreditLimit = 5000m, IsActive = true };
+        await _unitOfWork.Accounts.AddAsync(savings);
+        await _unitOfWork.Accounts.AddAsync(card);
+        await _unitOfWork.SaveChangesAsync();
+
+        var plan = await _planService.CreatePlanAsync("Interest");
+        await _unitOfWork.AccountOverrides.AddAsync(new AccountOverride
+        {
+            BudgetPlanId = plan.Id, AccountId = savings.Id, Apy = 4.1m, InterestPostingDay = 15,
+            OverriddenFields = "Apy,InterestPostingDay", CreatedDate = DateTime.UtcNow
+        });
+        await _unitOfWork.AccountOverrides.AddAsync(new AccountOverride
+        {
+            BudgetPlanId = plan.Id, AccountId = card.Id, AccruesInterest = true, Apr = 22.5m, InterestPostingDay = 3,
+            PromoAprEndDate = new DateTime(2027, 6, 30, 0, 0, 0, DateTimeKind.Utc),
+            OverriddenFields = "AccruesInterest,Apr,InterestPostingDay,PromoAprEndDate", CreatedDate = DateTime.UtcNow
+        });
+        await _unitOfWork.SaveChangesAsync();
+
+        await _planService.ApplyPlanAsync(plan.Id);
+
+        var realSavings = (SavingsAccount)(await _unitOfWork.Accounts.FindUnfilteredAsync(a => a.Id == savings.Id)).First();
+        var realCard = (CreditCardAccount)(await _unitOfWork.Accounts.FindUnfilteredAsync(a => a.Id == card.Id)).First();
+        Assert.Equal(4.1m, realSavings.Apy);
+        Assert.Equal(15, realSavings.InterestPostingDay);
+        Assert.True(realCard.AccruesInterest);
+        Assert.Equal(22.5m, realCard.Apr);
+        Assert.Equal(3, realCard.InterestPostingDay);
+        Assert.Equal(new DateTime(2027, 6, 30), realCard.PromoAprEndDate);
+    }
+
+    [Fact]
+    public async Task UserClonesPlan_KeepsInterestOverrides()
+    {
+        var savings = new SavingsAccount { Name = "HYSA", Balance = 1000m, IsActive = true };
+        await _unitOfWork.Accounts.AddAsync(savings);
+        await _unitOfWork.SaveChangesAsync();
+        var plan = await _planService.CreatePlanAsync("Source");
+        await _unitOfWork.AccountOverrides.AddAsync(new AccountOverride
+        {
+            BudgetPlanId = plan.Id, AccountId = savings.Id, Apy = 3.3m,
+            OverriddenFields = "Apy", CreatedDate = DateTime.UtcNow
+        });
+        await _unitOfWork.SaveChangesAsync();
+
+        var clone = await _planService.ClonePlanAsync(plan.Id, "Copy");
+
+        var copied = (await _unitOfWork.AccountOverrides.FindUnfilteredAsync(o => o.BudgetPlanId == clone.Id)).Single();
+        Assert.Equal(3.3m, copied.Apy);
+        Assert.Equal("Apy", copied.OverriddenFields);
+    }
+
+    [Fact]
     public async Task UserAppliesPlan_WithInvalidId_ShouldThrow()
     {
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(

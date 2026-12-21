@@ -8,7 +8,7 @@ public class ProjectionItem
     public string Description { get; set; } = string.Empty;
     public decimal Amount { get; set; }
     public decimal RunningBalance { get; set; }
-    public string Type { get; set; } = string.Empty; // Income, Expense, Transfer
+    public string Type { get; set; } = string.Empty; // Income, Expense, Transfer, Loan, Interest, StatementClose, Initial
     public string? AccountName { get; set; }
 
     // Credit card specific fields
@@ -36,6 +36,10 @@ public class AccountProjectionSummary
     public decimal? FirstOverdraftAmount { get; set; }   // running balance on that date (negative)
     public DateTime? WorstOverdraftDate { get; set; }    // date of the deepest (most negative) balance
     public decimal? WorstOverdraftAmount { get; set; }   // most negative balance reached in the window
+
+    // Sum of projected interest postings from today through the horizon (both >= 0)
+    public decimal ProjectedInterestEarned { get; set; }   // checking/savings APY credits
+    public decimal ProjectedInterestCharged { get; set; }  // credit-card APR charges
 }
 
 public interface IProjectionService

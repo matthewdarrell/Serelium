@@ -290,6 +290,15 @@ public class AccountService : IAccountService
             existingCc.FlexibleRemaining = incomingCc.FlexibleRemaining;
             existingCc.PaymentsPending = incomingCc.PaymentsPending;
             existingCc.ProjectedBalance = incomingCc.ProjectedBalance;
+            existingCc.AccruesInterest = incomingCc.AccruesInterest;
+            existingCc.Apr = incomingCc.Apr;
+            existingCc.InterestPostingDay = incomingCc.InterestPostingDay;
+            existingCc.PromoAprEndDate = AsUtcDate(incomingCc.PromoAprEndDate);
+        }
+        else if (target is IInterestBearingDeposit existingDeposit && incoming is IInterestBearingDeposit incomingDeposit)
+        {
+            existingDeposit.Apy = incomingDeposit.Apy;
+            existingDeposit.InterestPostingDay = incomingDeposit.InterestPostingDay;
         }
         else if (target is LoanAccount existingLoan && incoming is LoanAccount incomingLoan)
         {
@@ -317,6 +326,9 @@ public class AccountService : IAccountService
             AccountBalanceRules.ApplyLoanBalanceSemantics(existingLoan);
         }
     }
+
+    private static DateTime? AsUtcDate(DateTime? value)
+        => value.HasValue ? DateTime.SpecifyKind(value.Value.Date, DateTimeKind.Utc) : null;
 
     private async Task<Account> UpsertOverrideAsync(int planId, Account real, Account incoming)
     {
@@ -355,6 +367,15 @@ public class AccountService : IAccountService
             PlanOverlayService.DiffField(realCc.StatementDay, inCc.StatementDay, nameof(CreditCardAccount.StatementDay), fields, v => ov.StatementDay = v);
             PlanOverlayService.DiffField(realCc.AutoPay, inCc.AutoPay, nameof(CreditCardAccount.AutoPay), fields, v => ov.AutoPay = v);
             PlanOverlayService.DiffField(realCc.ProjectedBalance, inCc.ProjectedBalance, nameof(CreditCardAccount.ProjectedBalance), fields, v => ov.ProjectedBalance = v);
+            PlanOverlayService.DiffField(realCc.AccruesInterest, inCc.AccruesInterest, nameof(CreditCardAccount.AccruesInterest), fields, v => ov.AccruesInterest = v);
+            PlanOverlayService.DiffField(realCc.Apr, inCc.Apr, nameof(CreditCardAccount.Apr), fields, v => ov.Apr = v);
+            PlanOverlayService.DiffField(realCc.InterestPostingDay, inCc.InterestPostingDay, nameof(CreditCardAccount.InterestPostingDay), fields, v => ov.InterestPostingDay = v);
+            PlanOverlayService.DiffField(realCc.PromoAprEndDate, AsUtcDate(inCc.PromoAprEndDate), nameof(CreditCardAccount.PromoAprEndDate), fields, v => ov.PromoAprEndDate = v);
+        }
+        else if (real is IInterestBearingDeposit realDeposit && incoming is IInterestBearingDeposit inDeposit)
+        {
+            PlanOverlayService.DiffField(realDeposit.Apy, inDeposit.Apy, nameof(IInterestBearingDeposit.Apy), fields, v => ov.Apy = v);
+            PlanOverlayService.DiffField(realDeposit.InterestPostingDay, inDeposit.InterestPostingDay, nameof(IInterestBearingDeposit.InterestPostingDay), fields, v => ov.InterestPostingDay = v);
         }
         else if (real is LoanAccount realLoan && incoming is LoanAccount inLoan)
         {

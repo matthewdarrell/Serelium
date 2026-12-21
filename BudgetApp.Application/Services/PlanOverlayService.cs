@@ -360,6 +360,15 @@ public class PlanOverlayService : IPlanOverlayService
                 if (fields.Contains(nameof(CreditCardAccount.StatementDay)) && ov.StatementDay.HasValue) cc.StatementDay = ov.StatementDay.Value;
                 if (fields.Contains(nameof(CreditCardAccount.AutoPay)) && ov.AutoPay.HasValue) cc.AutoPay = ov.AutoPay.Value;
                 if (fields.Contains(nameof(CreditCardAccount.ProjectedBalance)) && ov.ProjectedBalance.HasValue) cc.ProjectedBalance = ov.ProjectedBalance.Value;
+                if (fields.Contains(nameof(CreditCardAccount.AccruesInterest)) && ov.AccruesInterest.HasValue) cc.AccruesInterest = ov.AccruesInterest.Value;
+                if (fields.Contains(nameof(CreditCardAccount.Apr))) cc.Apr = ov.Apr;
+                if (fields.Contains(nameof(CreditCardAccount.InterestPostingDay))) cc.InterestPostingDay = ov.InterestPostingDay;
+                if (fields.Contains(nameof(CreditCardAccount.PromoAprEndDate))) cc.PromoAprEndDate = ov.PromoAprEndDate;
+                break;
+
+            case IInterestBearingDeposit deposit:
+                if (fields.Contains(nameof(IInterestBearingDeposit.Apy))) deposit.Apy = ov.Apy;
+                if (fields.Contains(nameof(IInterestBearingDeposit.InterestPostingDay))) deposit.InterestPostingDay = ov.InterestPostingDay;
                 break;
 
             case LoanAccount loan:
@@ -459,7 +468,9 @@ public class PlanOverlayService : IPlanOverlayService
             FixedRemaining = cc.FixedRemaining, FlexibleRemaining = cc.FlexibleRemaining,
             PaymentsPending = cc.PaymentsPending, PaymentDate = cc.PaymentDate,
             StatementDay = cc.StatementDay, AutoPay = cc.AutoPay,
-            ProjectedBalance = cc.ProjectedBalance
+            ProjectedBalance = cc.ProjectedBalance,
+            AccruesInterest = cc.AccruesInterest, Apr = cc.Apr,
+            InterestPostingDay = cc.InterestPostingDay, PromoAprEndDate = cc.PromoAprEndDate
         },
         LoanAccount loan => new LoanAccount
         {
@@ -478,13 +489,15 @@ public class PlanOverlayService : IPlanOverlayService
         {
             Id = sav.Id, Name = sav.Name, Balance = sav.Balance, Description = sav.Description,
             IsActive = sav.IsActive, CreatedDate = sav.CreatedDate, UpdatedDate = sav.UpdatedDate,
-            BudgetPlanId = sav.BudgetPlanId
+            BudgetPlanId = sav.BudgetPlanId,
+            Apy = sav.Apy, InterestPostingDay = sav.InterestPostingDay
         },
         CheckingAccount chk => new CheckingAccount
         {
             Id = chk.Id, Name = chk.Name, Balance = chk.Balance, Description = chk.Description,
             IsActive = chk.IsActive, CreatedDate = chk.CreatedDate, UpdatedDate = chk.UpdatedDate,
-            BudgetPlanId = chk.BudgetPlanId
+            BudgetPlanId = chk.BudgetPlanId,
+            Apy = chk.Apy, InterestPostingDay = chk.InterestPostingDay
         },
         _ => throw new NotSupportedException($"Unknown Account subclass: {src.GetType().Name}")
     };

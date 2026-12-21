@@ -1,7 +1,10 @@
 namespace BudgetApp.Core.Entities;
 
-public class SavingsAccount : Account
+public class SavingsAccount : Account, IInterestBearingDeposit
 {
-    // Placeholder for savings account specific properties
-    // Future: APY, MinimumBalance, CompoundingFrequency, etc.
+    /// <inheritdoc />
+    public decimal? Apy { get; set; }
+
+    /// <inheritdoc />
+    public int? InterestPostingDay { get; set; }
 }
