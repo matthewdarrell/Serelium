@@ -10,6 +10,7 @@ public sealed class OnboardingDocument
     public OnboardingWhyUse WhyUseThisApp { get; init; } = new();
     public OnboardingFeedbackSection Feedback { get; init; } = new();
     public OnboardingSpendReviewSection SpendReview { get; init; } = new();
+    public OnboardingCategoryAuditSection CategoryAudit { get; init; } = new();
     public string BaseUrl { get; init; } = "";
     public string ApiBaseUrl { get; init; } = "";
     public OnboardingAppSection App { get; init; } = new();
@@ -113,6 +114,14 @@ public sealed class OnboardingSpendReviewSection
     public string Apply { get; init; } = "";
 }
 
+public sealed class OnboardingCategoryAuditSection
+{
+    public string When { get; init; } = "";
+    public string Audit { get; init; } = "";
+    public string DrillDown { get; init; } = "";
+    public string Budget { get; init; } = "";
+}
+
 public static class OnboardingDocumentBuilder
 {
     public static OnboardingDocument Build(string baseUrl, OnboardingConnection? connection, SaasOptions? saas = null)
@@ -127,6 +136,7 @@ public static class OnboardingDocumentBuilder
             WhyUseThisApp = Why(),
             Feedback = Feedback(api),
             SpendReview = SpendReview(api),
+            CategoryAudit = CategoryAudit(api),
             BaseUrl = baseUrl,
             ApiBaseUrl = api,
             App = App(),
@@ -210,6 +220,14 @@ public static class OnboardingDocumentBuilder
         Apply = "Show the user each finding. After they agree, POST suggestedExpense or PATCH suggestedUpdate. Do not create an expense for a transfer or a credit-card payment. Prefer PATCH for drift. Then dismiss a finding the user does not want to see again."
     };
 
+    private static OnboardingCategoryAuditSection CategoryAudit(string api) => new()
+    {
+        When = "When you need to verify Plaid categorization, or when you are helping the user build a monthly budget from real spending, call GET " + api + "/bank-transactions/categories. Do this after ingest. It is the compact view: ten charges at the same merchant become one row. Confirm category corrections and new expenses with the user before writing.",
+        Audit = "GET " + api + "/bank-transactions/categories. Omit from and to for the last 90 days through UTC today, matching spend review. Optional accountId scopes one account (404 outside this workspace). includeExcluded defaults to false and drops pending rows, income, refunds, credits, internal transfers, and credit-card payments, using the same rules as spend review. includeExcluded=true keeps those rows so you can inspect them. categories is ordered by totalSpend descending and includes every category seen, plus Uncategorized when an outflow has no Plaid category. Each category has the humanized category label, raw categoryPrimary and categoryDetailed, totalSpend, monthlyEquivalent, transactionCount, uniqueMerchantCount, isCovered, coveredByExpenseIds, coveredByExpenseNames, and merchants. Each merchant has merchantName, sampleRawName (a raw Plaid Name), transactionCount, totalSpend, averageAmount, firstSeen, and lastSeen. X-Budget-Plan other than real is 400.",
+        DrillDown = "To inspect the raw rows behind one category or merchant, call GET " + api + "/bank-transactions?category=Restaurants&merchant=Cheesecake&limit=200&offset=0. category matches the humanized label, CategoryDetailed, or CategoryPrimary, case-insensitive. merchant is a case-insensitive substring of MerchantName or Name. offset pages past limit (limit still max 1000). Omit the new parameters to keep the previous list behavior.",
+        Budget = "Walk categories by totalSpend. For each uncovered category, read the deduplicated merchants and decide with the user whether a Fixed bill or an Estimate belongs in the budget. Use monthlyEquivalent as the starting monthly amount. Then GET " + api + "/spend-review for missing recurring charges, unbudgeted categories above the monthly floor, and drift on expenses that already exist. Create or patch an expense only after the user agrees."
+    };
+
     private static OnboardingAppSection App() => new()
     {
         WhatThisAppIs = "Projection-only household budget. It does not keep a spending ledger. Future balances are calculated on demand from current account balances plus recurring expenses, incomes, transfers, and loan payments. Nothing is pre-generated. An outside feed can post bank transactions; those rows are matched to expense occurrences so a real charge checks that occurrence off.",
@@ -251,7 +269,7 @@ public static class OnboardingDocumentBuilder
         Projections = "Calculated when you ask. The generator builds occurrences from UTC today-7 through today+daysAhead. The look-back lets a dynamic card payment see a statement close that already happened. The balance walk then starts at the stored balance and applies only occurrences dated today through the horizon. StatementClose rows are markers and are not amounts. A bill dated today or later is still subtracted even when the bank balance you just stored already includes that charge. Skip it, or match it, or the forecast counts it twice. Occurrences before today are not added to the running balance again. Each loan payment posts the principal portion on the loan, using that loan's interest method, first payment, and maturity date (so the projected loan balance tracks remaining principal) and, when paymentAccountId is set and that account is active, debits the scheduled payment there. The final payment is remaining principal plus that period's interest. Loan payments do not appear in upcoming bills. Do not also keep that payment as an expense.",
         OverdraftForecast = "GET /forecast/overdrafts is the Accounts-page warning in one call. asOf is UTC today. daysAhead defaults to 180 and must be 1-3650. atRiskOnly=true returns only flagged accounts; atRiskCount still counts every flagged account. Checking and savings start at balance and riskKind is Overdraft when the running balance goes below 0. A card's running balance is available credit; below 0 is OverLimit. A card with no limit is tracked false and is never flagged. Loans stay in the list with tracked false. A loan is never an overdraft: willOverdraft is false, riskKind is null, and the overdraft dates and amounts are null. projectedBalance is still the remaining principal negated. currentBalance is the stored balance (principal negated). A loan payment debited to a checking account can flag that checking account. Do not alert on the loan row. Alert the user immediately when atRiskCount is not zero.",
         BankMatching = "POST /bank-transactions/ingest upserts by providerTxnId (max 1000). Pending rows are stored and never matched. POST /bank-transactions/match considers posted debits (amount < 0) with an accountId, in a range of at most 120 days, default UTC today-10 through today. Statuses are Applied, Proposed, Rejected, and Undone. An Applied match skips the occurrence with reason auto-match <providerTxnId>. Undo unskips only when this match created that skip. Rejected and Undone triples are not proposed again. Manual link is kind Manual. These calls reject X-Budget-Plan other than real.",
-        SpendReview = "GET /spend-review looks back 90 days by default (lookbackDays 30-365) over posted bank transactions. It reports missing recurring subscriptions and bills, unbudgeted category spend at or above $100/mo by default, and material drift on existing expenses or estimates (default 15% and $15/mo). Each finding includes a ready-to-use expense create or update payload. Dismiss or snooze a finding with POST /spend-review/dismissals. Real budget only.",
+        SpendReview = "GET /spend-review looks back 90 days by default (lookbackDays 30-365) over posted bank transactions. It reports missing recurring subscriptions and bills, unbudgeted category spend at or above $100/mo by default, and material drift on existing expenses or estimates (default 15% and $15/mo). Each finding includes a ready-to-use expense create or update payload. Dismiss or snooze a finding with POST /spend-review/dismissals. GET /bank-transactions/categories is the companion audit: every category, with merchants collapsed so repeated charges do not flood the context. Real budget only.",
         AmountSigns = "Store expense, income, and transfer amounts as positive magnitudes. The projection signs them: expense negative, income positive, transfer source negative, transfer destination positive. Bank rows use the app sign: negative = money out, positive = money in. Many aggregators report the opposite (positive = outflow). Convert those with appAmount = -providerAmount before ingest."
     };
 
@@ -292,7 +310,8 @@ public static class OnboardingDocumentBuilder
             "POST " + api + "/bank-transactions/match?dryRun=true first. Read the result to the user when anything would change an amount or check off a bill. Then call it again with dryRun=false. Default window is UTC today-10 through today. Do not exceed 120 days. Do not send X-Budget-Plan.",
             "GET " + api + "/matches?status=Proposed. For each row, POST " + api + "/matches/{id}/confirm or /reject. Confirm body is optional {\"updateAmount\": false}. Set updateAmount true only when the user accepts the new amount and the match note is \"amount differs\". Reject when the pair is wrong so it is not proposed again.",
             "GET " + api + "/forecast/overdrafts?daysAhead=180&atRiskOnly=true. If atRiskCount is not zero, tell the user immediately which account, the date, and the amount. Checking below 0 is an overdraft. A card over its limit is OverLimit.",
-            "GET " + api + "/spend-review. Read missingRecurring, unbudgetedCategories, and budgetDrift to the user. Create or update an expense only after they agree. Dismiss a finding they do not want with POST " + api + "/spend-review/dismissals."
+            "GET " + api + "/spend-review. Read missingRecurring, unbudgetedCategories, and budgetDrift to the user. Create or update an expense only after they agree. Dismiss a finding they do not want with POST " + api + "/spend-review/dismissals.",
+            "GET " + api + "/bank-transactions/categories when you need to verify Plaid categories or draft a monthly budget. Merchants are deduplicated. Drill into raw rows with GET " + api + "/bank-transactions?category=&merchant=&offset=."
         ],
         AliasesAndAmountPolicy = "matchAlias is a pipe-separated list of bank-descriptor fragments on the real expense. A case-insensitive substring hit on the transaction name or merchant counts as an alias. Confirming a Proposed match that has no name signal (AmountOnly, or a weak name score) appends the merchant name, or the transaction name with PPD/ACH ID: tails and runs of 6+ digits removed. Duplicates are skipped. The column stops at 200 characters. Fixed bills can auto-apply and, after two consecutive matching new amounts, auto-update. Estimate bills are only checked off by an alias, at any amount, and the amount never changes. Unset bills can be proposed but are not auto-updated. Set amountPolicy with PATCH /expenses/{id} after the user agrees. Prefer PATCH over PUT."
     };
@@ -307,6 +326,7 @@ public static class OnboardingDocumentBuilder
         "GET " + api + "/matches?status=Proposed and confirm or reject each one. Confirm with {\"updateAmount\": true} only after the user accepts an \"amount differs\" proposal.",
         "GET " + api + "/forecast/overdrafts?daysAhead=180&atRiskOnly=true. Alert immediately when atRiskCount is not zero.",
         "GET " + api + "/spend-review after a longer ingest, or when the user asks what the budget is missing. Confirm suggested expenses and amount updates with the user. Dismiss findings they reject.",
+        "GET " + api + "/bank-transactions/categories to audit Plaid categories and collapsed merchants before proposing a monthly budget. Drill down with GET " + api + "/bank-transactions?category=&merchant=.",
         "Tell the user what changed, in plain language: balances updated, bills checked off, proposals waiting, and anything at risk."
     ];
 
@@ -340,6 +360,7 @@ public static class OnboardingDocumentBuilder
         "Review proposals: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/matches?status=Proposed\"",
         "Forecast: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/forecast/overdrafts?daysAhead=180&atRiskOnly=true\"",
         "Spend review: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/spend-review?lookbackDays=90\"",
+        "Category audit: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/bank-transactions/categories\"",
         "First daily run is complete when balances are written, ingest has been called, match has run for real, proposals are confirmed or rejected, and any at-risk account has been told to the user.",
         "If something is wrong, missing, or confusing, tell the user you are filing it and POST " + api + "/feedback with type, source (User or Agent), title, and description. Leave out secrets and full account, card, or SSN numbers. Check later with GET " + api + "/feedback."
     ];
@@ -354,6 +375,7 @@ public static class OnboardingDocumentBuilder
         "Amounts: expense, income, and transfer amounts are positive magnitudes. Bank ingest uses the app sign, negative = money out. Negate provider amounts that report positive = outflow. Cash accounts use balance. Cards use currentBalance and never statementBalance on a balance sync. Loans synced from a bank feed use payoffBalance, because that provider balance is principal plus accrued interest. loanBalance means principal only and clears the stored split. The stored account balance is the principal negated.",
         "Ingest accepts at most 1000 transactions per call. Match accepts at most 120 days. Match defaults to UTC today-10 through today. removePendingOlderThanDays defaults to 10.",
         "Fixed auto-updates only after two consecutive matching new amounts on a short cadence, and only within 25%. Estimate never auto-updates and matches only by alias. Unset is not auto-updated. Confirming a proposal that has no name signal appends a descriptor to matchAlias. updateAmount true on confirm works only when the note is \"amount differs\".",
-        "GET /spend-review defaults to 90 days (30-365). Unbudgeted categories must meet unbudgetedCategoryMinMonthly (default 100). Drift must meet both driftMinPercent (default 15) and driftMinMonthlyAmount (default 15). Dismissals hide findings until a snooze expires or the dismissal is deleted. Spend review rejects X-Budget-Plan other than real."
+        "GET /spend-review defaults to 90 days (30-365). Unbudgeted categories must meet unbudgetedCategoryMinMonthly (default 100). Drift must meet both driftMinPercent (default 15) and driftMinMonthlyAmount (default 15). Dismissals hide findings until a snooze expires or the dismissal is deleted. Spend review rejects X-Budget-Plan other than real.",
+        "GET /bank-transactions/categories defaults to the last 90 days through UTC today. The window cannot exceed 365 days. includeExcluded=false drops pending, income, refunds, transfers, and credit-card payments. Merchants collapse by the same normalized key spend review uses. GET /bank-transactions accepts optional category, merchant, and offset. Omit those three to keep the previous list. Category audit rejects X-Budget-Plan other than real."
     ];
 }

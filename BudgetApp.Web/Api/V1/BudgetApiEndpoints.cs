@@ -974,6 +974,34 @@ public static class BudgetApiEndpoints
             .WithName("IngestBankTransactions")
             .WithSummary("Idempotent upsert by provider transaction id. Pending rows are stored and never matched. removePendingOlderThanDays (default 10) deletes stale unmatched pending rows for this workspace.");
 
+        bank.MapGet("/categories", async (
+            IBankTransactionService service,
+            IAccountService accounts,
+            IPlanContextService plans,
+            DateOnly? from,
+            DateOnly? to,
+            int? accountId,
+            bool includeExcluded = false) =>
+        {
+            if (plans.IsViewingPlan)
+            {
+                return ApiProblems.BadRequest(
+                    "Bank transaction category audit runs against the real budget. Omit X-Budget-Plan or send real.");
+            }
+            if (accountId is int id && await accounts.GetAccountByIdAsync(id) == null)
+                return ApiProblems.NotFound("Account was not found in this workspace.");
+
+            return Results.Ok(await service.GetCategoryAuditAsync(new BankTransactionCategoryQuery
+            {
+                From = from,
+                To = to,
+                AccountId = accountId,
+                IncludeExcluded = includeExcluded
+            }));
+        })
+            .WithName("GetBankTransactionCategories")
+            .WithSummary("Category audit of posted spending. Merchants collapse by normalized name so repeated charges become one row with count, total, average, and first/last seen. Defaults to the last 90 days through today (UTC). includeExcluded=false drops pending, income, refunds, transfers, and credit-card payments. Real budget only.");
+
         bank.MapGet("/", async (
             IBankTransactionService service,
             DateOnly? from,
@@ -981,10 +1009,13 @@ public static class BudgetApiEndpoints
             int? accountId,
             bool? pending,
             bool? matched,
-            int limit = BankTransactionService.DefaultList) =>
-            Results.Ok(await service.ListAsync(from, to, accountId, pending, matched, limit)))
+            string? category,
+            string? merchant,
+            int limit = BankTransactionService.DefaultList,
+            int offset = 0) =>
+            Results.Ok(await service.ListAsync(from, to, accountId, pending, matched, limit, category, merchant, offset)))
             .WithName("ListBankTransactions")
-            .WithSummary("Newest posted date first. limit defaults to 200 and cannot exceed 1000. Each row includes its Applied or Proposed match when it has one.");
+            .WithSummary("Newest posted date first. limit defaults to 200 and cannot exceed 1000. offset defaults to 0. Optional category and merchant filters drill into one Plaid category or merchant. Each row includes its Applied or Proposed match when it has one.");
 
         bank.MapPost("/match", async (
             ITransactionMatchService service,

@@ -12,11 +12,16 @@ public class BankTransactionService : IBankTransactionService
     public const int MaxList = 1000;
     public const int DefaultList = 200;
 
-    private readonly IUnitOfWork _unitOfWork;
+    public const int DefaultCategoryLookbackDays = SpendReviewRules.DefaultLookbackDays;
+    public const int MaxCategoryWindowDays = SpendReviewRules.MaxLookbackDays;
 
-    public BankTransactionService(IUnitOfWork unitOfWork)
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly IPlanContextService _planContext;
+
+    public BankTransactionService(IUnitOfWork unitOfWork, IPlanContextService planContext)
     {
         _unitOfWork = unitOfWork;
+        _planContext = planContext;
     }
 
     public async Task<IngestResult> IngestAsync(IReadOnlyList<BankTransactionDraft> transactions, int removePendingOlderThanDays)
@@ -112,10 +117,15 @@ public class BankTransactionService : IBankTransactionService
         int? accountId,
         bool? pending,
         bool? matched,
-        int limit)
+        int limit,
+        string? category = null,
+        string? merchant = null,
+        int offset = 0)
     {
         if (limit < 1 || limit > MaxList)
             throw new ArgumentException($"limit must be between 1 and {MaxList}.");
+        if (offset < 0)
+            throw new ArgumentException("offset must be zero or greater.");
         if (from is DateOnly start && to is DateOnly end && end < start)
             throw new ArgumentException("from cannot be after to.");
 
@@ -128,6 +138,10 @@ public class BankTransactionService : IBankTransactionService
             rows = rows.Where(t => t.AccountId == id);
         if (pending is bool isPending)
             rows = rows.Where(t => t.Pending == isPending);
+        if (!string.IsNullOrWhiteSpace(category))
+            rows = rows.Where(t => SpendReviewRules.MatchesCategoryFilter(t.CategoryPrimary, t.CategoryDetailed, category));
+        if (!string.IsNullOrWhiteSpace(merchant))
+            rows = rows.Where(t => SpendReviewRules.MatchesMerchantFilter(t.MerchantName, t.Name, merchant));
 
         var listed = rows
             .OrderByDescending(t => t.PostedDate)
@@ -145,11 +159,67 @@ public class BankTransactionService : IBankTransactionService
             listed = listed.Where(t => !active.ContainsKey(t.Id)).ToList();
 
         var expenses = (await _unitOfWork.Expenses.GetAllAsync()).ToDictionary(e => e.Id);
-        return listed.Take(limit).Select(row =>
+        return listed.Skip(offset).Take(limit).Select(row =>
         {
             active.TryGetValue(row.Id, out var match);
             return ToDto(row, match, expenses);
         }).ToList();
+    }
+
+    public async Task<BankTransactionCategoryAudit> GetCategoryAuditAsync(BankTransactionCategoryQuery query)
+    {
+        EnsureRealBudget();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var (windowStart, windowEnd) = ResolveCategoryWindow(query.From, query.To, today);
+        var lookbackDays = Math.Max(1, windowEnd.DayNumber - windowStart.DayNumber);
+
+        var accounts = (await _unitOfWork.Accounts.GetAllAsync()).ToList();
+        var cardIds = accounts.OfType<CreditCardAccount>().Select(a => a.Id).ToHashSet();
+        var liveExpenses = (await _unitOfWork.Expenses.GetAllAsync())
+            .Where(e => e.BudgetPlanId == null && SpendReviewRules.IsCurrent(e, today))
+            .ToList();
+
+        var transactions = (await _unitOfWork.BankTransactions.GetAllAsync())
+            .Where(t => t.PostedDate >= windowStart && t.PostedDate <= windowEnd)
+            .Where(t => query.AccountId is not int id || t.AccountId == id)
+            .Where(t => query.IncludeExcluded
+                || !SpendReviewRules.IsExcludedOutflow(t, t.AccountId is int acct && cardIds.Contains(acct)))
+            .ToList();
+
+        var categories = transactions
+            .GroupBy(t => SpendReviewRules.CategoryKey(t.CategoryPrimary, t.CategoryDetailed))
+            .Select(group => BuildCategory(group.ToList(), liveExpenses, lookbackDays, today))
+            .OrderByDescending(c => c.TotalSpend)
+            .ThenBy(c => c.Category, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var merchantKeys = transactions
+            .Select(t => MerchantGroupKey(t))
+            .Distinct(StringComparer.Ordinal)
+            .Count();
+
+        return new BankTransactionCategoryAudit
+        {
+            WindowStart = windowStart,
+            WindowEnd = windowEnd,
+            CategoryCount = categories.Count,
+            TotalSpend = TransactionMatchRules.RoundMoney(categories.Sum(c => c.TotalSpend)),
+            TotalTransactionCount = transactions.Count,
+            UniqueMerchantCount = merchantKeys,
+            Categories = categories
+        };
+    }
+
+    public static (DateOnly Start, DateOnly End) ResolveCategoryWindow(DateOnly? from, DateOnly? to, DateOnly today)
+    {
+        var end = to ?? today;
+        var start = from ?? end.AddDays(-DefaultCategoryLookbackDays);
+        if (start > end)
+            throw new ArgumentException("from cannot be after to.");
+        var span = end.DayNumber - start.DayNumber;
+        if (span > MaxCategoryWindowDays)
+            throw new ArgumentException($"The category audit window cannot exceed {MaxCategoryWindowDays} days.");
+        return (start, end);
     }
 
     internal static BankTransactionDto ToDto(
@@ -215,6 +285,86 @@ public class BankTransactionService : IBankTransactionService
         if (trimmed.Length > max)
             throw new ArgumentException($"A bank transaction field is longer than {max} characters.");
         return trimmed;
+    }
+
+    private static BankTransactionCategoryGroup BuildCategory(
+        List<BankTransaction> rows,
+        List<Expense> liveExpenses,
+        int lookbackDays,
+        DateOnly asOf)
+    {
+        var ordered = rows.OrderByDescending(t => t.PostedDate).ThenByDescending(t => t.Id).ToList();
+        var representative = ordered
+            .GroupBy(t => (t.CategoryPrimary ?? "", t.CategoryDetailed ?? ""))
+            .OrderByDescending(g => g.Count())
+            .ThenBy(g => g.Key.Item2, StringComparer.OrdinalIgnoreCase)
+            .First()
+            .First();
+        var total = TransactionMatchRules.RoundMoney(rows.Sum(t => SpendReviewRules.OutflowSpend(t.Amount)));
+        var merchants = rows
+            .GroupBy(MerchantGroupKey)
+            .Select(BuildMerchant)
+            .OrderByDescending(m => m.TotalSpend)
+            .ThenBy(m => m.MerchantName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var covering = liveExpenses
+            .Where(expense => rows.Any(txn => SpendReviewRules.CoversExpense(expense, txn, asOf)))
+            .OrderBy(expense => expense.Id)
+            .ToList();
+
+        return new BankTransactionCategoryGroup
+        {
+            Category = SpendReviewRules.CategoryLabel(representative.CategoryPrimary, representative.CategoryDetailed),
+            CategoryPrimary = representative.CategoryPrimary,
+            CategoryDetailed = representative.CategoryDetailed,
+            TotalSpend = total,
+            MonthlyEquivalent = SpendReviewRules.MonthlyEquivalent(total, lookbackDays),
+            TransactionCount = rows.Count,
+            UniqueMerchantCount = merchants.Count,
+            IsCovered = covering.Count > 0,
+            CoveredByExpenseIds = covering.Select(e => e.Id).ToList(),
+            CoveredByExpenseNames = covering.Select(e => e.Name).ToList(),
+            Merchants = merchants
+        };
+    }
+
+    private static BankTransactionMerchantGroup BuildMerchant(IGrouping<string, BankTransaction> group)
+    {
+        var rows = group.OrderBy(t => t.PostedDate).ThenBy(t => t.Id).ToList();
+        var total = TransactionMatchRules.RoundMoney(rows.Sum(t => SpendReviewRules.OutflowSpend(t.Amount)));
+        var latest = rows.OrderByDescending(t => t.PostedDate).ThenByDescending(t => t.Id).First();
+        return new BankTransactionMerchantGroup
+        {
+            MerchantName = DisplayName(rows),
+            SampleRawName = latest.Name,
+            TransactionCount = rows.Count,
+            TotalSpend = total,
+            AverageAmount = TransactionMatchRules.RoundMoney(total / rows.Count),
+            FirstSeen = rows[0].PostedDate,
+            LastSeen = rows[^1].PostedDate
+        };
+    }
+
+    private static string MerchantGroupKey(BankTransaction txn)
+    {
+        var key = SpendReviewRules.MerchantKey(txn.MerchantName, txn.Name);
+        return string.IsNullOrWhiteSpace(key) ? SpendReviewRules.NormalizeKey(txn.Name) : key;
+    }
+
+    private static string DisplayName(List<BankTransaction> rows)
+    {
+        var merchant = rows.Select(t => t.MerchantName).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+        if (!string.IsNullOrWhiteSpace(merchant))
+            return merchant.Trim();
+        return TransactionMatchRules.CleanDescriptor(rows[0].Name) ?? rows[0].Name;
+    }
+
+    private void EnsureRealBudget()
+    {
+        if (_planContext.IsViewingPlan)
+            throw new ArgumentException(
+                "Bank transaction category audit runs against the real budget. Omit X-Budget-Plan or send real.");
     }
 
     private static bool Same(BankTransaction row, BankTransactionDraft draft) =>

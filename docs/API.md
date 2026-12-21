@@ -187,6 +187,39 @@ Ingest (`POST /bank-transactions/ingest`, max 1000) upserts by `(workspace, prov
 
 Match (`POST /bank-transactions/match`) defaults to UTC today−10 through today, and rejects a range longer than 120 days. `dryRun=true` returns the same shape and writes nothing. `X-Budget-Plan` other than omitted or `real` is 400 on match, confirm, reject, undo, and manual link.
 
+## Category audit
+
+`GET /api/v1/bank-transactions/categories` is the compact view an agent uses to verify Plaid categorization and to draft a monthly budget. There is no Blazor page. The audit always uses the real budget: `X-Budget-Plan` other than omitted or `real` is 400.
+
+| Query | Default | Bounds |
+|---|---|---|
+| `from` | UTC today − 90 when omitted | `from` cannot be after `to`. Window max 365 days. |
+| `to` | UTC today when omitted | |
+| `accountId` | all accounts | 404 when the id is not in this workspace |
+| `includeExcluded` | false | `true` keeps pending, income, refunds, credits, internal transfers, and credit-card payments |
+
+When both `from` and `to` are omitted, the window is the last 90 days through UTC today, matching spend review. `includeExcluded=false` uses the same exclusion rules as `GET /api/v1/spend-review`.
+
+The response summary is `windowStart`, `windowEnd`, `categoryCount`, `totalSpend`, `totalTransactionCount`, and `uniqueMerchantCount`. `categories` is ordered by `totalSpend` descending and includes every category seen in the window, including `Uncategorized` when an outflow has no Plaid category. Each category has:
+
+- `category` — the same humanized label spend review uses
+- `categoryPrimary` / `categoryDetailed` — raw Plaid values when present
+- `totalSpend`, `monthlyEquivalent`, `transactionCount`, `uniqueMerchantCount`
+- `isCovered`, `coveredByExpenseIds`, `coveredByExpenseNames` — an active real-budget expense covers the category when spend-review coverage hits at least one charge in it
+- `merchants` — collapsed by the spend-review merchant key, ordered by `totalSpend` descending. Ten Cheesecake Factory charges become one row. Each merchant has `merchantName`, `sampleRawName` (a raw transaction `Name`), `transactionCount`, `totalSpend`, `averageAmount`, `firstSeen`, and `lastSeen`
+
+```bash
+curl -s -H "X-Api-Key: $BUDGET_API_KEY" \
+  "http://localhost:8091/api/v1/bank-transactions/categories"
+```
+
+Drill into the raw rows with `GET /api/v1/bank-transactions`. Optional `category` matches the humanized label, `CategoryDetailed`, or `CategoryPrimary` (case-insensitive). Optional `merchant` is a case-insensitive substring of `MerchantName` or `Name`. `offset` defaults to 0 and cannot be negative. `limit` still defaults to 200 and cannot exceed 1000. Omitting `category`, `merchant`, and `offset` keeps the previous list behavior.
+
+```bash
+curl -s -H "X-Api-Key: $BUDGET_API_KEY" \
+  "http://localhost:8091/api/v1/bank-transactions?category=Restaurants&merchant=Cheesecake&limit=50&offset=0"
+```
+
 Candidates are posted (`pending: false`) debits (`amount < 0`) with `accountId` set, in `[from, to]`, and with no Applied or Proposed match. Expenses are active and have `paymentAccountId`. Occurrence dates come from `RecurrenceCalculator.OccurrenceDates` (the same walk the projection uses). An empty frequency occurs once, on `startDate`. A charge pairs with an occurrence only when the accounts match, the date is in `[posted−7, posted+5]` (the charge can post 5 days before the occurrence through 7 days after it), the triple was never Rejected or Undone, and the occurrence has no Applied or Proposed match.
 
 Name score: lowercase alphanumeric tokens of the expense name, length at least 3, dropping `inc`, `com`, `the`, `llc`, `payment`, `pmt`, `web`, `ppd`, `id`, `ach`. Score is the fraction of those tokens found in `name + merchant`, also tried with spaces removed. An alias hit is any `matchAlias` fragment (`|`-separated) contained in the name or merchant, case-insensitive. A name signal is score ≥ 0.5 or an alias hit. `charge = -amount`. `delta = charge - expense.amount`. `rel = |delta| / amount`.
@@ -321,7 +354,8 @@ Caps, enforced in `FeedbackService` from rows already stored for the workspace (
 | POST | `/api/v1/projections/unlock` | Same `occurrenceDate` rules. Requires `accountId`. Same 404 rule. |
 | GET | `/api/v1/analysis` | Monthly-normalized breakdown. |
 | POST | `/api/v1/bank-transactions/ingest` | Idempotent upsert, max 1000. Pending rows are stored and never matched. |
-| GET | `/api/v1/bank-transactions` | Newest first. `from`, `to`, `accountId`, `pending`, `matched`. `limit` default 200, max 1000. Includes the active match. |
+| GET | `/api/v1/bank-transactions/categories` | Real budget only. Deduplicated category and merchant audit. Default window last 90 days. `includeExcluded` default false. |
+| GET | `/api/v1/bank-transactions` | Newest first. `from`, `to`, `accountId`, `pending`, `matched`, optional `category`, `merchant`, `offset`. `limit` default 200, max 1000. Includes the active match. |
 | POST | `/api/v1/bank-transactions/match` | Real budget only. `dryRun` default false. `from` default today−10, `to` default today, max 120 days. |
 | GET | `/api/v1/matches` | `status`, `from`, `to` filter occurrence dates. |
 | GET | `/api/v1/matches/{id}` | 404 outside this workspace. |
@@ -362,5 +396,6 @@ A thin MCP server would be a client of this API, with the user's key in the MCP 
 | `ingest_bank_transactions` / `match_bank_transactions` | `POST /api/v1/bank-transactions/ingest` and `/match` |
 | `confirm_match` / `reject_match` | `POST /api/v1/matches/{id}/confirm` and `/reject` |
 | `spend_review` / `dismiss_finding` | `GET /api/v1/spend-review` and `/spend-review/dismissals` |
+| `audit_bank_categories` / `list_bank_transactions` | `GET /api/v1/bank-transactions/categories` and `GET /api/v1/bank-transactions` |
 
 The server should pass through ProblemDetails status and detail, and refuse to log the API key.

@@ -75,6 +75,45 @@ public static class SpendReviewRules
         return "Uncategorized";
     }
 
+    /// <summary>
+    /// Case-insensitive drill-down: the query hits the humanized label, the raw
+    /// Plaid primary or detailed value, or the normalized category key.
+    /// </summary>
+    public static bool MatchesCategoryFilter(string? categoryPrimary, string? categoryDetailed, string? query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+            return true;
+
+        var needle = query.Trim();
+        var label = CategoryLabel(categoryPrimary, categoryDetailed);
+        if (ContainsIgnoreCase(label, needle)
+            || ContainsIgnoreCase(categoryDetailed, needle)
+            || ContainsIgnoreCase(categoryPrimary, needle))
+            return true;
+
+        var queryKey = FoldPlural(NormalizeKey(needle));
+        if (queryKey.Length == 0)
+            return false;
+
+        return KeyContains(FoldPlural(CategoryKey(categoryPrimary, categoryDetailed)), queryKey)
+            || KeyContains(FoldPlural(NormalizeKey(label)), queryKey)
+            || KeyContains(FoldPlural(NormalizeKey(categoryDetailed)), queryKey)
+            || KeyContains(FoldPlural(NormalizeKey(categoryPrimary)), queryKey);
+    }
+
+    /// <summary>Case-insensitive substring on merchant name or the raw transaction name.</summary>
+    public static bool MatchesMerchantFilter(string? merchantName, string? transactionName, string? query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+            return true;
+
+        var needle = query.Trim();
+        return ContainsIgnoreCase(merchantName, needle) || ContainsIgnoreCase(transactionName, needle);
+    }
+
+    public static decimal OutflowSpend(decimal amount) =>
+        amount < 0m ? TransactionMatchRules.Charge(amount) : 0m;
+
     public static string NormalizeKey(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -473,6 +512,10 @@ public static class SpendReviewRules
         >= 350 and <= 380 => ("Yearly", 1),
         _ => null
     };
+
+    private static bool ContainsIgnoreCase(string? haystack, string needle) =>
+        !string.IsNullOrWhiteSpace(haystack)
+        && haystack.Contains(needle, StringComparison.OrdinalIgnoreCase);
 
     private static bool ContainsAny(string? haystack, params string[] needles)
     {
