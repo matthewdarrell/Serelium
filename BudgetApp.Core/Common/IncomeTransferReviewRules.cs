@@ -10,6 +10,26 @@ public static class IncomeTransferReviewRules
 {
     public const int PairWindowDays = 3;
     public const decimal PairAmountRatio = 0.02m;
+    public const decimal MinMissingIncomeAmount = 10.00m;
+    public const decimal BudgetedIncomeAmountRatio = 0.10m;
+
+    private static readonly string[] TransferSignalNeedles =
+    [
+        "transfer", "payment", "autopay", "ach", "venmo", "zelle", "wire", "xfer",
+        "credit card", "checking", "savings"
+    ];
+
+    private static readonly string[] RetailCategoryNeedles =
+    [
+        "food_and_drink", "food and drink", "general_merchandise", "general merchandise",
+        "transportation", "travel", "entertainment", "general_services", "general services"
+    ];
+
+    private static readonly HashSet<string> IncomeKeywordStopWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "refund", "credit", "return", "reversal", "reimbursement", "deposit",
+        "payment", "income", "monthly", "bundle", "from", "with"
+    };
 
     public sealed record TransferLeg(
         BankTransaction Outflow,
@@ -63,6 +83,13 @@ public static class IncomeTransferReviewRules
     {
         if (txn.Pending)
             return false;
+        if (HasTransferSignal(txn, postedOnCreditCard))
+            return true;
+        return false;
+    }
+
+    public static bool HasTransferSignal(BankTransaction txn, bool postedOnCreditCard)
+    {
         if (SpendReviewRules.IsInternalTransfer(txn.CategoryPrimary, txn.CategoryDetailed, txn.Name, txn.MerchantName))
             return true;
         if (SpendReviewRules.IsCreditCardPayment(
@@ -70,7 +97,35 @@ public static class IncomeTransferReviewRules
             return true;
         if (IsLoanPaymentCategory(txn.CategoryPrimary, txn.CategoryDetailed))
             return true;
-        return false;
+        if (ContainsAny(txn.CategoryPrimary, "transfer_in", "transfer_out", "loan_payments")
+            || ContainsAny(txn.CategoryDetailed, "transfer_in", "transfer_out", "loan_payments"))
+            return true;
+        return ContainsNeedle(txn.Name, TransferSignalNeedles)
+            || ContainsNeedle(txn.MerchantName, TransferSignalNeedles);
+    }
+
+    public static bool IsRetailSpendCategory(string? categoryPrimary, string? categoryDetailed) =>
+        ContainsAny(categoryPrimary, RetailCategoryNeedles)
+        || ContainsAny(categoryDetailed, RetailCategoryNeedles);
+
+    /// <summary>
+    /// Opposite-sign pairs need a transfer-like signal on at least one leg.
+    /// Two credit-card retail purchases or refunds never pair, even when the
+    /// amounts happen to match.
+    /// </summary>
+    public static bool CanPairAsTransfer(
+        BankTransaction outflow,
+        BankTransaction inflow,
+        IReadOnlySet<int> cardIds)
+    {
+        var outflowOnCard = outflow.AccountId is int from && cardIds.Contains(from);
+        var inflowOnCard = inflow.AccountId is int to && cardIds.Contains(to);
+        if (outflowOnCard && inflowOnCard
+            && IsRetailSpendCategory(outflow.CategoryPrimary, outflow.CategoryDetailed)
+            && IsRetailSpendCategory(inflow.CategoryPrimary, inflow.CategoryDetailed))
+            return false;
+
+        return HasTransferSignal(outflow, outflowOnCard) || HasTransferSignal(inflow, inflowOnCard);
     }
 
     public static bool AmountsPair(decimal left, decimal right)
@@ -112,6 +167,8 @@ public static class IncomeTransferReviewRules
                 if (outflow.AccountId is not int from || inflow.AccountId is not int to || from == to)
                     continue;
                 if (!AmountsPair(outflow.Amount, inflow.Amount))
+                    continue;
+                if (!CanPairAsTransfer(outflow, inflow, cardIds))
                     continue;
                 var gap = Math.Abs(outflow.PostedDate.DayNumber - inflow.PostedDate.DayNumber);
                 if (gap > PairWindowDays)
@@ -177,6 +234,86 @@ public static class IncomeTransferReviewRules
         if (nameHit && (amountClose || incomeLike || accountMatch))
             return true;
         return accountMatch && amountClose && incomeLike;
+    }
+
+    /// <summary>
+    /// Inflows that can prove a budgeted Income is still arriving. Unlike
+    /// <see cref="IsIncomeInflow"/>, this keeps statement credits, refunds,
+    /// card-side credits, and TRANSFER_IN deposits.
+    /// </summary>
+    public static bool IsBudgetedIncomeCandidate(BankTransaction txn) =>
+        !txn.Pending && txn.Amount > 0m;
+
+    public static bool AmountNearBudgetedIncome(decimal budgeted, decimal inflow)
+    {
+        if (budgeted <= 0m || inflow <= 0m)
+            return false;
+        var abs = Math.Abs(inflow - budgeted);
+        if (abs <= TransactionMatchRules.ExactTolerance)
+            return true;
+        return TransactionMatchRules.Relative(budgeted, abs) <= BudgetedIncomeAmountRatio;
+    }
+
+    public static bool NameOverlapsIncome(Income income, BankTransaction txn) =>
+        DistinctiveTokensOverlap(income.Name, txn) || DistinctiveTokensOverlap(income.Description, txn);
+
+    /// <summary>
+    /// Existing budgeted income: name/keyword overlap, the stricter CoversIncome
+    /// rules, or a near-amount inflow. Callers that use the amount path must
+    /// still require a repeating cadence so a one-off transfer does not count.
+    /// </summary>
+    public static bool MatchesBudgetedIncome(Income income, BankTransaction txn, DateOnly asOf)
+    {
+        if (!SpendReviewRules.IsCurrent(income, asOf) || txn.Amount <= 0m)
+            return false;
+        if (CoversIncome(income, txn, asOf) || NameOverlapsIncome(income, txn))
+            return true;
+        return AmountNearBudgetedIncome(income.Amount, txn.Amount);
+    }
+
+    public static bool HasNameSignalForBudgetedIncome(Income income, BankTransaction txn, DateOnly asOf) =>
+        SpendReviewRules.IsCurrent(income, asOf)
+        && txn.Amount > 0m
+        && (CoversIncome(income, txn, asOf) || NameOverlapsIncome(income, txn));
+
+    public static bool RepeatingAmountSupportsIncome(
+        Income income,
+        IReadOnlyList<BankTransaction> amountHits)
+    {
+        if (amountHits.Count < 2)
+            return false;
+        var amounts = amountHits.Select(t => t.Amount).ToList();
+        if (!SpendReviewRules.AmountsAreStable(amounts)
+            && !amountHits.All(t => AmountNearBudgetedIncome(income.Amount, t.Amount)))
+            return false;
+
+        var dates = amountHits.Select(t => t.PostedDate).ToList();
+        var cadence = DetectIncomeCadence(dates, incomeCategory: true)
+            ?? SpendReviewRules.DetectCadence(dates, minOccurrences: 2);
+        if (cadence == null)
+            return amountHits.Count >= 2 && AmountNearBudgetedIncome(income.Amount, SpendReviewRules.Median(amounts));
+
+        if (string.IsNullOrWhiteSpace(income.Frequency))
+            return true;
+        return string.Equals(cadence.Frequency, income.Frequency, StringComparison.OrdinalIgnoreCase)
+            || cadence.Frequency is "Monthly" or "Biweekly" or "Weekly";
+    }
+
+    public static bool TransferAmountsAreConsistent(IReadOnlyList<decimal> amounts)
+    {
+        if (amounts.Count == 0)
+            return false;
+        if (amounts.Count < 3)
+        {
+            var ordered = amounts.OrderBy(v => v).ToList();
+            var median = ordered[ordered.Count / 2];
+            if (median <= 0m)
+                return false;
+            return amounts.All(amount =>
+                TransactionMatchRules.Relative(median, Math.Abs(amount - median)) <= SpendReviewRules.AmountStabilityRatio);
+        }
+
+        return SpendReviewRules.AmountsAreStable(amounts);
     }
 
     public static bool CoversTransfer(Transfer transfer, TransferLeg leg, DateOnly asOf)
@@ -310,6 +447,21 @@ public static class IncomeTransferReviewRules
         var name = SpendReviewRules.NormalizeKey(txn.Name);
         return merchant == key || name == key;
     }
+
+    private static bool DistinctiveTokensOverlap(string? label, BankTransaction txn)
+    {
+        var tokens = TransactionMatchRules.Tokenize(label)
+            .Where(token => !IncomeKeywordStopWords.Contains(token))
+            .ToList();
+        if (tokens.Count == 0)
+            return false;
+
+        var posted = TransactionMatchRules.Tokenize((txn.Name ?? "") + " " + (txn.MerchantName ?? ""));
+        return tokens.Any(token => posted.Contains(token, StringComparer.Ordinal));
+    }
+
+    private static bool ContainsNeedle(string? haystack, string[] needles) =>
+        ContainsAny(haystack, needles);
 
     private static bool ContainsAny(string? haystack, params string[] needles)
     {

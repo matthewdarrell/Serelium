@@ -108,7 +108,7 @@ public class ApiOnboardingVersionTests
         Assert.Contains("transferReview", latestText);
         Assert.Contains("coveredBy", latestText);
 
-        var prior = changelog[2];
+        var prior = changelog[3];
         var priorText = prior.GetRawText();
         Assert.Contains("/api/v1/spend-review", priorText);
         Assert.Contains("/api/v1/spend-review/dismissals", priorText);

@@ -273,7 +273,8 @@ public static class SpendReviewRules
 
     /// <summary>
     /// Category-audit charge coverage. Amount alone is never enough. A Fixed or
-    /// Unset bill needs an alias or a full name-token match. An Estimate also
+    /// Unset bill needs a full name-token match, or an alias/merchant/partial
+    /// name signal together with the occurrence amount. An Estimate also
     /// matches by merchant or bank category.
     /// </summary>
     public static bool CoversCategoryCharge(Expense expense, BankTransaction txn, DateOnly? asOf = null)
@@ -283,20 +284,32 @@ public static class SpendReviewRules
         if (asOf is DateOnly day && HasEnded(expense, day))
             return false;
 
-        if (TransactionMatchRules.HasAliasHit(expense.MatchAlias, txn.Name, txn.MerchantName))
-            return true;
-
+        var alias = TransactionMatchRules.HasAliasHit(expense.MatchAlias, txn.Name, txn.MerchantName);
         var nameScore = Math.Max(
             TransactionMatchRules.ScoreName(expense.Name, txn.Name, txn.MerchantName),
             TransactionMatchRules.ScoreName(expense.Description, txn.Name, txn.MerchantName));
+        var charge = TransactionMatchRules.Charge(txn.Amount);
+        var amountClose = AmountClose(expense.Amount, charge);
+        var policy = AmountPolicies.Canonical(expense.AmountPolicy) ?? AmountPolicies.Unset;
+        var merchantHit = LabelHitsMerchant(expense.Name, txn) || LabelHitsMerchant(expense.Description, txn);
+        var aliasMerchantHit = AliasHitsMerchant(expense.MatchAlias, txn);
+
+        if (policy == AmountPolicies.Estimate)
+        {
+            if (alias || nameScore >= 1.0m)
+                return true;
+            return EstimateCategoryHit(expense, txn) || EstimateMerchantHit(expense, txn);
+        }
+
+        // Fixed/Unset: amount alone is never enough. A full name match still
+        // covers. Alias, merchant, and partial name matches also need the
+        // occurrence amount so a broad "Tesla" alias cannot steal Supercharger
+        // charges onto a lease, while Tesla Finance lease payments still cover.
         if (nameScore >= 1.0m)
             return true;
-
-        var policy = AmountPolicies.Canonical(expense.AmountPolicy) ?? AmountPolicies.Unset;
-        if (policy != AmountPolicies.Estimate)
-            return LabelHitsMerchant(expense.Name, txn) || LabelHitsMerchant(expense.Description, txn);
-
-        return EstimateCategoryHit(expense, txn) || EstimateMerchantHit(expense, txn);
+        if ((alias || merchantHit || aliasMerchantHit) && amountClose)
+            return true;
+        return DistinctiveNameTokenHit(expense, txn) && amountClose;
     }
 
     public static bool ExpenseMatchesCategory(Expense expense, string? categoryPrimary, string? categoryDetailed) =>
@@ -588,6 +601,30 @@ public static class SpendReviewRules
         if (key.Length < 3 || CategoryStopWords.Contains(key))
             return false;
         return true;
+    }
+
+    private static bool DistinctiveNameTokenHit(Expense expense, BankTransaction txn)
+    {
+        var haystack = TransactionMatchRules.Tokenize((txn.Name ?? "") + " " + (txn.MerchantName ?? ""));
+        if (haystack.Count == 0)
+            return false;
+        var tokens = TransactionMatchRules.Tokenize(expense.Name)
+            .Concat(TransactionMatchRules.Tokenize(expense.Description))
+            .Where(token => token.Length >= 4)
+            .ToHashSet(StringComparer.Ordinal);
+        return haystack.Any(tokens.Contains);
+    }
+
+    private static bool AliasHitsMerchant(string? matchAlias, BankTransaction txn)
+    {
+        if (string.IsNullOrWhiteSpace(matchAlias))
+            return false;
+        foreach (var raw in matchAlias.Split('|'))
+        {
+            if (LabelHitsMerchant(raw, txn))
+                return true;
+        }
+        return false;
     }
 
     private static bool LabelHitsMerchant(string? label, BankTransaction txn)

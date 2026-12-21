@@ -212,6 +212,56 @@ public class SpendReviewRulesTests
     }
 
     [Fact]
+    public void CategoryCoverage_ModelYLeaseCoversCarLoanPayments_WithoutAmountOnlyFallback()
+    {
+        var today = new DateOnly(2026, 12, 21);
+        var lease = new Expense
+        {
+            Id = 10,
+            Name = "Model Y Lease",
+            Amount = 643.82m,
+            AmountPolicy = AmountPolicies.Fixed,
+            MatchAlias = "Tesla Finance|Tesla",
+            IsActive = true,
+            PaymentAccountId = 1
+        };
+        var geico = new Expense { Id = 1, Name = "Geico", Amount = 132.95m, AmountPolicy = AmountPolicies.Fixed, IsActive = true, PaymentAccountId = 1 };
+        var grok = new Expense { Id = 2, Name = "X/Grok", Amount = 16.00m, AmountPolicy = AmountPolicies.Fixed, IsActive = true, PaymentAccountId = 1 };
+
+        var carLoans = new[]
+        {
+            Txn(-643.82m, "TESLA FINANCE", merchant: "Tesla Finance", accountId: 1, category: "LOAN_PAYMENTS", detailed: "LOAN_PAYMENTS_CAR_PAYMENT", id: 1),
+            Txn(-643.82m, "TESLA FINANCE", merchant: "Tesla Finance", accountId: 1, category: "LOAN_PAYMENTS", detailed: "LOAN_PAYMENTS_CAR_PAYMENT", id: 2),
+            Txn(-643.82m, "TESLA MOTORS MODEL Y", merchant: "Tesla", accountId: 1, category: "LOAN_PAYMENTS", detailed: "LOAN_PAYMENTS_CAR_PAYMENT", id: 3)
+        };
+        Assert.True(SpendReviewRules.CoversCategoryCharge(lease, carLoans[0], today));
+        Assert.True(SpendReviewRules.CoversCategory(lease, carLoans, "LOAN_PAYMENTS", "LOAN_PAYMENTS_CAR_PAYMENT", today));
+
+        var automotive = new[]
+        {
+            Txn(-12.40m, "TESLA SUPERCHARGER", merchant: "Tesla", accountId: 1, category: "GENERAL_SERVICES", detailed: "GENERAL_SERVICES_AUTOMOTIVE", id: 4),
+            Txn(-18.10m, "TESLA SUPERCHARGER", merchant: "Tesla", accountId: 1, category: "GENERAL_SERVICES", detailed: "GENERAL_SERVICES_AUTOMOTIVE", id: 5),
+            Txn(-9.50m, "TESLA SUPERCHARGER", merchant: "Tesla", accountId: 1, category: "GENERAL_SERVICES", detailed: "GENERAL_SERVICES_AUTOMOTIVE", id: 6)
+        };
+        Assert.False(SpendReviewRules.CoversCategoryCharge(lease, automotive[0], today));
+        Assert.False(SpendReviewRules.CoversCategory(lease, automotive, "GENERAL_SERVICES", "GENERAL_SERVICES_AUTOMOTIVE", today));
+
+        var hair = new[]
+        {
+            Txn(-132.95m, "FACE CARD", merchant: "Face Card", accountId: 1, category: "PERSONAL_CARE", detailed: "PERSONAL_CARE_HAIR_AND_BEAUTY", id: 7),
+            Txn(-128.00m, "FACE CARD SALON", merchant: "Face Card", accountId: 1, category: "PERSONAL_CARE", detailed: "PERSONAL_CARE_HAIR_AND_BEAUTY", id: 8)
+        };
+        Assert.False(SpendReviewRules.CoversCategory(geico, hair, "PERSONAL_CARE", "PERSONAL_CARE_HAIR_AND_BEAUTY", today));
+
+        var student = new[]
+        {
+            Txn(-16.00m, "STUDENT LOAN PAYMENT", merchant: "Student Loan", accountId: 1, category: "LOAN_PAYMENTS", detailed: "LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT", id: 9),
+            Txn(-16.25m, "STUDENT LN PMT", merchant: "Student Loan", accountId: 1, category: "LOAN_PAYMENTS", detailed: "LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT", id: 10)
+        };
+        Assert.False(SpendReviewRules.CoversCategory(grok, student, "LOAN_PAYMENTS", "LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT", today));
+    }
+
+    [Fact]
     public void Coverage_FixedBillIgnoresUnrelatedMicroChargesOnABroadAlias()
     {
         var fsd = new Expense

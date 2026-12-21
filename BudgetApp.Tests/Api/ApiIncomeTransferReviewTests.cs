@@ -215,6 +215,96 @@ public class ApiIncomeTransferReviewTests
     }
 
     [Fact]
+    public async Task TransferReview_DoesNotPairOppositeRetailCardPurchaseAndRefund()
+    {
+        await using var world = await World.Start("retail-pair");
+        var today = UtcToday();
+        var amex = await world.Card("AMEX Blue");
+        var rh = await world.Card("RH Gold");
+        await world.Ingest(
+            Charge("harmons", amex, today.AddDays(-4), -42.18m, "HARMONS GROCERY", "Harmons",
+                "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"),
+            Deposit("amazon-ref", rh, today.AddDays(-3), 42.18m, "AMAZON REFUND", "Amazon",
+                "GENERAL_MERCHANDISE", "GENERAL_MERCHANDISE_ONLINE_MARKETPLACES"),
+            Charge("tesla-sc", rh, today.AddDays(-2), -18.40m, "TESLA SUPERCHARGER", "Tesla",
+                "TRANSPORTATION", "TRANSPORTATION_GAS"),
+            Deposit("amex-credit", amex, today.AddDays(-1), 18.40m, "STATEMENT CREDIT", null,
+                "GENERAL_MERCHANDISE", null));
+
+        var review = await world.Review();
+        Assert.Empty(review.TransferReview.MissingRecurring);
+        Assert.DoesNotContain(review.TransferReview.MissingRecurring, row => row.TypicalAmount is 42.18m or 18.40m);
+        Assert.DoesNotContain(review.TransferReview.Drift, row => row.ActualAmount is 42.18m or 18.40m);
+    }
+
+    [Fact]
+    public async Task TransferReview_UnstableTwoVenmoAmounts_AreNotMissingRecurring()
+    {
+        await using var world = await World.Start("venmo-unstable");
+        var today = UtcToday();
+        await world.Ingest(
+            Deposit("venmo-1", world.CheckingId, today.AddDays(-32), 300.55m, "VENMO CASHOUT", "Venmo",
+                "TRANSFER_IN", "TRANSFER_IN_ACCOUNT_TRANSFER"),
+            Deposit("venmo-2", world.CheckingId, today.AddDays(-2), 940.00m, "VENMO CASHOUT", "Venmo",
+                "TRANSFER_IN", "TRANSFER_IN_ACCOUNT_TRANSFER"));
+
+        var review = await world.Review();
+        Assert.DoesNotContain(review.TransferReview.MissingRecurring, row =>
+            row.DisplayName.Contains("Venmo", StringComparison.OrdinalIgnoreCase)
+            || row.TypicalAmount is 300.55m or 940.00m);
+    }
+
+    [Fact]
+    public async Task IncomeReview_MicroInterest_IsNotMissingRecurring()
+    {
+        await using var world = await World.Start("micro-interest");
+        var today = UtcToday();
+        await world.Ingest(
+            Deposit("int-1", world.SavingsId, today.AddDays(-62), 0.08m, "INTEREST", "Interest",
+                "INCOME", "INCOME_INTEREST_EARNED"),
+            Deposit("int-2", world.SavingsId, today.AddDays(-31), 0.08m, "INTEREST", "Interest",
+                "INCOME", "INCOME_INTEREST_EARNED"),
+            Deposit("int-3", world.SavingsId, today.AddDays(-1), 0.08m, "INTEREST", "Interest",
+                "INCOME", "INCOME_INTEREST_EARNED"));
+
+        var review = await world.Review();
+        Assert.DoesNotContain(review.IncomeReview.MissingRecurring, row =>
+            row.TypicalAmount < 10m
+            || row.DisplayName.Contains("Interest", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task IncomeReview_BudgetedCreditAndReimbursement_AreNotStale()
+    {
+        await using var world = await World.Start("stale-credit");
+        var today = UtcToday();
+        var card = await world.Card("Disney Card");
+        var hulu = await world.Income("Hulu Disney Bundle Refund", 10m, today.AddDays(-80), world.CheckingId);
+        var gma = await world.Income("GMA Nursing Center", 544m, today.AddDays(-80), world.CheckingId);
+        await world.Ingest(
+            Deposit("disney-1", card, today.AddDays(-62), 10m, "$120 Disney Streaming Credit", null,
+                "ENTERTAINMENT", "ENTERTAINMENT_TV_AND_MOVIES"),
+            Deposit("disney-2", card, today.AddDays(-32), 10m, "$120 Disney Streaming Credit", null,
+                "ENTERTAINMENT", "ENTERTAINMENT_TV_AND_MOVIES"),
+            Deposit("disney-3", card, today.AddDays(-2), 10m, "$120 Disney Streaming Credit", null,
+                "ENTERTAINMENT", "ENTERTAINMENT_TV_AND_MOVIES"),
+            Deposit("hsa-1", world.CheckingId, today.AddDays(-60), 549m, "HSA REIMBURSEMENT", null,
+                "TRANSFER_IN", "TRANSFER_IN_OTHER_TRANSFER_IN"),
+            Deposit("hsa-2", world.CheckingId, today.AddDays(-45), 1500m, "HSA REIMBURSEMENT", null,
+                "TRANSFER_IN", "TRANSFER_IN_OTHER_TRANSFER_IN"),
+            Deposit("hsa-3", world.CheckingId, today.AddDays(-30), 1241m, "HSA REIMBURSEMENT", null,
+                "TRANSFER_IN", "TRANSFER_IN_OTHER_TRANSFER_IN"),
+            Deposit("hsa-4", world.CheckingId, today.AddDays(-5), 549m, "HSA REIMBURSEMENT", null,
+                "TRANSFER_IN", "TRANSFER_IN_OTHER_TRANSFER_IN"));
+
+        var review = await world.Review();
+        Assert.DoesNotContain(review.IncomeReview.Stale, row => row.IncomeId == hulu.Id);
+        Assert.DoesNotContain(review.IncomeReview.Stale, row => row.IncomeId == gma.Id);
+        Assert.DoesNotContain(review.IncomeReview.MissingRecurring, row =>
+            row.DisplayName.Contains("Disney", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task Onboarding_DocumentsIncomeAndTransferReview()
     {
         using var factory = new BudgetApiFactory();
@@ -222,7 +312,7 @@ public class ApiIncomeTransferReviewTests
         var json = await client.GetStringAsync("/api/v1/docs");
         Assert.Contains("incomeReview", json);
         Assert.Contains("transferReview", json);
-        Assert.Contains("2026-12-21.2", json);
+        Assert.Contains("2026-12-21.3", json);
         var markdown = await client.GetStringAsync("/api/v1/onboarding?format=markdown");
         Assert.Contains("incomeReview", markdown);
         Assert.Contains("transferReview", markdown);
@@ -301,6 +391,18 @@ public class ApiIncomeTransferReviewTests
             var response = await Client.PostAsJsonAsync("/api/v1/bank-transactions/ingest", new { transactions });
             var text = await response.Content.ReadAsStringAsync();
             Assert.True(response.IsSuccessStatusCode, text);
+        }
+
+        public async Task<int> Card(string name)
+        {
+            var card = await ApiTestUsers.PostAsync<AccountResponse>(Client, "/api/v1/accounts", new
+            {
+                type = "CreditCard",
+                name,
+                currentBalance = 200,
+                creditLimit = 5000
+            });
+            return card.Id;
         }
 
         public Task<RecurringItemResponse> Income(string name, decimal amount, DateOnly start, int accountId) =>

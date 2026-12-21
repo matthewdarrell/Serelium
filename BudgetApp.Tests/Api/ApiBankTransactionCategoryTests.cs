@@ -282,6 +282,64 @@ public class ApiBankTransactionCategoryTests
     }
 
     [Fact]
+    public async Task Categories_ModelYLease_CoversCarLoanPayments()
+    {
+        await using var world = await World.Start("model-y");
+        var today = UtcToday();
+        var lease = await ApiTestUsers.PostAsync<RecurringItemResponse>(world.Client, "/api/v1/expenses", new
+        {
+            name = "Model Y Lease",
+            amount = 643.82m,
+            startDate = Iso(today.AddDays(-80)),
+            frequency = "Monthly",
+            categoryId = world.CategoryId,
+            paymentAccountId = world.AccountId,
+            amountPolicy = "Fixed",
+            matchAlias = "Tesla Finance|Tesla"
+        });
+        var geico = await world.Expense("Geico", 132.95m, today.AddDays(-40), "Fixed");
+        var grok = await world.Expense("X/Grok", 16.00m, today.AddDays(-40), "Fixed");
+
+        await world.Ingest(
+            Charge("lease-1", world.AccountId, today.AddDays(-62), -643.82m, "TESLA FINANCE", "Tesla Finance",
+                "LOAN_PAYMENTS", "LOAN_PAYMENTS_CAR_PAYMENT"),
+            Charge("lease-2", world.AccountId, today.AddDays(-31), -643.82m, "TESLA FINANCE", "Tesla Finance",
+                "LOAN_PAYMENTS", "LOAN_PAYMENTS_CAR_PAYMENT"),
+            Charge("lease-3", world.AccountId, today.AddDays(-2), -643.82m, "TESLA MOTORS MODEL Y", "Tesla",
+                "LOAN_PAYMENTS", "LOAN_PAYMENTS_CAR_PAYMENT"),
+            Charge("sc-1", world.AccountId, today.AddDays(-20), -12.40m, "TESLA SUPERCHARGER", "Tesla",
+                "GENERAL_SERVICES", "GENERAL_SERVICES_AUTOMOTIVE"),
+            Charge("sc-2", world.AccountId, today.AddDays(-12), -18.10m, "TESLA SUPERCHARGER", "Tesla",
+                "GENERAL_SERVICES", "GENERAL_SERVICES_AUTOMOTIVE"),
+            Charge("sc-3", world.AccountId, today.AddDays(-4), -9.50m, "TESLA SUPERCHARGER", "Tesla",
+                "GENERAL_SERVICES", "GENERAL_SERVICES_AUTOMOTIVE"),
+            Charge("h-1", world.AccountId, today.AddDays(-9), -132.95m, "FACE CARD", "Face Card",
+                "PERSONAL_CARE", "PERSONAL_CARE_HAIR_AND_BEAUTY"),
+            Charge("h-2", world.AccountId, today.AddDays(-2), -128.00m, "FACE CARD SALON", "Face Card",
+                "PERSONAL_CARE", "PERSONAL_CARE_HAIR_AND_BEAUTY"),
+            Charge("l-1", world.AccountId, today.AddDays(-8), -16.00m, "STUDENT LOAN PAYMENT", "Student Loan",
+                "LOAN_PAYMENTS", "LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT"),
+            Charge("l-2", world.AccountId, today.AddDays(-3), -16.25m, "STUDENT LN PMT", "Student Loan",
+                "LOAN_PAYMENTS", "LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT"));
+
+        var audit = await world.Audit("?includeExcluded=true");
+        var car = Assert.Single(audit.Categories, c => c.CategoryDetailed == "LOAN_PAYMENTS_CAR_PAYMENT");
+        Assert.True(car.IsCovered);
+        Assert.Contains(lease.Id, car.CoveredByExpenseIds);
+        Assert.Contains("Model Y Lease", car.CoveredByExpenseNames);
+
+        var automotive = Assert.Single(audit.Categories, c => c.CategoryDetailed == "GENERAL_SERVICES_AUTOMOTIVE");
+        Assert.DoesNotContain(lease.Id, automotive.CoveredByExpenseIds);
+
+        var hair = Assert.Single(audit.Categories, c => c.CategoryDetailed == "PERSONAL_CARE_HAIR_AND_BEAUTY");
+        Assert.DoesNotContain(geico.Id, hair.CoveredByExpenseIds);
+
+        var student = Assert.Single(audit.Categories, c => c.CategoryDetailed == "LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT");
+        Assert.DoesNotContain(grok.Id, student.CoveredByExpenseIds);
+        Assert.DoesNotContain(lease.Id, student.CoveredByExpenseIds);
+    }
+
+    [Fact]
     public async Task Categories_HonorAccountWindowAndRejectBadBounds()
     {
         await using var world = await World.Start("window");
