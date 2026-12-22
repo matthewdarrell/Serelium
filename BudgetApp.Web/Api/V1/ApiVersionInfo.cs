@@ -9,7 +9,7 @@ namespace BudgetApp.Web.Api.V1;
 /// </summary>
 public static class ApiVersionInfo
 {
-    public const string DocsVersion = "2026-12-21.7";
+    public const string DocsVersion = "2026-12-21.8";
 
     public const string DocsVersionHeader = "X-Serelium-Docs-Version";
     public const string AppVersionHeader = "X-Serelium-App-Version";
@@ -23,6 +23,21 @@ public static class ApiVersionInfo
     /// <summary>Newest first. The first row is the current docs release.</summary>
     public static IReadOnlyList<DocsChangelogEntry> Changelog { get; } =
     [
+        new()
+        {
+            Version = "2026-12-21.8",
+            Date = "2026-12-21",
+            Summary = "Lock one expense or income occurrence to its actual amount and/or actual payment day without changing the recurring item. Locked rows stay in the projection, and bank matching compares against the locked amount and day.",
+            NewEndpoints = [],
+            WorkflowChanges =
+            [
+                "POST /api/v1/projections/lock accepts itemType Expense and Income with amount, dateOverride (YYYY-MM-DD), or both. accountId may be omitted for Expense and Income; when sent it must be the item's own account. amount must be > 0. Transfer and Loan still require accountId and amount, and reject dateOverride. Before this release an Expense or Income lock dropped the occurrence like a skip.",
+                "Projection rows add originalDate and occurrenceDate. date is the payment day. When a lock moves an occurrence, originalDate is the scheduled day; otherwise it is null. occurrenceDate is always the scheduled day: send it to skip, unskip, lock, and unlock. Locked expense and income rows have isLocked true and lockedAmount set to the amount in effect.",
+                "The payment day decides the past-due buffer: a locked occurrence moved into today-7..today-1 is past due (effectiveDate today), moved to today or later is upcoming, and moved before today-7 drops out. Summaries, /balance, /overdraft, /forecast/overdrafts, /cash-flow, and dynamic card payments all use the locked amount and day.",
+                "POST /api/v1/projections/unlock restores the scheduled amount and day; accountId is optional for Expense and Income. Skipping a locked occurrence turns it into a skip.",
+                "POST /api/v1/bank-transactions/match compares a locked expense occurrence against its locked amount and its locked payment day (-7/+5 days). An applied match turns the lock into the skip; undoing that match removes it, so the occurrence returns at its scheduled amount and day."
+            ]
+        },
         new()
         {
             Version = "2026-12-21.7",

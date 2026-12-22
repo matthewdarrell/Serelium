@@ -24,8 +24,15 @@ public class RecurringItemException : IWorkspaceScoped
     public int? AccountId { get; set; }
 
     // When non-null, this exception locks the occurrence at the given amount instead of skipping it.
-    // Null + IsActive=true → skip (existing behavior). Non-null + IsActive=true → lock at this amount.
     public decimal? AmountOverride { get; set; }
+
+    // Expense and Income only: the day the locked occurrence is actually paid. SkipDate stays the
+    // scheduled day, so skip, unlock, and bank matching keep targeting the same occurrence.
+    public DateTime? DateOverride { get; set; }
+
+    // Both overrides null → skip. Either set → lock (keep the occurrence, override amount and/or date).
+    public bool IsSkip => AmountOverride == null && DateOverride == null;
+    public bool IsLock => !IsSkip;
 
     // Optional reason for skipping
     public string? Reason { get; set; }

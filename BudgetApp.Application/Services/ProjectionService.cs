@@ -80,6 +80,7 @@ public class ProjectionService : IProjectionService
             projectionItems.Add(new ProjectionItem
             {
                 Date = transaction.TransactionDate,
+                OriginalDate = transaction.ScheduledDate,
                 EffectiveDate = EffectiveDate(transaction, today),
                 IsPastDue = transaction.TransactionDate.Date < today,
                 Description = transaction.Description,
@@ -314,9 +315,27 @@ public class ProjectionService : IProjectionService
             Type = transaction.TransactionType,
             AccountName = account.Name,
             SourceItemId = transaction.ExpenseId ?? transaction.IncomeId ?? transaction.TransferId ?? transaction.LoanAccountId,
+            OriginalDate = transaction.ScheduledDate,
             CanSkip = transaction.TransactionType != "StatementClose" // Can't skip statement closes or interest
                 && transaction.TransactionType != InterestTransactionType
         };
+
+        // Expense and income locks: the amount already in effect is the locked one.
+        if ((transaction.ExpenseId ?? transaction.IncomeId) is int recurringId && exceptions != null)
+        {
+            var itemType = transaction.ExpenseId.HasValue ? "Expense" : "Income";
+            var occurrenceDay = (transaction.ScheduledDate ?? transaction.TransactionDate).Date;
+            var itemLock = exceptions.FirstOrDefault(e =>
+                e.ItemType == itemType &&
+                e.ItemId == recurringId &&
+                e.SkipDate.Date == occurrenceDay &&
+                e.IsLock);
+            if (itemLock != null)
+            {
+                newRow.IsLocked = true;
+                newRow.LockedAmount = itemLock.AmountOverride ?? Math.Abs(transaction.Amount);
+            }
+        }
 
         // Surface lock state for transfer occurrences (per-side amount override)
         if (transaction.TransferId.HasValue && transaction.AccountId.HasValue && exceptions != null)
@@ -427,6 +446,7 @@ public class ProjectionService : IProjectionService
             .Select(t => new ProjectionItem
             {
                 Date = t.TransactionDate,
+                OriginalDate = t.ScheduledDate,
                 EffectiveDate = t.TransactionDate,
                 Description = t.Description,
                 Amount = t.Amount,
@@ -490,25 +510,29 @@ public class ProjectionService : IProjectionService
             if (!expense.PaymentAccountId.HasValue)
                 continue;
 
-            var dates = CalculateOccurrenceDates(expense.StartDate, expense.EndDate, expense.Frequency, expense.FrequencyInterval, startDate, endDate);
-            foreach (var date in dates)
+            // A lock keeps the occurrence at AmountOverride and/or on DateOverride. The look-back
+            // window and the horizon are judged by that payment day; the scheduled day stays the key.
+            var occurrences = OccurrenceOverrides.Resolve(
+                "Expense", expense.Id, expense.StartDate, expense.EndDate, expense.Frequency, expense.FrequencyInterval,
+                startDate, endDate, exceptions);
+            foreach (var occurrence in occurrences)
             {
-                // Skip if this occurrence is marked as an exception
-                if (exceptions.Any(e => e.ItemType == "Expense" && e.ItemId == expense.Id && e.SkipDate.Date == date.Date))
+                if (occurrence.IsSkipped)
                     continue;
 
-                if (matchedExpenseOccurrences.Contains((expense.Id, DateOnly.FromDateTime(date))))
+                if (matchedExpenseOccurrences.Contains((expense.Id, DateOnly.FromDateTime(occurrence.ScheduledDate))))
                     continue;
 
                 projectedTransactions.Add(new Transaction
                 {
                     AccountId = expense.PaymentAccountId.Value,
                     ExpenseId = expense.Id,
-                    Amount = -expense.Amount, // Negative for expenses
+                    Amount = -occurrence.AmountOr(expense.Amount), // Negative for expenses
                     Description = expense.Name,
                     CategoryId = expense.CategoryId,
                     TransactionType = "Expense",
-                    TransactionDate = date,
+                    TransactionDate = occurrence.PaymentDate,
+                    ScheduledDate = occurrence.IsMoved ? occurrence.ScheduledDate : null,
                     CreatedDate = DateTime.UtcNow
                 });
             }
@@ -520,22 +544,24 @@ public class ProjectionService : IProjectionService
             if (!income.DepositAccountId.HasValue)
                 continue;
 
-            var dates = CalculateOccurrenceDates(income.StartDate, income.EndDate, income.Frequency, income.FrequencyInterval, startDate, endDate);
-            foreach (var date in dates)
+            var occurrences = OccurrenceOverrides.Resolve(
+                "Income", income.Id, income.StartDate, income.EndDate, income.Frequency, income.FrequencyInterval,
+                startDate, endDate, exceptions);
+            foreach (var occurrence in occurrences)
             {
-                // Skip if this occurrence is marked as an exception
-                if (exceptions.Any(e => e.ItemType == "Income" && e.ItemId == income.Id && e.SkipDate.Date == date.Date))
+                if (occurrence.IsSkipped)
                     continue;
 
                 projectedTransactions.Add(new Transaction
                 {
                     AccountId = income.DepositAccountId.Value,
                     IncomeId = income.Id,
-                    Amount = income.Amount, // Positive for income
+                    Amount = occurrence.AmountOr(income.Amount), // Positive for income
                     Description = income.Name,
                     CategoryId = income.CategoryId,
                     TransactionType = "Income",
-                    TransactionDate = date,
+                    TransactionDate = occurrence.PaymentDate,
+                    ScheduledDate = occurrence.IsMoved ? occurrence.ScheduledDate : null,
                     CreatedDate = DateTime.UtcNow
                 });
             }
@@ -551,7 +577,7 @@ public class ProjectionService : IProjectionService
             foreach (var date in dates)
             {
                 // Look up exceptions for each side and the both-sides slot.
-                // Null AmountOverride → skip; non-null → lock at that amount.
+                // IsSkip → skip; AmountOverride → lock at that amount. DateOverride is expense/income only.
                 var bothEx = exceptions.FirstOrDefault(e =>
                     e.ItemType == "Transfer" && e.ItemId == transfer.Id &&
                     e.SkipDate.Date == date.Date && e.AccountId == null);
@@ -563,11 +589,11 @@ public class ProjectionService : IProjectionService
                     e.SkipDate.Date == date.Date && e.AccountId == transfer.ToAccountId);
 
                 // Whole-transfer skip (both sides exception with no amount override)
-                if (bothEx != null && bothEx.AmountOverride == null)
+                if (bothEx != null && bothEx.IsSkip)
                     continue;
 
-                bool fromAccountSkipped = fromEx != null && fromEx.AmountOverride == null;
-                bool toAccountSkipped = toEx != null && toEx.AmountOverride == null;
+                bool fromAccountSkipped = fromEx != null && fromEx.IsSkip;
+                bool toAccountSkipped = toEx != null && toEx.IsSkip;
 
                 // Resolve per-side override (a both-sides override applies to whichever side has no specific exception)
                 decimal? fromOverride = fromEx?.AmountOverride ?? bothEx?.AmountOverride;
@@ -673,7 +699,7 @@ public class ProjectionService : IProjectionService
                     e.ItemType == "Loan" &&
                     e.ItemId == loan.Id &&
                     e.SkipDate.Date == payment.PaymentDate.Date).ToList();
-                if (hits.Any(e => e.AmountOverride == null))
+                if (hits.Any(e => e.IsSkip))
                     continue;
 
                 var locked = hits.FirstOrDefault(e => e.AccountId == null && e.AmountOverride != null)?.AmountOverride
@@ -1018,15 +1044,18 @@ public class ProjectionService : IProjectionService
     public async Task SkipProjectedItemAsync(string itemType, int itemId, DateTime skipDate, int? accountId = null, string? reason = null)
     {
         skipDate = NormalizeOccurrenceDate(skipDate);
+        accountId = OccurrenceAccountId(itemType, accountId);
 
         // Check if an exception already exists for this (item, date, side)
-        var existing = await _unitOfWork.RecurringItemExceptions.GetExceptionAsync(itemType, itemId, skipDate, accountId);
+        var existing = await FindExceptionAsync(itemType, itemId, skipDate, accountId);
         if (existing != null)
         {
-            // Already an exception. If it carried a lock (AmountOverride), convert it to a skip.
-            if (existing.AmountOverride != null)
+            // Already an exception. If it carried a lock, convert it to a skip.
+            if (existing.IsLock)
             {
                 existing.AmountOverride = null;
+                existing.DateOverride = null;
+                existing.AccountId = accountId;
                 if (reason != null) existing.Reason = reason;
                 await _unitOfWork.SaveChangesAsync();
             }
@@ -1053,22 +1082,34 @@ public class ProjectionService : IProjectionService
     public async Task UnskipProjectedItemAsync(string itemType, int itemId, DateTime skipDate, int? accountId = null)
     {
         skipDate = NormalizeOccurrenceDate(skipDate);
-        var exception = await _unitOfWork.RecurringItemExceptions.GetExceptionAsync(itemType, itemId, skipDate, accountId);
-        if (exception != null)
-        {
-            exception.IsActive = false;
-            await _unitOfWork.SaveChangesAsync();
-        }
+        accountId = OccurrenceAccountId(itemType, accountId);
+        await DeactivateAsync(itemType, itemId, skipDate, accountId);
     }
 
-    public async Task LockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int accountId, decimal amount, string? reason = null)
+    public async Task LockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int? accountId, decimal? amount, string? reason = null, DateTime? dateOverride = null)
     {
+        var singleAccount = OccurrenceOverrides.IsSingleAccountItem(itemType);
+        if (amount == null && dateOverride == null)
+            throw new ArgumentException("A lock needs an amount, a date override, or both.");
+        if (!singleAccount)
+        {
+            if (dateOverride != null)
+                throw new ArgumentException("A date override applies only to Expense and Income occurrences.");
+            if (accountId == null)
+                throw new ArgumentException("accountId is required to lock one side of a transfer or loan occurrence.");
+        }
+
         occurrenceDate = NormalizeOccurrenceDate(occurrenceDate);
-        var existing = await _unitOfWork.RecurringItemExceptions.GetExceptionAsync(itemType, itemId, occurrenceDate, accountId);
+        DateTime? normalizedOverride = dateOverride is DateTime moved ? NormalizeOccurrenceDate(moved) : null;
+        accountId = OccurrenceAccountId(itemType, accountId);
+
+        var existing = await FindExceptionAsync(itemType, itemId, occurrenceDate, accountId);
         if (existing != null)
         {
-            // Update existing exception: convert skip → lock, or update locked amount
+            // Update existing exception: convert skip → lock, or replace the lock values
             existing.AmountOverride = amount;
+            existing.DateOverride = normalizedOverride;
+            existing.AccountId = accountId;
             if (reason != null) existing.Reason = reason;
             await _unitOfWork.SaveChangesAsync();
             return;
@@ -1081,6 +1122,7 @@ public class ProjectionService : IProjectionService
             SkipDate = occurrenceDate,
             AccountId = accountId,
             AmountOverride = amount,
+            DateOverride = normalizedOverride,
             Reason = reason,
             CreatedDate = DateTime.UtcNow,
             IsActive = true,
@@ -1091,15 +1133,45 @@ public class ProjectionService : IProjectionService
         await _unitOfWork.SaveChangesAsync();
     }
 
-    public async Task UnlockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int accountId)
+    public async Task UnlockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int? accountId)
     {
         occurrenceDate = NormalizeOccurrenceDate(occurrenceDate);
-        var exception = await _unitOfWork.RecurringItemExceptions.GetExceptionAsync(itemType, itemId, occurrenceDate, accountId);
-        if (exception != null)
-        {
-            exception.IsActive = false;
-            await _unitOfWork.SaveChangesAsync();
-        }
+        accountId = OccurrenceAccountId(itemType, accountId);
+        await DeactivateAsync(itemType, itemId, occurrenceDate, accountId);
+    }
+
+    // An expense or income has one account, so its exceptions are stored with AccountId null.
+    private static int? OccurrenceAccountId(string itemType, int? accountId) =>
+        OccurrenceOverrides.IsSingleAccountItem(itemType) ? null : accountId;
+
+    // Expense and income rows written before AccountId was normalized may carry an account id;
+    // they still belong to the same occurrence.
+    private async Task<RecurringItemException?> FindExceptionAsync(string itemType, int itemId, DateTime date, int? accountId)
+    {
+        if (!OccurrenceOverrides.IsSingleAccountItem(itemType))
+            return await _unitOfWork.RecurringItemExceptions.GetExceptionAsync(itemType, itemId, date, accountId);
+
+        return (await _unitOfWork.RecurringItemExceptions.GetExceptionsByItemAsync(itemType, itemId))
+            .Where(e => e.SkipDate.Date == date.Date)
+            .OrderBy(e => e.AccountId == null ? 0 : 1)
+            .FirstOrDefault();
+    }
+
+    private async Task DeactivateAsync(string itemType, int itemId, DateTime date, int? accountId)
+    {
+        var rows = OccurrenceOverrides.IsSingleAccountItem(itemType)
+            ? (await _unitOfWork.RecurringItemExceptions.GetExceptionsByItemAsync(itemType, itemId))
+                .Where(e => e.SkipDate.Date == date.Date)
+                .ToList()
+            : new[] { await _unitOfWork.RecurringItemExceptions.GetExceptionAsync(itemType, itemId, date, accountId) }
+                .OfType<RecurringItemException>()
+                .ToList();
+        if (rows.Count == 0)
+            return;
+
+        foreach (var row in rows)
+            row.IsActive = false;
+        await _unitOfWork.SaveChangesAsync();
     }
 
     // ---- Overlay-aware entity loaders ----

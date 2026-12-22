@@ -62,14 +62,11 @@ public class TransactionMatchService : ITransactionMatchService
 
         var occurrenceWindowStart = from.AddDays(-7).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
         var occurrenceWindowEnd = to.AddDays(5).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        // A locked occurrence is compared at its locked amount and on its locked payment day.
+        // Occurrence stays the scheduled day: the match and the skip key on it.
         var occurrences = expenses.ToDictionary(
             e => e.Id,
-            e => RecurrenceCalculator.OccurrenceDates(
-                    e.StartDate, e.EndDate, e.Frequency, e.FrequencyInterval,
-                    occurrenceWindowStart, occurrenceWindowEnd)
-                .Select(DateOnly.FromDateTime)
-                .Distinct()
-                .ToList());
+            e => ResolveOccurrences(e, exceptions, occurrenceWindowStart, occurrenceWindowEnd));
 
         var candidates = new List<Candidate>();
         foreach (var txn in openTxns)
@@ -83,9 +80,9 @@ public class TransactionMatchService : ITransactionMatchService
                 var score = TransactionMatchRules.ScoreName(expense.Name, txn.Name, txn.MerchantName);
                 var alias = TransactionMatchRules.HasAliasHit(expense.MatchAlias, txn.Name, txn.MerchantName);
                 var charge = TransactionMatchRules.Charge(txn.Amount);
-                foreach (var occurrence in occurrences[expense.Id])
+                foreach (var (occurrence, paymentDay, expected) in occurrences[expense.Id])
                 {
-                    if (occurrence < windowStart || occurrence > windowEnd)
+                    if (paymentDay < windowStart || paymentDay > windowEnd)
                         continue;
                     if (takenOcc.Contains((expense.Id, occurrence)))
                         continue;
@@ -93,14 +90,14 @@ public class TransactionMatchService : ITransactionMatchService
                         continue;
 
                     var decision = TransactionMatchRules.Classify(
-                        expense.AmountPolicy, expense.Amount, charge, score, alias);
+                        expense.AmountPolicy, expected, charge, score, alias);
                     if (decision == null)
                         continue;
 
                     candidates.Add(new Candidate(
                         txn, expense, occurrence, decision.Kind, decision.Status,
-                        score, TransactionMatchRules.RoundMoney(charge - expense.Amount),
-                        decision.Note, expense.Amount));
+                        score, TransactionMatchRules.RoundMoney(charge - expected),
+                        decision.Note, expected, paymentDay));
                 }
             }
         }
@@ -280,6 +277,7 @@ public class TransactionMatchService : ITransactionMatchService
             throw new InvalidOperationException("That occurrence already has a match.");
 
         var charge = TransactionMatchRules.Charge(txn.Amount);
+        var expected = await ExpectedAmountAsync(expense, occurrenceDate);
         var now = DateTime.UtcNow;
         var match = new TransactionMatch
         {
@@ -289,7 +287,7 @@ public class TransactionMatchService : ITransactionMatchService
             OccurrenceDate = occurrenceDate,
             MatchKind = MatchKinds.Manual,
             NameScore = TransactionMatchRules.ScoreName(expense.Name, txn.Name, txn.MerchantName),
-            AmountDelta = TransactionMatchRules.RoundMoney(charge - expense.Amount),
+            AmountDelta = TransactionMatchRules.RoundMoney(charge - expected),
             Status = MatchStatuses.Applied,
             Note = "manual",
             CreatedUtc = now,
@@ -401,16 +399,46 @@ public class TransactionMatchService : ITransactionMatchService
         await _unitOfWork.SaveChangesAsync();
     }
 
+    // Returns the exception id when this match created the skip or turned a lock into it, so undo
+    // brings the occurrence back. A skip that was already there is the user's and stays on undo.
     private async Task<int?> ApplySkipAsync(int expenseId, DateOnly occurrence, string reason)
     {
         var when = ToUtc(occurrence);
-        var existing = await _unitOfWork.RecurringItemExceptions.GetExceptionAsync("Expense", expenseId, when, null);
+        var existing = await FindExpenseExceptionAsync(expenseId, when);
+        var wasLock = existing?.IsLock == true;
         await _projection.SkipProjectedItemAsync("Expense", expenseId, when, null, reason);
         if (existing != null)
-            return null;
+            return wasLock ? existing.Id : null;
 
-        var created = await _unitOfWork.RecurringItemExceptions.GetExceptionAsync("Expense", expenseId, when, null);
+        var created = await FindExpenseExceptionAsync(expenseId, when);
         return created?.Id;
+    }
+
+    private async Task<RecurringItemException?> FindExpenseExceptionAsync(int expenseId, DateTime when) =>
+        (await _unitOfWork.RecurringItemExceptions.GetExceptionsByItemAsync("Expense", expenseId))
+            .Where(e => e.SkipDate.Date == when.Date)
+            .OrderBy(e => e.AccountId == null ? 0 : 1)
+            .FirstOrDefault();
+
+    private static List<(DateOnly Occurrence, DateOnly PaymentDay, decimal Amount)> ResolveOccurrences(
+        Expense expense,
+        IEnumerable<RecurringItemException> exceptions,
+        DateTime windowStart,
+        DateTime windowEnd) =>
+        OccurrenceOverrides.Resolve(
+                "Expense", expense.Id, expense.StartDate, expense.EndDate, expense.Frequency, expense.FrequencyInterval,
+                windowStart, windowEnd, exceptions)
+            .Select(o => (
+                DateOnly.FromDateTime(o.ScheduledDate),
+                DateOnly.FromDateTime(o.PaymentDate),
+                o.AmountOr(expense.Amount)))
+            .DistinctBy(o => o.Item1)
+            .ToList();
+
+    private async Task<decimal> ExpectedAmountAsync(Expense expense, DateOnly occurrence)
+    {
+        var existing = await FindExpenseExceptionAsync(expense.Id, ToUtc(occurrence));
+        return existing?.AmountOverride ?? expense.Amount;
     }
 
     private async Task WriteAmountAsync(Expense expense, decimal newAmount, string source, string transactionIds)
@@ -599,14 +627,15 @@ public class TransactionMatchService : ITransactionMatchService
         foreach (var expense in expenses.Where(e =>
             e.AmountPolicy is AmountPolicies.Fixed or AmountPolicies.Unset))
         {
-            foreach (var date in RecurrenceCalculator.OccurrenceDates(
-                expense.StartDate, expense.EndDate, expense.Frequency, expense.FrequencyInterval, start, end))
+            // Window by payment day; OccurrenceDate stays the scheduled day (the skip key).
+            foreach (var occurrence in OccurrenceOverrides.Resolve(
+                "Expense", expense.Id, expense.StartDate, expense.EndDate, expense.Frequency, expense.FrequencyInterval,
+                start, end, exceptions))
             {
-                var day = DateOnly.FromDateTime(date);
-                if (alreadyMatched.Contains((expense.Id, day)) || assigned.Contains((expense.Id, day)))
+                if (occurrence.IsSkipped)
                     continue;
-                if (exceptions.Any(e => e.ItemType == "Expense" && e.ItemId == expense.Id
-                        && DateOnly.FromDateTime(e.SkipDate) == day && e.AmountOverride == null))
+                var day = DateOnly.FromDateTime(occurrence.ScheduledDate);
+                if (alreadyMatched.Contains((expense.Id, day)) || assigned.Contains((expense.Id, day)))
                     continue;
 
                 rows.Add(new UnmatchedOccurrenceDto
@@ -614,7 +643,7 @@ public class TransactionMatchService : ITransactionMatchService
                     ExpenseId = expense.Id,
                     Name = expense.Name,
                     OccurrenceDate = day,
-                    Amount = expense.Amount
+                    Amount = occurrence.AmountOr(expense.Amount)
                 });
             }
         }
@@ -626,7 +655,7 @@ public class TransactionMatchService : ITransactionMatchService
     {
         var ordered = candidates
             .OrderBy(c => c.Status == MatchStatuses.Applied ? 0 : 1)
-            .ThenBy(c => Math.Abs(c.Txn.PostedDate.DayNumber - c.Occurrence.DayNumber))
+            .ThenBy(c => Math.Abs(c.Txn.PostedDate.DayNumber - c.PaymentDay.DayNumber))
             .ThenBy(c => Math.Abs(c.AmountDelta))
             .ThenByDescending(c => c.NameScore)
             .ThenBy(c => c.Txn.Id)
@@ -728,7 +757,8 @@ public class TransactionMatchService : ITransactionMatchService
             decimal nameScore,
             decimal amountDelta,
             string? note,
-            decimal budgetedAmount)
+            decimal budgetedAmount,
+            DateOnly paymentDay)
         {
             Txn = txn;
             Expense = expense;
@@ -739,11 +769,13 @@ public class TransactionMatchService : ITransactionMatchService
             AmountDelta = amountDelta;
             Note = note;
             BudgetedAmount = budgetedAmount;
+            PaymentDay = paymentDay;
         }
 
         public BankTransaction Txn { get; }
         public Expense Expense { get; }
         public DateOnly Occurrence { get; }
+        public DateOnly PaymentDay { get; }
         public string Kind { get; }
         public string Status { get; set; }
         public decimal NameScore { get; }

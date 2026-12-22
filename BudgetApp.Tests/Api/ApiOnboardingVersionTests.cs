@@ -104,27 +104,33 @@ public class ApiOnboardingVersionTests
         Assert.Equal(JsonValueKind.Array, latest.GetProperty("newEndpoints").ValueKind);
         Assert.Equal(JsonValueKind.Array, latest.GetProperty("workflowChanges").ValueKind);
         var latestText = latest.GetRawText();
-        Assert.Contains("isPastDue", latestText);
-        Assert.Contains("effectiveDate", latestText);
-        Assert.Contains("proposed match", latestText);
-        Assert.Contains("/api/v1/projections/skip", latestText);
+        Assert.Contains("/api/v1/projections/lock", latestText);
+        Assert.Contains("dateOverride", latestText);
+        Assert.Contains("originalDate", latestText);
+        Assert.Contains("occurrenceDate", latestText);
 
-        var ledgerText = changelog[1].GetRawText();
+        var lookbackText = changelog[1].GetRawText();
+        Assert.Contains("isPastDue", lookbackText);
+        Assert.Contains("effectiveDate", lookbackText);
+        Assert.Contains("proposed match", lookbackText);
+        Assert.Contains("/api/v1/projections/skip", lookbackText);
+
+        var ledgerText = changelog[2].GetRawText();
         Assert.Contains("/api/v1/projections/summaries", ledgerText);
         Assert.Contains("Initial row dated UTC today", ledgerText);
         Assert.Contains("nextOverdraftDate", ledgerText);
 
-        var interestText = changelog[2].GetRawText();
+        var interestText = changelog[3].GetRawText();
         Assert.Contains("apy", interestText);
         Assert.Contains("accruesInterest", interestText);
         Assert.Contains("Interest", interestText);
 
-        var previousText = changelog[3].GetRawText();
+        var previousText = changelog[4].GetRawText();
         Assert.Contains("days=30", previousText);
         Assert.Contains("effectiveDays", previousText);
         Assert.Contains("startDate", previousText);
 
-        var prior = changelog[7];
+        var prior = changelog[8];
         var priorText = prior.GetRawText();
         Assert.Contains("/api/v1/spend-review", priorText);
         Assert.Contains("/api/v1/spend-review/dismissals", priorText);

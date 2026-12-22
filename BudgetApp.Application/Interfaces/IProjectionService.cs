@@ -21,13 +21,18 @@ public class ProjectionItem
     public int? SourceItemId { get; set; } // The ID of the expense/income/transfer
     public bool CanSkip { get; set; } // True if this can be skipped (not statement closing days)
 
-    // Per-side amount lock (Transfer occurrences only)
+    // Occurrence lock: a transfer side or loan payment at a fixed amount, or an expense or income
+    // at a fixed amount and/or a different payment day. LockedAmount is the magnitude in effect.
     public bool IsLocked { get; set; }
     public decimal? LockedAmount { get; set; }
 
-    // Date is the scheduled occurrence date (the key for skip, lock, and matching). A past-due
-    // occurrence from the look-back week that is not skipped or bank-matched has not posted yet,
+    // Date is the payment day. It is the scheduled day unless an expense or income lock moved the
+    // occurrence; then OriginalDate holds the scheduled day. OccurrenceDate is always the scheduled
+    // day: the key to send to skip, unskip, lock, and unlock. A past-due occurrence from the
+    // look-back week (by payment day) that is not skipped or bank-matched has not posted yet,
     // so the balance walk applies it on today: EffectiveDate is today and IsPastDue is true.
+    public DateTime? OriginalDate { get; set; }
+    public DateTime OccurrenceDate => OriginalDate ?? Date;
     public DateTime EffectiveDate { get; set; }
     public bool IsPastDue { get; set; }
 }
@@ -60,6 +65,12 @@ public interface IProjectionService
     Task<DateTime?> GetNextOverdraftDateAsync(int accountId, int daysAhead = 365);
     Task SkipProjectedItemAsync(string itemType, int itemId, DateTime skipDate, int? accountId = null, string? reason = null);
     Task UnskipProjectedItemAsync(string itemType, int itemId, DateTime skipDate, int? accountId = null);
-    Task LockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int accountId, decimal amount, string? reason = null);
-    Task UnlockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int accountId);
+
+    /// <summary>
+    /// Locks one occurrence. occurrenceDate is the scheduled day. Transfer and Loan need accountId
+    /// and amount and do not accept dateOverride. Expense and Income store accountId null (each
+    /// has one account) and need amount, dateOverride, or both.
+    /// </summary>
+    Task LockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int? accountId, decimal? amount, string? reason = null, DateTime? dateOverride = null);
+    Task UnlockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int? accountId);
 }

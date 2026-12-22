@@ -487,6 +487,10 @@
                                                         {
                                                             <span class="badge bg-warning text-dark ms-1" title="@PastDueTitle(item)">Past due</span>
                                                         }
+                                                        @if (item.OriginalDate is DateTime scheduled)
+                                                        {
+                                                            <span class="badge bg-light text-dark border ms-1" title="Payment day moved by a lock">moved from @scheduled.ToString("MM/dd")</span>
+                                                        }
                                                         @if (item.IsStatementClosingDay)
                                                         {
                                                             <span class="badge bg-info ms-2">📅</span>
@@ -500,7 +504,7 @@
                                                         @(item.Amount != 0 ? item.Amount.ToString("C") : "")
                                                         @if (item.IsLocked)
                                                         {
-                                                            <span class="badge bg-info ms-1" title="@($"Locked at {item.LockedAmount?.ToString("C")}")"><i class="bi bi-lock-fill"></i></span>
+                                                            <span class="badge bg-info ms-1" title="@LockTitle(item)"><i class="bi bi-lock-fill"></i></span>
                                                         }
                                                     </td>
                                                     <td class="@(item.CurrentDebt.GetValueOrDefault() > 0 ? "text-warning" : "text-success")">
@@ -526,6 +530,10 @@
                                                         {
                                                             <span class="badge bg-warning text-dark ms-1" title="@PastDueTitle(item)">Past due</span>
                                                         }
+                                                        @if (item.OriginalDate is DateTime scheduled)
+                                                        {
+                                                            <span class="badge bg-light text-dark border ms-1" title="Payment day moved by a lock">moved from @scheduled.ToString("MM/dd")</span>
+                                                        }
                                                     </td>
                                                     <td>@item.Description</td>
                                                     <td class="hide-mobile">
@@ -535,7 +543,7 @@
                                                         @item.Amount.ToString("C")
                                                         @if (item.IsLocked)
                                                         {
-                                                            <span class="badge bg-info ms-1" title="@($"Locked at {item.LockedAmount?.ToString("C")}")"><i class="bi bi-lock-fill"></i></span>
+                                                            <span class="badge bg-info ms-1" title="@LockTitle(item)"><i class="bi bi-lock-fill"></i></span>
                                                         }
                                                     </td>
                                                     <td class="@(cashOverdrawn ? "text-danger" : (account is LoanAccount ? "" : "text-success"))">
@@ -915,7 +923,7 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">
-                        <i class="bi bi-lock"></i> Lock Amount — @lockingItem.Description
+                        <i class="bi bi-lock"></i> Lock Occurrence — @lockingItem.Description
                     </h5>
                     <button type="button" class="btn-close" @onclick="HideLockModal"></button>
                 </div>
@@ -927,6 +935,13 @@
                             Later payments stay on the original schedule.
                         </p>
                     }
+                    else if (IsSingleAccountItem(lockingItem))
+                    {
+                        <p class="text-muted">
+                            Locks this one @lockingItem.Type.ToLowerInvariant() at its actual amount and payment date.
+                            The recurring @lockingItem.Type.ToLowerInvariant() and its other occurrences do not change.
+                        </p>
+                    }
                     else
                     {
                         <p class="text-muted">
@@ -935,13 +950,24 @@
                         </p>
                     }
                     <div class="mb-3">
-                        <label class="form-label">Date</label>
-                        <input type="text" class="form-control" value="@lockingItem.Date.ToString("MM/dd/yyyy")" disabled />
+                        <label class="form-label">Scheduled Date</label>
+                        <input type="text" class="form-control" value="@lockingItem.OccurrenceDate.ToString("MM/dd/yyyy")" disabled />
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label">Account Side</label>
-                        <input type="text" class="form-control" value="@account.Name" disabled />
-                    </div>
+                    @if (IsSingleAccountItem(lockingItem))
+                    {
+                        <div class="mb-3">
+                            <label class="form-label">Payment Date</label>
+                            <input type="date" class="form-control" @bind="lockDateInput" />
+                            <small class="form-text text-muted">Leave on the scheduled date to lock only the amount.</small>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="mb-3">
+                            <label class="form-label">Account Side</label>
+                            <input type="text" class="form-control" value="@account.Name" disabled />
+                        </div>
+                    }
                     <div class="mb-3">
                         <label class="form-label">Locked Amount</label>
                         <input type="number" step="0.01" class="form-control" @bind="lockAmountInput" @bind:event="oninput" />
@@ -950,6 +976,10 @@
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" @onclick="HideLockModal">Cancel</button>
+                    @if (lockError != null)
+                    {
+                        <span class="text-danger me-auto small">@lockError</span>
+                    }
                     <button type="button" class="btn btn-primary" @onclick="SaveLock">
                         <i class="bi bi-lock-fill"></i> Lock
                     </button>
@@ -1027,6 +1057,8 @@
     private bool showLockModal = false;
     private ProjectionItem? lockingItem;
     private decimal lockAmountInput = 0;
+    private DateTime? lockDateInput;
+    private string? lockError;
 
     protected override async Task OnInitializedAsync()
     {
@@ -1261,6 +1293,25 @@
         return date.Day == actualStatementDay;
     }
 
+    private static string LockTitle(ProjectionItem item) =>
+        item.OriginalDate is DateTime scheduled
+            ? $"Locked at {item.LockedAmount?.ToString("C")} on {item.Date:MM/dd/yyyy} (scheduled {scheduled:MM/dd/yyyy})"
+            : $"Locked at {item.LockedAmount?.ToString("C")}";
+
+    private static bool IsSingleAccountItem(ProjectionItem item) =>
+        item.Type is "Expense" or "Income";
+
+    private static bool IsLockable(ProjectionItem item) =>
+        item.Type is "Expense" or "Income" or "Transfer" or "Loan";
+
+    // Loan locks key on the loan account; transfer locks on this side; expense and income on none.
+    private int? LockAccountId(ProjectionItem item) => item.Type switch
+    {
+        "Loan" => item.SourceItemId,
+        "Transfer" => account?.Id,
+        _ => null
+    };
+
     private static string PastDueTitle(ProjectionItem item) =>
         $"Scheduled {item.Date:MM/dd/yyyy} and not skipped or matched to a bank charge yet, so it still counts against today's balance.";
 
@@ -1468,11 +1519,11 @@
     }
 
     private string ProjectionActionKey(ProjectionItem item) =>
-        $"{item.Date:yyyyMMdd}-{item.SourceItemId}-{item.Type}-{item.Description}";
+        $"{item.OccurrenceDate:yyyyMMdd}-{item.SourceItemId}-{item.Type}-{item.Description}";
 
     private bool HasProjectionActions(ProjectionItem item) =>
         (item.CanSkip && item.SourceItemId.HasValue)
-        || (item.SourceItemId.HasValue && (item.Type == "Transfer" || item.Type == "Loan"));
+        || (item.SourceItemId.HasValue && IsLockable(item) && item.IsLocked);
 
     private void ToggleActionMenu(string key)
     {
@@ -1487,20 +1538,20 @@
                 <i class="bi bi-skip-forward"></i> Skip
             </button>
         }
-        @if (item.SourceItemId.HasValue && (item.Type == "Transfer" || item.Type == "Loan"))
+        @if (item.SourceItemId.HasValue && IsLockable(item))
         {
             @if (item.IsLocked)
             {
                 <button class="btn btn-sm btn-outline-info me-1" @onclick="() => ShowLockModal(item)" title="Edit lock">
                     <i class="bi bi-lock-fill"></i> Edit lock
                 </button>
-                <button class="btn btn-sm btn-outline-secondary" @onclick="() => UnlockProjectedItem(item)" title="Unlock amount">
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => UnlockProjectedItem(item)" title="Unlock this occurrence">
                     <i class="bi bi-unlock"></i> Unlock
                 </button>
             }
             else if (item.CanSkip)
             {
-                <button class="btn btn-sm btn-outline-secondary" @onclick="() => ShowLockModal(item)" title="Lock amount">
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => ShowLockModal(item)" title="Lock this occurrence">
                     <i class="bi bi-lock"></i> Lock
                 </button>
             }
@@ -1554,8 +1605,8 @@
             // For expenses/incomes, pass null (skip the entire item)
             int? accountId = itemType == "Transfer" ? account.Id : null;
 
-            // Skip this occurrence
-            await ProjectionService.SkipProjectedItemAsync(itemType, item.SourceItemId.Value, item.Date, accountId);
+            // Skip this occurrence (keyed on the scheduled day, even when a lock moved it)
+            await ProjectionService.SkipProjectedItemAsync(itemType, item.SourceItemId.Value, item.OccurrenceDate, accountId);
 
             // Reload data to reflect the skip
             await LoadData();
@@ -1568,10 +1619,12 @@
 
     private void ShowLockModal(ProjectionItem item)
     {
-        if (!item.SourceItemId.HasValue || (item.Type != "Transfer" && item.Type != "Loan") || account == null)
+        if (!item.SourceItemId.HasValue || !IsLockable(item) || account == null)
             return;
 
         lockingItem = item;
+        lockError = null;
+        lockDateInput = item.Date.Date;
         // Pre-fill with the locked value if already locked, else with the current absolute projected amount.
         // The "one-click freeze" UX: user can hit Lock immediately to lock at the current dynamic value.
         lockAmountInput = item.IsLocked
@@ -1585,6 +1638,8 @@
         showLockModal = false;
         lockingItem = null;
         lockAmountInput = 0;
+        lockDateInput = null;
+        lockError = null;
     }
 
     private async Task SaveLock()
@@ -1597,37 +1652,48 @@
             // Always store the override as a positive amount; sign is applied during projection
             // based on which side (FromAccountId vs ToAccountId) this exception targets.
             var amount = Math.Abs(lockAmountInput);
-            var itemType = lockingItem.Type == "Loan" ? "Loan" : "Transfer";
-            var lockAccountId = lockingItem.Type == "Loan" ? lockingItem.SourceItemId.Value : account.Id;
+            if (amount <= 0)
+            {
+                lockError = "Enter an amount greater than zero.";
+                return;
+            }
+
+            // Only send a date override when the payment day differs from the scheduled day.
+            DateTime? dateOverride = IsSingleAccountItem(lockingItem)
+                && lockDateInput is DateTime payDay
+                && payDay.Date != lockingItem.OccurrenceDate.Date
+                    ? DateTime.SpecifyKind(payDay.Date, DateTimeKind.Utc)
+                    : null;
+
             await ProjectionService.LockProjectedAmountAsync(
-                itemType,
+                lockingItem.Type,
                 lockingItem.SourceItemId.Value,
-                lockingItem.Date,
-                lockAccountId,
-                amount);
+                lockingItem.OccurrenceDate,
+                LockAccountId(lockingItem),
+                amount,
+                dateOverride: dateOverride);
             HideLockModal();
             await LoadData();
         }
         catch (Exception ex)
         {
+            lockError = ex.Message;
             Console.WriteLine($"Error locking projected item: {ex.Message}");
         }
     }
 
     private async Task UnlockProjectedItem(ProjectionItem item)
     {
-        if (!item.SourceItemId.HasValue || (item.Type != "Transfer" && item.Type != "Loan") || account == null)
+        if (!item.SourceItemId.HasValue || !IsLockable(item) || account == null)
             return;
 
         try
         {
-            var itemType = item.Type == "Loan" ? "Loan" : "Transfer";
-            var lockAccountId = item.Type == "Loan" ? item.SourceItemId.Value : account.Id;
             await ProjectionService.UnlockProjectedAmountAsync(
-                itemType,
+                item.Type,
                 item.SourceItemId.Value,
-                item.Date,
-                lockAccountId);
+                item.OccurrenceDate,
+                LockAccountId(item));
             await LoadData();
         }
         catch (Exception ex)

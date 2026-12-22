@@ -61,8 +61,10 @@ public static class OnboardingCatalog
     private const string OccurrenceBody =
         "itemType: string required (Expense|Income|Transfer|Loan). itemId: int required (the loan account id when itemType is Loan). " +
         "occurrenceDate: required. YYYY-MM-DD or a full ISO timestamp (Z or an offset). A date-only value is that calendar day, stored at 00:00 UTC, with no timezone shift. " +
-        "accountId: int? (transfer side; omit to skip both sides of a transfer or a loan payment; required for lock and unlock). reason: string? max 500. amount: decimal? (required for lock). " +
-        "A loan skip removes both sides of that date. A loan lock replaces both sides with that amount and does not re-amortize later payments. Unlock must repeat the accountId that was stored.";
+        "occurrenceDate is always the scheduled day: send a projection row's occurrenceDate (originalDate when a lock moved it, otherwise date). " +
+        "accountId: int? (transfer side; omit to skip both sides of a transfer or a loan payment; required for Transfer and Loan lock and unlock; optional for Expense and Income, and when sent it must be the item's own account). reason: string? max 500. " +
+        "amount: decimal? > 0 (lock only; required for Transfer and Loan). dateOverride: YYYY-MM-DD? (lock only, Expense and Income only: the actual payment day). An Expense or Income lock needs amount, dateOverride, or both. " +
+        "A loan skip removes both sides of that date. A loan lock replaces both sides with that amount and does not re-amortize later payments. Unlock must repeat the accountId that was stored for a transfer or loan.";
 
     private const string DismissalBody =
         "kind: string required (Merchant|Category|Drift|Income|IncomeDrift|IncomeStale|Transfer|TransferDrift|TransferStale). targetKey: string? max 200 (the findingKey from the review). " +
@@ -327,12 +329,12 @@ public static class OnboardingCatalog
                 OccurrenceBody,
                 "204, 404, or 400."),
             R("POST", "/projections/lock",
-                "Lock one side at an amount. accountId and amount are required. 404 is checked before those fields.",
+                "Lock one occurrence without changing the recurring item. Expense or Income: the actual amount and/or the actual payment day (dateOverride); the row stays in the projection with isLocked true, and originalDate is the scheduled day when it moved. Transfer or Loan: one side (or a loan payment) at an amount; accountId and amount are required. A lock and a skip replace each other on the same occurrence. 404 is checked before the lock fields.",
                 "none",
                 OccurrenceBody,
                 "204, 404, or 400."),
             R("POST", "/projections/unlock",
-                "Remove a lock. accountId is required. 404 is checked first.",
+                "Remove a lock: the occurrence returns to its scheduled amount and day. occurrenceDate is the scheduled day (originalDate on a moved row). accountId is required for Transfer and Loan, optional for Expense and Income. 404 is checked first.",
                 "none",
                 OccurrenceBody,
                 "204, 404, or 400."),

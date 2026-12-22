@@ -269,6 +269,7 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>, IDataProtecti
             entity.Property(e => e.TransactionType).IsRequired().HasMaxLength(20);
             entity.Property(e => e.PaymentMethod).HasMaxLength(50);
             entity.Ignore(e => e.LoanAccountId);
+            entity.Ignore(e => e.ScheduledDate);
 
             entity.HasOne(e => e.Account)
                   .WithMany(e => e.Transactions)
@@ -390,6 +391,8 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>, IDataProtecti
         modelBuilder.Entity<RecurringItemException>(entity =>
         {
             entity.Property(e => e.AmountOverride).HasColumnType("decimal(18,2)");
+            entity.Ignore(e => e.IsSkip);
+            entity.Ignore(e => e.IsLock);
         });
 
         // Plan overlay (override) configurations
