@@ -4,6 +4,7 @@ using System.Text.Json;
 using BudgetApp.Application.DTOs;
 using BudgetApp.Application.Interfaces;
 using BudgetApp.Application.Services;
+using BudgetApp.Core.Common;
 using BudgetApp.Core.Configuration;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Interfaces;
@@ -816,21 +817,49 @@ public static class BudgetApiEndpoints
             if (missing != null)
                 return missing;
 
-            if (request.AccountId is not int accountId)
-                return ApiProblems.Validation(nameof(request.AccountId), "accountId is required to lock one side of an occurrence.");
-            if (request.Amount is not decimal amount)
-                return ApiProblems.Validation(nameof(request.Amount), "amount is required.");
+            var itemType = ApiMapping.CanonicalItemType(request.ItemType)!;
+            var singleAccount = OccurrenceOverrides.IsSingleAccountItem(itemType);
+
+            DateTime? dateOverride = null;
+            if (!string.IsNullOrWhiteSpace(request.DateOverride))
+            {
+                if (!singleAccount)
+                    return ApiProblems.Validation(nameof(request.DateOverride), "dateOverride applies only to Expense and Income occurrences.");
+                if (!OccurrenceRequest.TryParseOccurrenceDate(request.DateOverride, out var parsed) || parsed == default)
+                    return ApiProblems.Validation(nameof(request.DateOverride), "dateOverride must be YYYY-MM-DD or an ISO timestamp.");
+                dateOverride = parsed;
+            }
+
+            if (request.Amount is decimal amount && amount <= 0)
+                return ApiProblems.Validation(nameof(request.Amount), "amount must be greater than 0.");
+
+            if (singleAccount)
+            {
+                if (request.Amount == null && dateOverride == null)
+                    return ApiProblems.Validation(nameof(request.Amount), "amount or dateOverride is required.");
+                var accountProblem = await ValidateItemAccountAsync(itemType, request.ItemId, request.AccountId, expenses, incomes);
+                if (accountProblem != null)
+                    return accountProblem;
+            }
+            else
+            {
+                if (request.AccountId == null)
+                    return ApiProblems.Validation(nameof(request.AccountId), "accountId is required to lock one side of an occurrence.");
+                if (request.Amount == null)
+                    return ApiProblems.Validation(nameof(request.Amount), "amount is required.");
+            }
 
             await service.LockProjectedAmountAsync(
-                ApiMapping.CanonicalItemType(request.ItemType)!,
+                itemType,
                 request.ItemId,
                 request.ToOccurrenceDate(),
-                accountId,
-                amount,
-                request.Reason);
+                request.AccountId,
+                request.Amount,
+                request.Reason,
+                dateOverride);
             return Results.NoContent();
         }).WithName("LockOccurrence")
-          .WithSummary("Lock one side of an occurrence. For a loan, the locked amount replaces both sides and does not re-amortize later payments. Unlock must send the same accountId. 404 when the item is missing, before accountId and amount are checked.");
+          .WithSummary("Lock one occurrence. Expense and Income: amount and/or dateOverride, accountId optional (must be the item's own account when sent). Transfer and Loan: accountId and amount required. occurrenceDate is always the scheduled day. A loan lock replaces both sides and does not re-amortize later payments. 404 when the item is missing, before the lock fields are checked.");
 
         projections.MapPost("/unlock", async (
             OccurrenceRequest request,
@@ -844,17 +873,26 @@ public static class BudgetApiEndpoints
             if (missing != null)
                 return missing;
 
-            if (request.AccountId is not int accountId)
+            var itemType = ApiMapping.CanonicalItemType(request.ItemType)!;
+            if (OccurrenceOverrides.IsSingleAccountItem(itemType))
+            {
+                var accountProblem = await ValidateItemAccountAsync(itemType, request.ItemId, request.AccountId, expenses, incomes);
+                if (accountProblem != null)
+                    return accountProblem;
+            }
+            else if (request.AccountId == null)
+            {
                 return ApiProblems.Validation(nameof(request.AccountId), "accountId is required to unlock one side of an occurrence.");
+            }
 
             await service.UnlockProjectedAmountAsync(
-                ApiMapping.CanonicalItemType(request.ItemType)!,
+                itemType,
                 request.ItemId,
                 request.ToOccurrenceDate(),
-                accountId);
+                request.AccountId);
             return Results.NoContent();
         }).WithName("UnlockOccurrence")
-          .WithSummary("Remove a lock. 404 when the item is missing, before accountId is checked.");
+          .WithSummary("Remove a lock and restore the scheduled amount and day. occurrenceDate is the scheduled day (a row's occurrenceDate). accountId is optional for Expense and Income, required for Transfer and Loan. 404 when the item is missing, before accountId is checked.");
     }
 
     private static void MapForecast(RouteGroupBuilder api)
@@ -919,6 +957,25 @@ public static class BudgetApiEndpoints
         return found
             ? null
             : ApiProblems.NotFound($"{canonical} was not found in this workspace.");
+    }
+
+    // An expense or income has one account; a sent accountId must be that one.
+    private static async Task<IResult?> ValidateItemAccountAsync(
+        string itemType,
+        int itemId,
+        int? accountId,
+        IExpenseService expenses,
+        IIncomeService incomes)
+    {
+        if (accountId is not int sent)
+            return null;
+
+        var own = itemType == "Expense"
+            ? (await expenses.GetExpenseByIdAsync(itemId))?.PaymentAccountId
+            : (await incomes.GetIncomeByIdAsync(itemId))?.DepositAccountId;
+        return own == sent
+            ? null
+            : ApiProblems.Validation("accountId", $"accountId must be the {itemType.ToLowerInvariant()}'s own account, or omitted.");
     }
 
     private static IResult? ValidateDays(int daysAhead)

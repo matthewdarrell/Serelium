@@ -453,6 +453,7 @@ public class BudgetPlanService : IBudgetPlanService
                 AccountId = src.AccountId.HasValue && accountIdMap.TryGetValue(src.AccountId.Value, out var aId)
                     ? aId : src.AccountId,
                 AmountOverride = src.AmountOverride,
+                DateOverride = src.DateOverride,
                 Reason = src.Reason,
                 CreatedDate = DateTime.UtcNow,
                 IsActive = src.IsActive,

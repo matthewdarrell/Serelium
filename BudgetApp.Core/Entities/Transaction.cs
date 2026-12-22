@@ -31,6 +31,13 @@ public class Transaction : IWorkspaceScoped
     /// </summary>
     public int? LoanAccountId { get; set; }
 
+    /// <summary>
+    /// In-memory scheduled day of a projected expense or income occurrence whose lock moved it
+    /// to another payment day (TransactionDate). Skip, unlock, and matching key on this day.
+    /// Not a database column (BudgetDbContext ignores it).
+    /// </summary>
+    public DateTime? ScheduledDate { get; set; }
+
     // Calculated balance fields (for projections)
     public decimal? CurrentBalance { get; set; } // Account balance after this transaction
     public decimal? StatementBalance { get; set; } // Statement balance after this transaction (credit cards only)

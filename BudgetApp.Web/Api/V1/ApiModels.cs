@@ -576,6 +576,10 @@ public sealed class OccurrenceRequest : IValidatableObject
 
     public decimal? Amount { get; set; }
 
+    // Lock only, Expense and Income only: the actual payment day (YYYY-MM-DD). String for the
+    // same reason as OccurrenceDate.
+    public string? DateOverride { get; set; }
+
     public DateTime ToOccurrenceDate()
     {
         if (TryParseOccurrenceDate(OccurrenceDate, out var value) && value != default)

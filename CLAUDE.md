@@ -216,7 +216,7 @@ Each key belongs to one workspace (`ApiKey.WorkspaceId`). `ApiKeySecrets` genera
 
 `ApiWorkspaceMiddleware` writes `IWorkspaceContext` (and optional `X-Budget-Plan` onto `IPlanContextService`) **before** the endpoint resolves services. `UnitOfWork` is transient and copies those values into its own `DbContext` in the constructor, so an endpoint filter is too late.
 
-Send `X-Api-Key` or `Authorization: Bearer`. The `ApiKey` authorization policy names that scheme only, so a missing key is 401 JSON and not a redirect to `/login`. Cookie auth (`budget.auth`, `IdentityConstants.ApplicationScheme`) is unchanged and is not accepted on `/api`. A revoked key, an unknown key, or a key that fails the owner checks above is rejected. Cross-workspace ids are invisible to the query filters and return 404. Skip, unskip, lock, and unlock also return 404 when the expense, income, transfer, or loan is not in the key's workspace and active plan. `itemType` `Loan` uses the loan account id. A loan skip removes both sides of that date. A loan lock replaces both amounts and does not re-amortize later payments; unlock must send the same `accountId`. The endpoint checks existence; `ProjectionService` stores the exception. `occurrenceDate` accepts `YYYY-MM-DD` or a full ISO timestamp. A date-only value is that calendar day at 00:00 UTC. The four methods normalize first (Unspecified tagged UTC, Local converted to UTC, then the UTC calendar day) so a lookup uses the same value as the write.
+Send `X-Api-Key` or `Authorization: Bearer`. The `ApiKey` authorization policy names that scheme only, so a missing key is 401 JSON and not a redirect to `/login`. Cookie auth (`budget.auth`, `IdentityConstants.ApplicationScheme`) is unchanged and is not accepted on `/api`. A revoked key, an unknown key, or a key that fails the owner checks above is rejected. Cross-workspace ids are invisible to the query filters and return 404. Skip, unskip, lock, and unlock also return 404 when the expense, income, transfer, or loan is not in the key's workspace and active plan. `itemType` `Loan` uses the loan account id. A loan skip removes both sides of that date. A loan lock replaces both amounts and does not re-amortize later payments; unlock must send the same `accountId`. An Expense or Income lock takes `amount` and/or `dateOverride` (`YYYY-MM-DD`, the actual payment day; see **Expense and Income Occurrence Locks**). Its `accountId` is optional and, when sent, must be the item's own account (400 otherwise); the stored exception always has `AccountId` null. `amount` must be > 0. Transfer and Loan locks still require `accountId` and `amount`, and `dateOverride` is 400 for them. The endpoint checks existence; `ProjectionService` stores the exception. `occurrenceDate` accepts `YYYY-MM-DD` or a full ISO timestamp. A date-only value is that calendar day at 00:00 UTC. The four methods normalize first (Unspecified tagged UTC, Local converted to UTC, then the UTC calendar day) so a lookup uses the same value as the write.
 
 `GET /api/v1/openapi.json`, `GET /api/v1/docs`, and `GET /api/v1/onboarding` are the exceptions: they expose no workspace data. Docs and onboarding may add the key's workspace id and name when the key is valid. They never return accounts, expenses, the key, or a secret.
 
@@ -243,7 +243,7 @@ What that one call counts: `GenerateProjectedTransactionsInMemory` builds occurr
 
 `POST /api/v1/bank-transactions/ingest` upserts rows by `(workspace, providerTxnId)` (max 1000). Pending rows are stored and never matched. `removePendingOlderThanDays` (default 10) deletes stale unmatched pending rows. `accountId` must be a real-budget account in the caller's workspace.
 
-`POST /api/v1/bank-transactions/match` runs only on the real budget. A non-real `X-Budget-Plan` is 400 on match, confirm, reject, undo, manual link, spend review, and the category audit. The same 400 is thrown inside `TransactionMatchService` if a plan is already active. Occurrence dates come from `RecurrenceCalculator.OccurrenceDates`, which `ProjectionService` also calls. An Applied match checks the occurrence off with `SkipProjectedItemAsync` (`Reason` `auto-match <providerTxnId>`). `recurringItemExceptionId` is set only when that call created the skip. Undo unskips only in that case.
+`POST /api/v1/bank-transactions/match` runs only on the real budget. A non-real `X-Budget-Plan` is 400 on match, confirm, reject, undo, manual link, spend review, and the category audit. The same 400 is thrown inside `TransactionMatchService` if a plan is already active. Occurrence dates come from `RecurrenceCalculator.OccurrenceDates`, which `ProjectionService` also calls. Occurrences go through `OccurrenceOverrides.Resolve` (shared with the projection), so a locked expense occurrence is classified against `AmountOverride ?? expense.Amount` and placed in the -7/+5 window (and the date-distance sort) by `DateOverride ?? scheduled day`; a scheduled day outside the window still matches when its lock moves it in. The match's `OccurrenceDate` stays the scheduled day. Manual link reports `amountDelta` against the locked amount. An Applied match checks the occurrence off with `SkipProjectedItemAsync` on the scheduled day (`Reason` `auto-match <providerTxnId>`); a lock there becomes that skip. `recurringItemExceptionId` is set when that call created the skip or converted a lock into it. Undo unskips only in those cases, so a converted lock comes back unlocked at its scheduled amount and day.
 
 `Expense.AmountPolicy` (`Fixed`, `Estimate`, `Unset`, default `Unset`) and `Expense.MatchAlias` (pipe-separated bank fragments, max 200) are real-budget columns. They are not on `ExpenseOverride`. `PUT /expenses/{id}` keeps them when the body omits them. `PATCH /expenses/{id}` and `PATCH /accounts/{id}` change only properties present in the JSON. Explicit null clears a nullable field. A real-budget PATCH that changes `amount` writes `ExpenseAmountHistory` with source `Manual`.
 
@@ -315,6 +315,7 @@ feature, so recording it as applied is accurate — the database really does alr
 | `AddFeedbackItems` | Creates `FeedbackItems` only, plus `WorkspaceId` index, `(WorkspaceId, CreatedUtc)` index, and a restrict FK to `Workspaces`. Enums are strings (`Type`, `Source`, `Severity`, `Status`). `Status` defaults to `New`. `SubmittedByUserId` and `ApiKeyId` have no FK. `Up` does not drop or alter existing tables. `Down` drops `FeedbackItems`. |
 | `AddSpendReviewDismissals` | Creates `SpendReviewDismissals` only. Unique `(WorkspaceId, Kind, TargetKey)`. `SnoozeUntil` null is a permanent dismiss. Restrict FK to `Workspaces`. `Up` does not drop or alter existing tables. `Down` drops `SpendReviewDismissals`. |
 | `AddAccountInterestAccrual` | Adds nullable `Apy` (`numeric(7,4)`) and `InterestPostingDay` to `CheckingAccounts` and `SavingsAccounts`; `AccruesInterest` (bool, not null, default false), nullable `Apr` (`numeric(7,4)`), `InterestPostingDay`, and `PromoAprEndDate` to `CreditCardAccounts`; the five matching nullable override columns on `AccountOverrides`. Additive only. `Down` drops those columns. |
+| `AddOccurrenceDateOverride` | Adds nullable `RecurringItemExceptions.DateOverride` (`timestamp with time zone`). Additive only; existing rows keep their meaning (both overrides null is still a skip). `Down` drops the column. |
 
 > **History note.** The chain was rebuilt from scratch on 2026-08-02. Every prior migration had been
 > scaffolded against SQLite and emitted SQLite type names (`TEXT`, `INTEGER`) plus
@@ -368,7 +369,7 @@ Legacy `PlaidItem`/`PlaidAccount`/`AccountPlaidMapping` tables (in `BudgetApp.Co
 
 UI: Accounts create/edit modal shows APY + posting day for checking/savings, and an "Accrues interest" switch revealing APR, posting day, and promo end for cards. Name cells show an `x% APY` / `x% APR` badge. AllProjections colors Interest rows.
 
-API: `AccountWriteRequest` / `AccountResponse` carry `apy`, `accruesInterest`, `apr`, `interestPostingDay`, `promoAprEndDate` (+ `effectiveInterestPostingDay` on the response). PUT keeps omitted interest fields; PATCH null clears (`accruesInterest: null` is 400). Wrong-type fields are 400. Docs version `2026-12-21.5` (current: `2026-12-21.7`, past-due look-back rows).
+API: `AccountWriteRequest` / `AccountResponse` carry `apy`, `accruesInterest`, `apr`, `interestPostingDay`, `promoAprEndDate` (+ `effectiveInterestPostingDay` on the response). PUT keeps omitted interest fields; PATCH null clears (`accruesInterest: null` is 400). Wrong-type fields are 400. Docs version `2026-12-21.5` (current: `2026-12-21.8`, expense and income occurrence locks).
 
 **LoanAccount : Account**: Principal, payment, and amortization inputs
 - `LoanBalance` (principal owed), `MonthlyPayment`, `InterestRate` (annual percent), `PaymentDay` (1–31), `PaymentAccountId`
@@ -405,9 +406,11 @@ API: `AccountWriteRequest` / `AccountResponse` carry `apy`, `accruesInterest`, `
   - See **Per-Side Amount Lock for Transfer Occurrences** below
 
 **RecurringItemException**: Tracks per-occurrence overrides for recurring items
-- `ItemType` ("Expense" / "Income" / "Transfer") + `ItemId` + `SkipDate` identify the occurrence
-- `AccountId` (nullable): for transfers, identifies which side (FromAccountId / ToAccountId / null = both)
-- `AmountOverride` (decimal?): when null = skip the occurrence; when set = lock the occurrence at this amount
+- `ItemType` ("Expense" / "Income" / "Transfer" / "Loan") + `ItemId` + `SkipDate` identify the occurrence. `SkipDate` is always the **scheduled** day, even when a lock moves the payment day
+- `AccountId` (nullable): for transfers, identifies which side (FromAccountId / ToAccountId / null = both). Expense and Income exceptions are written with null; lookups for them ignore `AccountId` so older rows that carry one still match
+- `AmountOverride` (decimal?): lock the occurrence at this amount
+- `DateOverride` (DateTime?, UTC date at 00:00 like `SkipDate`; Expense and Income only): lock the occurrence onto this payment day
+- `IsSkip` / `IsLock` (computed, EF-ignored): both overrides null = skip; either set = lock
 - `IsActive`: soft-delete flag — deactivated rows are ignored
 - `BudgetPlanId`: plan-scoped, so locks/skips are isolated per plan
 
@@ -507,11 +510,12 @@ Credit card payment transfers project two sides — a debit on the funding accou
 
 Locks reuse the `RecurringItemException` table. An exception with `AmountOverride` set means "use this amount" instead of "skip." See **RecurringItemException** entity above.
 
-| `IsActive` | `AmountOverride` | Meaning |
-|---|---|---|
-| true | null | Skip the occurrence on this side (existing behavior) |
-| true | $X | Lock the occurrence on this side at $X |
-| false | * | Soft-deleted (ignored) |
+| `IsActive` | `AmountOverride` | `DateOverride` | Meaning |
+|---|---|---|---|
+| true | null | null | Skip the occurrence on this side (existing behavior) |
+| true | $X | null | Lock the occurrence on this side at $X |
+| true | any | date | Expense/Income only: lock onto that payment day (and $X when set) |
+| false | * | * | Soft-deleted (ignored) |
 
 Lock and skip are mutually exclusive on the same `(item, date, accountId)` tuple. `SkipProjectedItemAsync` and `LockProjectedAmountAsync` automatically convert between the two if a prior exception exists.
 
@@ -529,15 +533,26 @@ Locked amounts flow into the credit-card running debt/statement simulation: e.g.
 ### Service API
 
 ```csharp
-Task LockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int accountId, decimal amount, string? reason = null);
-Task UnlockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int accountId);
+Task LockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int? accountId, decimal? amount, string? reason = null, DateTime? dateOverride = null);
+Task UnlockProjectedAmountAsync(string itemType, int itemId, DateTime occurrenceDate, int? accountId);
 ```
 
-Both methods are plan-scoped via `IPlanContextService.ActivePlanId`.
+Both methods are plan-scoped via `IPlanContextService.ActivePlanId`. Transfer and Loan locks throw `ArgumentException` without `accountId` or with a `dateOverride`; every lock needs `amount`, `dateOverride`, or both. Skipping a lock clears both overrides.
+
+## Expense and Income Occurrence Locks
+
+One expense or income occurrence can be locked to its actual amount and/or actual payment day (a phone bill once the statement arrives) without changing the recurring item. `BudgetApp.Core/Common/OccurrenceOverrides.Resolve` is the single reader, used by `ProjectionService` and `TransactionMatchService`:
+
+- Scheduled days come from `RecurrenceCalculator.OccurrenceDates` over the window; a lock whose `DateOverride` falls in the window adds its scheduled day even when that day is outside the window (it must still be a real occurrence of the item).
+- A skip on the day wins. Otherwise a lock sets the payment day to `DateOverride ?? scheduled` and the amount to `AmountOverride ?? item amount`. The payment day decides whether the occurrence is in the window at all, so a lock moved before `today - 7` or past the horizon drops out.
+- The projection emits the transaction on the payment day with in-memory `Transaction.ScheduledDate` set when moved. The 7-day past-due buffer, `EffectiveDate`, the walk order, card debt, dynamic payments, interest, summaries, `/balance`, `/overdraft`, `/forecast/overdrafts`, cash flow, and upcoming bills all read that one transaction, so they agree to the cent. Example: scheduled Dec 19 moved to Dec 24 is upcoming on Dec 24; scheduled Dec 25 moved to Dec 19 (today Dec 22) is past due with `EffectiveDate` today.
+- Bank matches key on the scheduled day, so a moved occurrence's match also excludes it.
+
+`ProjectionItem` adds `OriginalDate` (scheduled day when a lock moved the row, else null) and computed `OccurrenceDate` (`OriginalDate ?? Date`), which is what skip, unskip, lock, and unlock must receive. Locked expense and income rows have `IsLocked` and `LockedAmount` (the amount in effect). Migration `AddOccurrenceDateOverride` adds the nullable column. `BudgetPlanService` clone copies it.
 
 ### UI
 
-`AccountDetail.razor` shows a lock icon button next to the existing skip button on Transfer rows. Clicking it opens a modal pre-filled with the row's currently-projected amount (one-click freeze) which the user can edit before confirming. Locked rows display `bi-lock-fill` and a badge in the Amount column; an unlock button appears for already-locked rows. `ProjectionItem.IsLocked` and `ProjectionItem.LockedAmount` are populated by the projection mapper.
+`AccountDetail.razor` shows a lock icon button next to the existing skip button on Expense, Income, Transfer, and Loan rows. Expense and Income lock modals also edit the payment date (sent as `dateOverride` only when it differs from the scheduled day); moved rows show a "moved from MM/dd" badge, and Skip, Lock, and Unlock always send `OccurrenceDate`. Clicking it opens a modal pre-filled with the row's currently-projected amount (one-click freeze) which the user can edit before confirming. Locked rows display `bi-lock-fill` and a badge in the Amount column; an unlock button appears for already-locked rows. `ProjectionItem.IsLocked` and `ProjectionItem.LockedAmount` are populated by the projection mapper.
 
 ## Pantry Tracking & Depletion Projection
 
@@ -876,6 +891,7 @@ public async Task UserCreatesExpenseAndLinksToAccount_ShouldGenerateProjectedTra
 - ✅ Plan Context: State management, plan switching, event notifications
 - ✅ Projection Service: Recurring item-based projections, skip/unskip, account projections, cash flow
 - ✅ Past-due look-back: `ProjectionLedgerConsistencyTests` and `ApiProjectionConsistencyTests` (unmatched expense, income, and both transfer sides as past-due rows on today; manual skip; applied, proposed, rejected, and undone matches; card statement-close boundary; dynamic payment includes a past-due charge; overdraft date never in the past; parity across rows, all-accounts rows, summaries, `/balance`, `/overdraft`, `/forecast/overdrafts`, and `/cash-flow`)
+- ✅ Occurrence locks: `OccurrenceLockProjectionTests` (expense and income amount locks stay in the projection and leave the recurring item alone, date overrides out of and into the 7-day buffer, scheduled day outside the window moved in, moved past the horizon or before the look-back drops out, unlock restores, skip converts a lock, legacy expense rows with an AccountId, argument validation, transfer locks unchanged, dynamic card payoff pays the locked charge and skips one moved past the payment, plan inheritance, rows/summaries/balance/overdraft/cash-flow parity), `OccurrenceLockMatchingTests` (locked amount makes an Exact match, undo restores the scheduled occurrence, locked payment day pulls an out-of-window occurrence into matching, moved-away occurrence not matched, manual link delta), `ApiOccurrenceLockTests` (lock/unlock with amount and `dateOverride`, optional and validated `accountId`, `originalDate`/`occurrenceDate` on rows, summaries/balance/forecast agree, skip by `occurrenceDate`, ProblemDetails validation, docs)
 - ✅ Pantry depletion: decay-from-last-count, run-out dates, standing consumption rates, recount/restock, staleness
 - ✅ Recipes: cost per serving, optional-ingredient exclusion, duplicate ingredient lines, scaling by headcount
 - ✅ Agent API: `BudgetApp.Tests/Api` — missing, invalid, and revoked keys; cookie scheme stays the default; workspace isolation; expense CRUD and plan overlay; checking, credit-card, and loan balance updates; admin, owner, and member key management; a key confined to its workspace; API-key callers cannot create or revoke keys; projection skip/unskip/lock/unlock 404 when the item is missing; `LastUsedAt` written at most once a minute; `GET /api/v1/forecast/overdrafts` (401 without a key, workspace isolation, checking `Overdraft`, card `OverLimit`, no-limit card `tracked: false`, inactive accounts excluded, `atRiskOnly`, `X-Budget-Plan`, `daysAhead` default 180 and 1–3650, amounts equal to `GetAllAccountProjectionSummariesAsync`); bank ingest idempotency and workspace account checks; match/confirm/reject/undo; estimate alias vs fixed/unset amount rules; one-to-one dates; the 25% cap and Fixed auto-update; dry run; `X-Budget-Plan` 400; PATCH partial updates; `GET /api/v1/onboarding` (anonymous JSON and markdown, PathBase, no tenant leak, valid-key `connection` is workspace id and name only, route-catalog completeness both ways, only `/docs` and `/onboarding` are `AllowAnonymous` among `/api/v1` routes other than OpenAPI, API Keys page labels, Start here first, why-use claims, feedback section); `POST/GET /api/v1/feedback` (key required, each type and source, validation, secret rejection, workspace isolation, status filter, 409 duplicate, 429 caps, no PUT/PATCH/DELETE, response omits submitter, key id, and admin note); `/admin/feedback` is `[Authorize(Policy = SystemAdmin)]` and the cross-workspace query lives only in `FeedbackRepository`

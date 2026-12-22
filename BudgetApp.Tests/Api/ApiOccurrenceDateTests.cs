@@ -40,7 +40,10 @@ public class ApiOccurrenceDateTests
 
         await world.PostOk("lock", world.ExpenseBody(world.ExpenseDateOnly, world.CheckingId, 12m));
         await world.PostOk("lock", world.LoanBody(world.LoanDateOnly, world.LoanId, 80m));
-        world.RequireAbsent(await world.Rows(world.CheckingId), "Expense", world.ExpenseId, world.ExpenseDay);
+        var lockedExpense = world.Require(await world.Rows(world.CheckingId), "Expense", world.ExpenseId, world.ExpenseDay);
+        Assert.Equal(-12m, lockedExpense.Amount);
+        Assert.True(lockedExpense.IsLocked);
+        Assert.Equal(12m, lockedExpense.LockedAmount);
         var lockedLoan = world.Require(await world.Rows(world.LoanId), "Loan", world.LoanId, world.LoanDay);
         var lockedPaying = world.Require(await world.Rows(world.CheckingId), "Loan", world.LoanId, world.LoanDay);
         Assert.Equal(80m, lockedLoan.Amount);
