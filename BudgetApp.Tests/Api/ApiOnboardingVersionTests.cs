@@ -104,33 +104,40 @@ public class ApiOnboardingVersionTests
         Assert.Equal(JsonValueKind.Array, latest.GetProperty("newEndpoints").ValueKind);
         Assert.Equal(JsonValueKind.Array, latest.GetProperty("workflowChanges").ValueKind);
         var latestText = latest.GetRawText();
-        Assert.Contains("/api/v1/projections/lock", latestText);
-        Assert.Contains("dateOverride", latestText);
-        Assert.Contains("originalDate", latestText);
-        Assert.Contains("occurrenceDate", latestText);
+        Assert.Contains("DailySimple365", latestText);
+        Assert.Contains("interestMethod", latestText);
+        Assert.Contains("29 February", latestText);
+        Assert.Contains("payoffBalance", latestText);
 
-        var lookbackText = changelog[1].GetRawText();
+        var lockText = changelog[1].GetRawText();
+        Assert.Equal("2026-12-21.8", changelog[1].GetProperty("version").GetString());
+        Assert.Contains("/api/v1/projections/lock", lockText);
+        Assert.Contains("dateOverride", lockText);
+        Assert.Contains("originalDate", lockText);
+        Assert.Contains("occurrenceDate", lockText);
+
+        var lookbackText = changelog[2].GetRawText();
         Assert.Contains("isPastDue", lookbackText);
         Assert.Contains("effectiveDate", lookbackText);
         Assert.Contains("proposed match", lookbackText);
         Assert.Contains("/api/v1/projections/skip", lookbackText);
 
-        var ledgerText = changelog[2].GetRawText();
+        var ledgerText = changelog[3].GetRawText();
         Assert.Contains("/api/v1/projections/summaries", ledgerText);
         Assert.Contains("Initial row dated UTC today", ledgerText);
         Assert.Contains("nextOverdraftDate", ledgerText);
 
-        var interestText = changelog[3].GetRawText();
+        var interestText = changelog[4].GetRawText();
         Assert.Contains("apy", interestText);
         Assert.Contains("accruesInterest", interestText);
         Assert.Contains("Interest", interestText);
 
-        var previousText = changelog[4].GetRawText();
+        var previousText = changelog[5].GetRawText();
         Assert.Contains("days=30", previousText);
         Assert.Contains("effectiveDays", previousText);
         Assert.Contains("startDate", previousText);
 
-        var prior = changelog[8];
+        var prior = changelog[9];
         var priorText = prior.GetRawText();
         Assert.Contains("/api/v1/spend-review", priorText);
         Assert.Contains("/api/v1/spend-review/dismissals", priorText);

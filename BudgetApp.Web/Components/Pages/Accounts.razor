@@ -320,9 +320,10 @@
                                         <label class="form-label">Interest method</label>
                                         <select class="form-select" @bind="loanEdit.InterestMethod">
                                             <option value="">Monthly</option>
-                                            <option value="DailySimple">Daily simple interest</option>
+                                            <option value="DailySimple">Daily simple (actual/actual)</option>
+                                            <option value="DailySimple365">Daily simple (fixed 365)</option>
                                         </select>
-                                        <div class="form-text">Monthly uses APR/12. Daily simple uses APR/365 and the actual days between payments.</div>
+                                        <div class="form-text">Monthly uses APR/12. Daily simple (actual/actual) counts each day as 1/365 or 1/366 of its calendar year, so leap-year days cost slightly less. Daily simple (fixed 365) counts every day as 1/365, including in a leap year. Pick the one your lender's schedule matches.</div>
                                     </div>
                                 </div>
                             </div>
@@ -1025,7 +1026,8 @@
             return;
         var asOf = loan.BalanceAsOfDate ?? DateTime.Today;
         var split = LoanAmortizationCalculator.PrincipalFromPayoff(
-            payoff, loan.InterestRate, loan.PaymentDay, asOf);
+            payoff, loan.InterestRate, loan.PaymentDay, asOf,
+            loan.StartDate, loan.FirstPaymentDate, loan.InterestMethod);
         loan.LoanBalance = split.Principal;
         loan.AccruedInterest = split.Accrued;
         loan.BalanceAsOfDate = asOf;

@@ -192,7 +192,7 @@ public class ApiOccurrenceLockTests
         await using var world = await LockWorld.CreateAsync("lock-docs");
         var docs = await world.Client.GetStringAsync("/api/v1/docs?format=markdown");
 
-        Assert.Equal("2026-12-21.8", ApiVersionInfo.DocsVersion);
+        Assert.Contains(ApiVersionInfo.Changelog, entry => entry.Version == "2026-12-21.8");
         Assert.Contains("dateOverride", docs);
         Assert.Contains("originalDate", docs);
         Assert.Contains("occurrenceDate", docs);

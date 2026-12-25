@@ -790,7 +790,8 @@
                                     <label class="form-label">Interest method</label>
                                     <select class="form-select" @bind="editInterestMethod">
                                         <option value="">Monthly</option>
-                                        <option value="DailySimple">Daily simple interest</option>
+                                        <option value="DailySimple">Daily simple (actual/actual)</option>
+                                        <option value="DailySimple365">Daily simple (fixed 365)</option>
                                     </select>
                                 </div>
                             </div>
@@ -1381,7 +1382,7 @@
             return;
         var asOf = editBalanceAsOf ?? DateTime.Today;
         var split = LoanAmortizationCalculator.PrincipalFromPayoff(
-            payoff, editInterestRate, editPaymentDay, asOf, editStartDate, editFirstPaymentDate);
+            payoff, editInterestRate, editPaymentDay, asOf, editStartDate, editFirstPaymentDate, editInterestMethod);
         editLoanBalance = split.Principal;
         editAccruedInterest = split.Accrued;
         editBalanceAsOf = asOf;

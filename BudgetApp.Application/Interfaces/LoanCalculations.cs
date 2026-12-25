@@ -85,8 +85,21 @@ public static class LoanInterestMethods
     public const string Monthly = "Monthly";
     public const string DailySimple = "DailySimple";
 
+    /// <summary>Daily simple interest on a fixed 365-day year, including in leap years.</summary>
+    public const string DailySimple365 = "DailySimple365";
+
+    public const string AllowedMessage = "Interest method must be Monthly, DailySimple, or DailySimple365.";
+
+    /// <summary>True only for <see cref="DailySimple"/> (actual/actual).</summary>
     public static bool IsDailySimple(string? method) =>
         string.Equals(method?.Trim(), DailySimple, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True only for <see cref="DailySimple365"/> (days / 365).</summary>
+    public static bool IsDailySimple365(string? method) =>
+        string.Equals(method?.Trim(), DailySimple365, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True for any method that accrues interest day by day.</summary>
+    public static bool IsDaily(string? method) => IsDailySimple(method) || IsDailySimple365(method);
 
     public static bool IsAllowed(string? method)
     {
@@ -94,7 +107,7 @@ public static class LoanInterestMethods
             return true;
         var trimmed = method.Trim();
         return string.Equals(trimmed, Monthly, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(trimmed, DailySimple, StringComparison.OrdinalIgnoreCase);
+            || IsDaily(trimmed);
     }
 
     /// <summary>Null or whitespace becomes null. Known names become the canonical spelling. Unknown text is returned trimmed.</summary>
@@ -105,8 +118,10 @@ public static class LoanInterestMethods
         var trimmed = method.Trim();
         if (string.Equals(trimmed, Monthly, StringComparison.OrdinalIgnoreCase))
             return Monthly;
-        if (string.Equals(trimmed, DailySimple, StringComparison.OrdinalIgnoreCase))
+        if (IsDailySimple(trimmed))
             return DailySimple;
+        if (IsDailySimple365(trimmed))
+            return DailySimple365;
         return trimmed;
     }
 }
