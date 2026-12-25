@@ -93,7 +93,7 @@ public sealed class AccountWriteRequest : IValidatableObject
     public decimal? AccruedInterest { get; set; }
     public DateTime? BalanceAsOfDate { get; set; }
 
-    [MaxLength(20)]
+    [MaxLength(32)]
     public string? InterestMethod { get; set; }
 
     /// <summary>Checking/Savings APY as a percent (4.00 = 4.00%). Null on PUT keeps the stored value.</summary>

@@ -64,7 +64,7 @@ public class LoanDailySimple365Tests
 
         Assert.Null(LoanAmortizationCalculator.ValidateAccrual(null, "DailySimple365", null));
         Assert.Equal(
-            "Interest method must be Monthly, DailySimple, or DailySimple365.",
+            "Interest method must be Monthly, DailySimple, DailySimple365, or DailySimpleBusinessDay.",
             LoanAmortizationCalculator.ValidateAccrual(null, "Compound", null));
     }
 

@@ -1,4 +1,5 @@
 using BudgetApp.Application.Interfaces;
+using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
 
 namespace BudgetApp.Application.Services;
@@ -14,13 +15,19 @@ namespace BudgetApp.Application.Services;
 /// calendar year it falls in, and a period that crosses January 1 is split. Principal is payment − interest.
 /// DailySimple365 is the same daily simple interest on a fixed 365-day year: each day is 1/365, including
 /// in a leap year, so no period is split at January 1.
+/// DailySimpleBusinessDay is actual/actual daily simple interest (the DailySimple day count) on payment dates
+/// that move forward to the next US business day (Monday to Friday, not a Federal Reserve bank holiday, see
+/// <see cref="UsBankCalendar"/>). The schedule keeps the nominal payment day each month, so a shift never carries
+/// into the next month. Each period accrues from the previous actual payment date, or the start date, to the
+/// shifted date, and every payment row, the projection, and the next payment date use the shifted date.
 /// The final payment, when payment &gt;= balance + interest, is exactly balance + interest and leaves 0.00.
 /// When a maturity date is set, the payment on that date is the final payment even if it is larger
 /// than the regular payment, and nothing is scheduled after it.
 ///
 /// The next payment is the payment day strictly after as-of, and not before the contractual first
 /// payment. Short months clamp to the last day, and later months return to the real payment day
-/// (31 → Feb 28 → Mar 31). Payments stay on the payment day; weekends are not rolled.
+/// (31 → Feb 28 → Mar 31). Payments stay on the payment day; weekends are not rolled, except for
+/// DailySimpleBusinessDay, which rolls to the next US business day.
 ///
 /// The original schedule's first payment is <c>FirstPaymentDate</c> when set. Otherwise it is the
 /// first payment day at least one full month after <c>StartDate</c>. Daily first-period interest
@@ -202,6 +209,19 @@ public static class LoanAmortizationCalculator
             ? Actual365Fraction(from, to)
             : ActualActualFraction(from, to);
 
+    /// <summary>
+    /// The date money moves for a scheduled payment day. DailySimpleBusinessDay moves a weekend or bank-holiday
+    /// date forward to the next US business day. Every other method pays on the scheduled day.
+    /// </summary>
+    public static DateTime PaymentDateFor(DateTime scheduled, string? interestMethod) =>
+        LoanInterestMethods.ShiftsToBusinessDay(interestMethod)
+            ? UsBankCalendar.OnOrAfterBusinessDay(scheduled)
+            : scheduled.Date;
+
+    /// <summary>True while the actual (shifted) payment date for a scheduled day is after as-of.</summary>
+    public static bool PaymentIsAhead(DateTime scheduled, DateTime asOf, string? interestMethod) =>
+        PaymentDateFor(scheduled, interestMethod) > asOf.Date;
+
     public static LoanAmortizationResult Calculate(
         decimal balance,
         decimal monthlyPayment,
@@ -245,7 +265,7 @@ public static class LoanAmortizationCalculator
 
         remaining -= lump;
         var maturity = maturityDate?.Date;
-        if (maturity is DateTime alreadyDue && alreadyDue <= asOfDate)
+        if (maturity is DateTime alreadyDue && PaymentDateFor(alreadyDue, interestMethod) <= asOfDate)
         {
             return new LoanAmortizationResult
             {
@@ -258,9 +278,20 @@ public static class LoanAmortizationCalculator
         var payment = RoundCents(monthlyPayment + extraMonthly);
         var daily = LoanInterestMethods.IsDaily(interestMethod);
         var monthlyRate = annualInterestRatePercent / 100m / 12m;
+        var shifts = LoanInterestMethods.ShiftsToBusinessDay(interestMethod);
         var nextDate = NextPaymentDate(asOfDate, paymentDay);
+        if (shifts)
+        {
+            // A payment day on or before as-of can still be ahead when it moves to a later business day.
+            var lastScheduled = LastPaymentDate(asOfDate, paymentDay);
+            if (PaymentIsAhead(lastScheduled, asOfDate, interestMethod))
+                nextDate = lastScheduled;
+        }
+
         var contractualFirst = firstPaymentDate?.Date;
-        if (contractualFirst is DateTime firstDue && firstDue > asOfDate && nextDate < firstDue)
+        if (contractualFirst is DateTime firstDue
+            && PaymentIsAhead(firstDue, asOfDate, interestMethod)
+            && nextDate < firstDue)
             nextDate = firstDue;
         if (maturity is DateTime due && nextDate > due)
             nextDate = due;
@@ -275,8 +306,12 @@ public static class LoanAmortizationCalculator
             openingFrom = started.Date;
         }
 
+        if (shifts && !storedAccrual && openingFrom is null)
+            openingFrom = PaymentDateFor(PreviousPaymentDate(nextDate, paymentDay), interestMethod);
+
         var firstInterest = PeriodInterest(
-            remaining, interestMethod, monthlyRate, annualInterestRatePercent, asOfDate, nextDate, paymentDay,
+            remaining, interestMethod, monthlyRate, annualInterestRatePercent, asOfDate,
+            PaymentDateFor(nextDate, interestMethod), paymentDay,
             storedAccrual ? accruedInterest : null,
             storedAccrual ? balanceAsOfDate : null,
             previousPayment: null,
@@ -289,7 +324,7 @@ public static class LoanAmortizationCalculator
             return new LoanAmortizationResult
             {
                 NeverPaysOff = true,
-                NextPaymentDate = nextDate,
+                NextPaymentDate = PaymentDateFor(nextDate, interestMethod),
                 BalanceAfterLumpSum = remaining
             };
         }
@@ -299,22 +334,24 @@ public static class LoanAmortizationCalculator
         var guard = 0;
         var interestExceedsPayment = false;
         DateTime? previousPayment = null;
+        DateTime? previousScheduled = null;
 
         while (remaining > 0m && payments.Count < limit && guard < SafetyCap)
         {
             guard++;
             if (maturity is DateTime stop)
             {
-                if (previousPayment is DateTime prev && prev >= stop)
+                if (previousScheduled is DateTime prev && prev >= stop)
                     break;
                 if (nextDate > stop)
                     nextDate = stop;
             }
 
+            var paymentDate = PaymentDateFor(nextDate, interestMethod);
             var interest = previousPayment == null
                 ? firstInterest
                 : PeriodInterest(
-                    remaining, interestMethod, monthlyRate, annualInterestRatePercent, asOfDate, nextDate, paymentDay,
+                    remaining, interestMethod, monthlyRate, annualInterestRatePercent, asOfDate, paymentDate, paymentDay,
                     accrued: null, accruedAsOf: null, previousPayment);
             var onMaturity = maturity is DateTime finalDue && nextDate == finalDue;
             decimal principal;
@@ -340,7 +377,7 @@ public static class LoanAmortizationCalculator
             payments.Add(new LoanPayment
             {
                 PaymentNumber = payments.Count + 1,
-                PaymentDate = nextDate,
+                PaymentDate = paymentDate,
                 PaymentAmount = actual,
                 InterestPortion = interest,
                 PrincipalPortion = principal,
@@ -350,7 +387,8 @@ public static class LoanAmortizationCalculator
             if (onMaturity)
                 break;
 
-            previousPayment = nextDate;
+            previousPayment = paymentDate;
+            previousScheduled = nextDate;
             nextDate = AddPaymentMonth(nextDate, paymentDay);
         }
 
@@ -552,7 +590,9 @@ public static class LoanAmortizationCalculator
         }
 
         var effectiveFirst = EffectiveFirstPayment(startDate, firstPaymentDate, paymentDay).Date;
-        DateTime? futureFirst = effectiveFirst is DateTime firstDue && firstDue > asOf.Date ? firstDue : null;
+        DateTime? futureFirst = effectiveFirst is DateTime firstDue && PaymentIsAhead(firstDue, asOf, interestMethod)
+            ? firstDue
+            : null;
         var schedule = remaining ?? Calculate(
             loanBalance, monthlyPayment, annualInterestRatePercent, paymentDay, asOf,
             interestMethod: interestMethod, accruedInterest: accruedInterest, balanceAsOfDate: balanceAsOfDate,
@@ -694,7 +734,7 @@ public static class LoanAmortizationCalculator
         }
 
         var asOfDate = asOf.Date;
-        var anchor = AccrualAnchor(asOfDate, paymentDay, startDate, firstPaymentDate);
+        var anchor = AccrualAnchor(asOfDate, paymentDay, startDate, firstPaymentDate, method);
         var fraction = DayCountFraction(anchor, asOfDate, method);
         var estimated = RoundCents(storedPrincipal * (annualInterestRatePercent / 100m) * fraction);
         return new LoanAccrual
@@ -729,7 +769,7 @@ public static class LoanAmortizationCalculator
         if (annualInterestRatePercent <= 0m)
             return (payoff, 0m);
 
-        var fraction = DayCountFraction(AccrualAnchor(asOf, paymentDay, startDate, firstPaymentDate), asOf.Date, interestMethod);
+        var fraction = DayCountFraction(AccrualAnchor(asOf, paymentDay, startDate, firstPaymentDate, interestMethod), asOf.Date, interestMethod);
         var factor = 1m + (annualInterestRatePercent / 100m) * fraction;
         var principal = RoundCents(payoff / factor);
         var accrued = RoundCents(payoff - principal);
@@ -738,15 +778,27 @@ public static class LoanAmortizationCalculator
 
     /// <summary>
     /// Date interest has been accruing toward as-of. Before the first payment that is the start date.
-    /// Afterward it is the most recent payment day on or before as-of.
+    /// Afterward it is the most recent payment day on or before as-of. For DailySimpleBusinessDay that is the most
+    /// recent actual (shifted) payment date on or before as-of, so a payment still waiting on its business day
+    /// is not counted yet.
     /// </summary>
-    public static DateTime AccrualAnchor(DateTime asOf, int paymentDay, DateTime? startDate, DateTime? firstPaymentDate)
+    public static DateTime AccrualAnchor(
+        DateTime asOf,
+        int paymentDay,
+        DateTime? startDate,
+        DateTime? firstPaymentDate,
+        string? interestMethod = null)
     {
         var asOfDate = asOf.Date;
         var first = EffectiveFirstPayment(startDate, firstPaymentDate, paymentDay).Date;
-        if (first is DateTime firstDue && asOfDate < firstDue && startDate is DateTime started)
+        if (first is DateTime firstDue && PaymentIsAhead(firstDue, asOfDate, interestMethod) && startDate is DateTime started)
             return started.Date;
-        return LastPaymentDate(asOfDate, paymentDay);
+
+        var last = LastPaymentDate(asOfDate, paymentDay);
+        var actual = PaymentDateFor(last, interestMethod);
+        return actual <= asOfDate
+            ? actual
+            : PaymentDateFor(PreviousPaymentDate(last, paymentDay), interestMethod);
     }
 
     public static string FormatBalances(decimal principal, decimal accrued, bool estimated, decimal payoff) =>
@@ -783,7 +835,9 @@ public static class LoanAmortizationCalculator
     {
         var asOfDate = asOf.Date;
         var effectiveFirst = EffectiveFirstPayment(startDate, firstPaymentDate, paymentDay).Date;
-        DateTime? futureFirst = effectiveFirst is DateTime firstDue && firstDue > asOfDate ? firstDue : null;
+        DateTime? futureFirst = effectiveFirst is DateTime firstDue && PaymentIsAhead(firstDue, asOfDate, interestMethod)
+            ? firstDue
+            : null;
         var remaining = Calculate(
             principal,
             monthlyPayment,
@@ -815,7 +869,7 @@ public static class LoanAmortizationCalculator
         if (originalAmount is null || startDate is null)
         {
             // A first payment still ahead of as-of means nothing has been paid, even without both original terms.
-            var noPaymentDueYet = effectiveFirst is DateTime due && due > asOfDate;
+            var noPaymentDueYet = effectiveFirst is DateTime due && PaymentIsAhead(due, asOfDate, interestMethod);
             var totalWhenTermsAreMissing = DescribeTotalLifetimeInterest(
                 noPaymentDueYet ? 0m : null,
                 remaining.TotalInterest,
@@ -947,6 +1001,13 @@ public static class LoanAmortizationCalculator
 
         var next = asOfDate.AddMonths(1);
         return DateOn(next.Year, next.Month, day);
+    }
+
+    /// <summary>The scheduled payment day one month before <paramref name="current"/>.</summary>
+    public static DateTime PreviousPaymentDate(DateTime current, int paymentDay)
+    {
+        var previous = current.AddMonths(-1);
+        return DateOn(previous.Year, previous.Month, ClampPaymentDay(paymentDay));
     }
 
     public static DateTime AddPaymentMonth(DateTime current, int paymentDay)

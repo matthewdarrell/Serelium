@@ -792,7 +792,12 @@
                                         <option value="">Monthly</option>
                                         <option value="DailySimple">Daily simple (actual/actual)</option>
                                         <option value="DailySimple365">Daily simple (fixed 365)</option>
+                                        <option value="DailySimpleBusinessDay">Daily Simple — Actual/Actual + US Business Days (SoFi)</option>
                                     </select>
+                                    @if (LoanInterestMethods.ShiftsToBusinessDay(editInterestMethod))
+                                    {
+                                        <div class="form-text">Payments on a weekend or US bank holiday move to the next business day, and interest accrues to that date.</div>
+                                    }
                                 </div>
                             </div>
                             <div class="col-md-6">
