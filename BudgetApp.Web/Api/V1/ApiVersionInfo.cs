@@ -9,7 +9,7 @@ namespace BudgetApp.Web.Api.V1;
 /// </summary>
 public static class ApiVersionInfo
 {
-    public const string DocsVersion = "2026-12-25.1";
+    public const string DocsVersion = "2026-12-25.2";
 
     public const string DocsVersionHeader = "X-Serelium-Docs-Version";
     public const string AppVersionHeader = "X-Serelium-App-Version";
@@ -23,6 +23,19 @@ public static class ApiVersionInfo
     /// <summary>Newest first. The first row is the current docs release.</summary>
     public static IReadOnlyList<DocsChangelogEntry> Changelog { get; } =
     [
+        new()
+        {
+            Version = "2026-12-25.2",
+            Date = "2026-12-25",
+            Summary = "Loans accept interestMethod DailySimpleBusinessDay: actual/actual daily simple interest on payment dates that move to the next US business day (SoFi-style ACH AutoPay). Monthly, DailySimple, and DailySimple365 are unchanged.",
+            NewEndpoints = [],
+            WorkflowChanges =
+            [
+                "interestMethod on POST/PUT/PATCH /api/v1/accounts for a Loan now accepts Monthly, DailySimple, DailySimple365, DailySimpleBusinessDay, or null. DailySimpleBusinessDay counts days like DailySimple (1/365 or 1/366 of the calendar year each day falls in) and moves a scheduled payment that lands on a weekend or a US Federal Reserve bank holiday to the next business day. A Saturday holiday is observed the Friday before and a Sunday holiday the Monday after, so New Year's Day can be observed on 31 December. Any other value is 400.",
+                "For that method the schedule, summary nextPayment and finalPayment, what-if, amortization, past rows, the accrued-interest estimate, the payoffBalance back-out, and the projection all use the shifted date, so they agree. Interest for a period accrues from the previous actual payment date (or startDate) to the shifted date. loanPaymentDay and firstPaymentDate remain the scheduled (contractual) days, and a shift never carries into the next month. Skip and lock a loan payment by its shifted date, which is the row's date.",
+                "To move an existing loan, PATCH interestMethod to DailySimpleBusinessDay and re-send the balance. Existing loans keep their current method and results."
+            ]
+        },
         new()
         {
             Version = "2026-12-25.1",

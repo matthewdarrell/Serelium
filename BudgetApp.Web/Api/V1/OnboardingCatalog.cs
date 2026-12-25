@@ -28,7 +28,7 @@ public static class OnboardingCatalog
         "maturityDate: date? year 1970-2200 (optional; on or after the first payment; the payment on this date is the last one and equals remaining principal plus that period's interest; not a plan-overlay field). " +
         "accruedInterest: decimal? >= 0 (interest already earned on the principal; not a plan-overlay field). " +
         "balanceAsOfDate: date? year 1970-2200 (when accruedInterest was measured; not a plan-overlay field). " +
-        "interestMethod: string? Monthly, DailySimple, or DailySimple365 (null or Monthly = APR/12 each period; DailySimple = actual/actual, each day 1/365 or 1/366 of its calendar year; DailySimple365 = every day 1/365, including in a leap year, for lenders that use a fixed 365-day year; not a plan-overlay field). " +
+        "interestMethod: string? Monthly, DailySimple, DailySimple365, or DailySimpleBusinessDay (null or Monthly = APR/12 each period; DailySimple = actual/actual, each day 1/365 or 1/366 of its calendar year; DailySimple365 = every day 1/365, including in a leap year, for lenders that use a fixed 365-day year; DailySimpleBusinessDay = actual/actual with each payment moved to the next US business day, for SoFi-style ACH AutoPay loans; not a plan-overlay field). " +
         "apy: decimal? 0-100 (Checking or Savings; percent, 4.00 = 4.00% APY; null or 0 earns nothing). " +
         "accruesInterest: bool? (CreditCard; default false = paid in full, no interest even when apr is set). " +
         "apr: decimal? 0-100 (CreditCard; percent, 24.99 = 24.99% APR; used only when accruesInterest is true). " +

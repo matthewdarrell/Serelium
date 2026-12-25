@@ -79,7 +79,7 @@ public class ApiLoanDailySimple365Tests
         });
         Assert.Equal(HttpStatusCode.BadRequest, create.StatusCode);
         Assert.Contains(
-            "Interest method must be Monthly, DailySimple, or DailySimple365.",
+            "Interest method must be Monthly, DailySimple, DailySimple365, or DailySimpleBusinessDay.",
             await create.Content.ReadAsStringAsync());
 
         var loan = await ApiTestUsers.PostAsync<AccountResponse>(client, "/api/v1/accounts", new
@@ -187,15 +187,15 @@ public class ApiLoanDailySimple365Tests
         using var factory = new BudgetApiFactory();
         using var anonymous = ApiTestUsers.Client(factory, null);
 
-        Assert.Equal("2026-12-25.1", ApiVersionInfo.DocsVersion);
-        Assert.Equal("2026-12-25.1", ApiVersionInfo.Changelog[0].Version);
+        Assert.Equal("2026-12-25.2", ApiVersionInfo.DocsVersion);
+        Assert.Equal("2026-12-25.2", ApiVersionInfo.Changelog[0].Version);
 
         var markdown = await anonymous.GetStringAsync("/api/v1/docs?format=markdown");
-        Assert.Contains("docsVersion: 2026-12-25.1", markdown);
+        Assert.Contains("docsVersion: 2026-12-25.2", markdown);
         Assert.Contains("DailySimple365", markdown);
         Assert.Contains("every day is 1/365, including in a leap year", markdown);
         Assert.Contains("DailySimple is actual/actual", markdown);
-        Assert.Contains("interestMethod is Monthly, DailySimple, DailySimple365, or null", markdown);
+        Assert.Contains("interestMethod is Monthly, DailySimple, DailySimple365, DailySimpleBusinessDay, or null", markdown);
         Assert.Contains("days / 365 for DailySimple365", markdown);
 
         Assert.Contains(

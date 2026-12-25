@@ -88,7 +88,15 @@ public static class LoanInterestMethods
     /// <summary>Daily simple interest on a fixed 365-day year, including in leap years.</summary>
     public const string DailySimple365 = "DailySimple365";
 
-    public const string AllowedMessage = "Interest method must be Monthly, DailySimple, or DailySimple365.";
+    /// <summary>
+    /// Actual/actual daily simple interest (the same day count as <see cref="DailySimple"/>) on a schedule whose
+    /// payment dates move to the next US business day when the scheduled day is a weekend or a Federal Reserve
+    /// bank holiday. Interest accrues to the shifted date. Built for SoFi-style ACH AutoPay loans.
+    /// </summary>
+    public const string DailySimpleBusinessDay = "DailySimpleBusinessDay";
+
+    public const string AllowedMessage =
+        "Interest method must be Monthly, DailySimple, DailySimple365, or DailySimpleBusinessDay.";
 
     /// <summary>True only for <see cref="DailySimple"/> (actual/actual).</summary>
     public static bool IsDailySimple(string? method) =>
@@ -98,8 +106,16 @@ public static class LoanInterestMethods
     public static bool IsDailySimple365(string? method) =>
         string.Equals(method?.Trim(), DailySimple365, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>True only for <see cref="DailySimpleBusinessDay"/> (actual/actual, payments on US business days).</summary>
+    public static bool IsDailySimpleBusinessDay(string? method) =>
+        string.Equals(method?.Trim(), DailySimpleBusinessDay, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>True for any method that accrues interest day by day.</summary>
-    public static bool IsDaily(string? method) => IsDailySimple(method) || IsDailySimple365(method);
+    public static bool IsDaily(string? method) =>
+        IsDailySimple(method) || IsDailySimple365(method) || IsDailySimpleBusinessDay(method);
+
+    /// <summary>True when scheduled payment dates move to the next US business day.</summary>
+    public static bool ShiftsToBusinessDay(string? method) => IsDailySimpleBusinessDay(method);
 
     public static bool IsAllowed(string? method)
     {
@@ -122,6 +138,8 @@ public static class LoanInterestMethods
             return DailySimple;
         if (IsDailySimple365(trimmed))
             return DailySimple365;
+        if (IsDailySimpleBusinessDay(trimmed))
+            return DailySimpleBusinessDay;
         return trimmed;
     }
 }

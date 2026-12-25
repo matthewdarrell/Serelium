@@ -373,7 +373,7 @@ public class LoanService : ILoanService
     {
         var first = LoanAmortizationCalculator.EffectiveFirstPayment(
             loan.StartDate, loan.FirstPaymentDate, loan.PaymentDay).Date;
-        if (first is DateTime due && due > asOf.Date)
+        if (first is DateTime due && LoanAmortizationCalculator.PaymentIsAhead(due, asOf, loan.InterestMethod))
             return new ScheduleAnchors(due, loan.StartDate);
         return new ScheduleAnchors(null, null);
     }

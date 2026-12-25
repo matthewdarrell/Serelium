@@ -99,7 +99,7 @@ Budget plans are **overlays** on the real budget, not copies. A plan stores only
 
 ### Loan amortization and what-if planning
 
-- **Three interest methods:** `Monthly` (APR/12 per period), `DailySimple` (actual/actual simple interest, 1/365 or 1/366 per day, split across a January 1 boundary), and `DailySimple365` (daily simple interest on a fixed 365-day year, so a leap year costs the same per day).
+- **Four interest methods:** `Monthly` (APR/12 per period), `DailySimple` (actual/actual simple interest, 1/365 or 1/366 per day, split across a January 1 boundary), and `DailySimple365` (daily simple interest on a fixed 365-day year, so a leap year costs the same per day), and `DailySimpleBusinessDay` (the `DailySimple` day count on payment dates that move to the next US business day, for SoFi-style ACH AutoPay loans).
 - **Contract terms:** original amount, start date, first payment date, maturity date (with a final payment of remaining principal plus interest), accrued interest, and balance as-of date.
 - **Payoff-aware syncing:** `PUT /api/v1/accounts/{id}/balance` accepts `payoffBalance` (principal plus accrued interest, as a bank feed reports it) and backs out principal, or `loanBalance` for principal only.
 - **Summaries and schedules:** `GET /api/v1/loans/{id}/summary` and `/schedule` return principal, accrued interest, payoff balance, next and final payment, remaining and past schedule rows, a history comparison of expected vs. actual principal, and total lifetime interest.

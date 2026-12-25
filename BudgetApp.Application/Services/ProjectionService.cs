@@ -672,7 +672,10 @@ public class ProjectionService : IProjectionService
         {
             var first = LoanAmortizationCalculator.EffectiveFirstPayment(
                 loan.StartDate, loan.FirstPaymentDate, loan.PaymentDay).Date;
-            DateTime? futureFirst = first is DateTime due && due > loanAsOf ? due : null;
+            DateTime? futureFirst = first is DateTime due
+                && LoanAmortizationCalculator.PaymentIsAhead(due, loanAsOf, loan.InterestMethod)
+                ? due
+                : null;
             var schedule = LoanAmortizationCalculator.Calculate(
                 loan.LoanBalance,
                 loan.MonthlyPayment,
