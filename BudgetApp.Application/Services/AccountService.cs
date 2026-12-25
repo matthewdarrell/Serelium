@@ -125,7 +125,7 @@ public class AccountService : IAccountService
     }
 
     /// <summary>
-    /// Sets principal by backing daily simple interest out of a payoff balance.
+    /// Sets principal by backing simple interest out of a payoff balance, counting days the way the loan's interest method does.
     /// Stores the accrued interest and the as-of date. Balance becomes the negated principal.
     /// </summary>
     public async Task<Account?> UpdateLoanFromPayoffAsync(int accountId, decimal payoffBalance, DateTime asOf)
@@ -137,7 +137,8 @@ public class AccountService : IAccountService
             throw new InvalidOperationException("Account is not a loan.");
 
         var (principal, accrued) = LoanAmortizationCalculator.PrincipalFromPayoff(
-            payoffBalance, loan.InterestRate, loan.PaymentDay, asOf, loan.StartDate, loan.FirstPaymentDate);
+            payoffBalance, loan.InterestRate, loan.PaymentDay, asOf, loan.StartDate, loan.FirstPaymentDate,
+            loan.InterestMethod);
         loan.LoanBalance = principal;
         loan.AccruedInterest = accrued;
         loan.BalanceAsOfDate = DateTime.SpecifyKind(asOf.Date, DateTimeKind.Utc);

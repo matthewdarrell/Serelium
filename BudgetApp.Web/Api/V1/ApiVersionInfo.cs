@@ -9,7 +9,7 @@ namespace BudgetApp.Web.Api.V1;
 /// </summary>
 public static class ApiVersionInfo
 {
-    public const string DocsVersion = "2026-12-21.8";
+    public const string DocsVersion = "2026-12-25.1";
 
     public const string DocsVersionHeader = "X-Serelium-Docs-Version";
     public const string AppVersionHeader = "X-Serelium-App-Version";
@@ -23,6 +23,19 @@ public static class ApiVersionInfo
     /// <summary>Newest first. The first row is the current docs release.</summary>
     public static IReadOnlyList<DocsChangelogEntry> Changelog { get; } =
     [
+        new()
+        {
+            Version = "2026-12-25.1",
+            Date = "2026-12-25",
+            Summary = "Loans accept interestMethod DailySimple365: daily simple interest on a fixed 365-day year. DailySimple (actual/actual) and Monthly (APR/12) are unchanged.",
+            NewEndpoints = [],
+            WorkflowChanges =
+            [
+                "interestMethod on POST/PUT/PATCH /api/v1/accounts for a Loan now accepts Monthly, DailySimple, DailySimple365, or null. DailySimple365 counts every day as 1/365, including 29 February, and never splits a period at January 1. Use it when a lender's schedule does not count leap-year days differently; DailySimple counts each day as 1/365 or 1/366 of its calendar year. Any other value is 400.",
+                "Loan schedule, summary, what-if, amortization, projections, the accrued-interest estimate, and the payoffBalance back-out on PUT /api/v1/accounts/{id}/balance all use the loan's day count, so they agree. The payoff back-out for a Monthly or null loan stays actual/actual.",
+                "To move an existing loan, PATCH interestMethod to DailySimple365 and re-send the balance. Existing loans keep their current method and results."
+            ]
+        },
         new()
         {
             Version = "2026-12-21.8",

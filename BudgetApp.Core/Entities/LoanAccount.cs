@@ -47,7 +47,8 @@ public class LoanAccount : Account
 
     /// <summary>
     /// Null or "Monthly" uses APR/12 each period. "DailySimple" uses actual/actual simple interest
-    /// (each day counts as 1/365 or 1/366 of the calendar year it falls in).
+    /// (each day counts as 1/365 or 1/366 of the calendar year it falls in). "DailySimple365" uses
+    /// simple interest on a fixed 365-day year (each day is 1/365, including in a leap year).
     /// Not a plan-overlay field.
     /// </summary>
     public string? InterestMethod { get; set; }

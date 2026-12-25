@@ -141,7 +141,7 @@ public sealed class AccountWriteRequest : IValidatableObject
         if (AccruedInterest is < 0)
             yield return new ValidationResult("Accrued interest cannot be negative.", [nameof(AccruedInterest)]);
         if (!BudgetApp.Application.Interfaces.LoanInterestMethods.IsAllowed(InterestMethod))
-            yield return new ValidationResult("Interest method must be Monthly or DailySimple.", [nameof(InterestMethod)]);
+            yield return new ValidationResult(BudgetApp.Application.Interfaces.LoanInterestMethods.AllowedMessage, [nameof(InterestMethod)]);
         if (BalanceAsOfDate is DateTime asOf && (asOf.Year < 1970 || asOf.Year > 2200))
             yield return new ValidationResult("Balance as-of date must be between 1970 and 2200.", [nameof(BalanceAsOfDate)]);
     }

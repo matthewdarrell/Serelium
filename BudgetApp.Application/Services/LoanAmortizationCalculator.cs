@@ -12,6 +12,8 @@ namespace BudgetApp.Application.Services;
 /// Monthly (null or "Monthly") uses APR / 100 / 12. Interest is round(balance * rate, 2).
 /// DailySimple uses actual/actual simple interest: each day counts as 1/365 or 1/366 of the
 /// calendar year it falls in, and a period that crosses January 1 is split. Principal is payment − interest.
+/// DailySimple365 is the same daily simple interest on a fixed 365-day year: each day is 1/365, including
+/// in a leap year, so no period is split at January 1.
 /// The final payment, when payment &gt;= balance + interest, is exactly balance + interest and leaves 0.00.
 /// When a maturity date is set, the payment on that date is the final payment even if it is larger
 /// than the regular payment, and nothing is scheduled after it.
@@ -87,7 +89,7 @@ public static class LoanAmortizationCalculator
         if (accruedInterest is < 0)
             return "Accrued interest cannot be negative.";
         if (!LoanInterestMethods.IsAllowed(interestMethod))
-            return "Interest method must be Monthly or DailySimple.";
+            return LoanInterestMethods.AllowedMessage;
         if (balanceAsOfDate is DateTime asOf && (asOf.Year < 1970 || asOf.Year > 2200))
             return "Balance as-of date must be between 1970 and 2200.";
         return null;
@@ -177,6 +179,29 @@ public static class LoanAmortizationCalculator
         return fraction;
     }
 
+    /// <summary>
+    /// Fixed 365-day year fraction. Every day is 1/365, including 29 February.
+    /// </summary>
+    public static decimal Actual365Fraction(DateTime from, DateTime to)
+    {
+        var start = from.Date;
+        var end = to.Date;
+        if (end <= start)
+            return 0m;
+
+        return (end - start).Days / 365m;
+    }
+
+    /// <summary>
+    /// The one place a daily interest method turns a date span into a year fraction.
+    /// DailySimple365 is days / 365. Every other method (DailySimple, Monthly, null) is actual/actual,
+    /// which is also what payoff back-out has always used for a Monthly loan.
+    /// </summary>
+    public static decimal DayCountFraction(DateTime from, DateTime to, string? interestMethod) =>
+        LoanInterestMethods.IsDailySimple365(interestMethod)
+            ? Actual365Fraction(from, to)
+            : ActualActualFraction(from, to);
+
     public static LoanAmortizationResult Calculate(
         decimal balance,
         decimal monthlyPayment,
@@ -231,7 +256,7 @@ public static class LoanAmortizationCalculator
         }
 
         var payment = RoundCents(monthlyPayment + extraMonthly);
-        var daily = LoanInterestMethods.IsDailySimple(interestMethod);
+        var daily = LoanInterestMethods.IsDaily(interestMethod);
         var monthlyRate = annualInterestRatePercent / 100m / 12m;
         var nextDate = NextPaymentDate(asOfDate, paymentDay);
         var contractualFirst = firstPaymentDate?.Date;
@@ -251,7 +276,7 @@ public static class LoanAmortizationCalculator
         }
 
         var firstInterest = PeriodInterest(
-            remaining, daily, monthlyRate, annualInterestRatePercent, asOfDate, nextDate, paymentDay,
+            remaining, interestMethod, monthlyRate, annualInterestRatePercent, asOfDate, nextDate, paymentDay,
             storedAccrual ? accruedInterest : null,
             storedAccrual ? balanceAsOfDate : null,
             previousPayment: null,
@@ -289,7 +314,7 @@ public static class LoanAmortizationCalculator
             var interest = previousPayment == null
                 ? firstInterest
                 : PeriodInterest(
-                    remaining, daily, monthlyRate, annualInterestRatePercent, asOfDate, nextDate, paymentDay,
+                    remaining, interestMethod, monthlyRate, annualInterestRatePercent, asOfDate, nextDate, paymentDay,
                     accrued: null, accruedAsOf: null, previousPayment);
             var onMaturity = maturity is DateTime finalDue && nextDate == finalDue;
             decimal principal;
@@ -544,10 +569,10 @@ public static class LoanAmortizationCalculator
         }
         else if (schedule.NeverPaysOff)
         {
-            var interest = LoanInterestMethods.IsDailySimple(interestMethod)
+            var interest = LoanInterestMethods.IsDaily(interestMethod)
                 ? PeriodInterest(
                     Math.Max(0, schedule.BalanceAfterLumpSum),
-                    daily: true,
+                    interestMethod,
                     monthlyRate: 0m,
                     annualPercent: annualInterestRatePercent,
                     asOf.Date,
@@ -641,7 +666,7 @@ public static class LoanAmortizationCalculator
     {
         var storedPrincipal = RoundCents(principal);
         var method = LoanInterestMethods.Canonical(interestMethod);
-        var daily = LoanInterestMethods.IsDailySimple(method);
+        var daily = LoanInterestMethods.IsDaily(method);
         if (accruedInterest is decimal stored && balanceAsOfDate is DateTime storedAsOf)
         {
             var accrued = RoundCents(stored);
@@ -670,7 +695,7 @@ public static class LoanAmortizationCalculator
 
         var asOfDate = asOf.Date;
         var anchor = AccrualAnchor(asOfDate, paymentDay, startDate, firstPaymentDate);
-        var fraction = ActualActualFraction(anchor, asOfDate);
+        var fraction = DayCountFraction(anchor, asOfDate, method);
         var estimated = RoundCents(storedPrincipal * (annualInterestRatePercent / 100m) * fraction);
         return new LoanAccrual
         {
@@ -684,8 +709,9 @@ public static class LoanAmortizationCalculator
     }
 
     /// <summary>
-    /// Backs principal out of a payoff balance using actual/actual simple interest since the last payment day
+    /// Backs principal out of a payoff balance using simple interest since the last payment day
     /// (or the start date, when as-of is still before the first payment).
+    /// DailySimple365 counts days / 365. Every other method counts actual/actual.
     /// APR 0 leaves principal equal to the payoff. Used for every interest method.
     /// </summary>
     public static (decimal Principal, decimal Accrued) PrincipalFromPayoff(
@@ -694,7 +720,8 @@ public static class LoanAmortizationCalculator
         int paymentDay,
         DateTime asOf,
         DateTime? startDate = null,
-        DateTime? firstPaymentDate = null)
+        DateTime? firstPaymentDate = null,
+        string? interestMethod = null)
     {
         var payoff = RoundCents(payoffBalance);
         if (payoff < 0)
@@ -702,7 +729,7 @@ public static class LoanAmortizationCalculator
         if (annualInterestRatePercent <= 0m)
             return (payoff, 0m);
 
-        var fraction = ActualActualFraction(AccrualAnchor(asOf, paymentDay, startDate, firstPaymentDate), asOf.Date);
+        var fraction = DayCountFraction(AccrualAnchor(asOf, paymentDay, startDate, firstPaymentDate), asOf.Date, interestMethod);
         var factor = 1m + (annualInterestRatePercent / 100m) * fraction;
         var principal = RoundCents(payoff / factor);
         var accrued = RoundCents(payoff - principal);
@@ -965,7 +992,7 @@ public static class LoanAmortizationCalculator
 
     private static decimal PeriodInterest(
         decimal principal,
-        bool daily,
+        string? interestMethod,
         decimal monthlyRate,
         decimal annualPercent,
         DateTime asOf,
@@ -976,23 +1003,24 @@ public static class LoanAmortizationCalculator
         DateTime? previousPayment,
         DateTime? accrualStart = null)
     {
-        if (!daily)
+        if (!LoanInterestMethods.IsDaily(interestMethod))
             return RoundCents(principal * monthlyRate);
 
         if (previousPayment is DateTime previous)
-            return InterestForSpan(principal, annualPercent, previous, paymentDate);
+            return InterestForSpan(principal, annualPercent, previous, paymentDate, interestMethod);
 
         if (accrued is decimal stored && accruedAsOf is DateTime from)
-            return RoundCents(stored + principal * (annualPercent / 100m) * ActualActualFraction(from, paymentDate));
+            return RoundCents(stored + principal * (annualPercent / 100m) * DayCountFraction(from, paymentDate, interestMethod));
 
         if (accrualStart is DateTime started)
-            return InterestForSpan(principal, annualPercent, started, paymentDate);
+            return InterestForSpan(principal, annualPercent, started, paymentDate, interestMethod);
 
-        return InterestForSpan(principal, annualPercent, LastPaymentDate(asOf, paymentDay), paymentDate);
+        return InterestForSpan(principal, annualPercent, LastPaymentDate(asOf, paymentDay), paymentDate, interestMethod);
     }
 
-    private static decimal InterestForSpan(decimal principal, decimal annualPercent, DateTime from, DateTime to) =>
-        RoundCents(principal * (annualPercent / 100m) * ActualActualFraction(from, to));
+    private static decimal InterestForSpan(
+        decimal principal, decimal annualPercent, DateTime from, DateTime to, string? interestMethod) =>
+        RoundCents(principal * (annualPercent / 100m) * DayCountFraction(from, to, interestMethod));
 
     private static LoanPayment CopyPayment(LoanPayment payment, bool isPast, bool isNext) => new()
     {
