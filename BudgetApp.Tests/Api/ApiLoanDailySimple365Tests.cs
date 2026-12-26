@@ -187,11 +187,10 @@ public class ApiLoanDailySimple365Tests
         using var factory = new BudgetApiFactory();
         using var anonymous = ApiTestUsers.Client(factory, null);
 
-        Assert.Equal("2026-12-25.2", ApiVersionInfo.DocsVersion);
-        Assert.Equal("2026-12-25.2", ApiVersionInfo.Changelog[0].Version);
+        Assert.Contains(ApiVersionInfo.Changelog, e => e.Version == "2026-12-25.2");
 
         var markdown = await anonymous.GetStringAsync("/api/v1/docs?format=markdown");
-        Assert.Contains("docsVersion: 2026-12-25.2", markdown);
+        Assert.Contains($"docsVersion: {ApiVersionInfo.DocsVersion}", markdown);
         Assert.Contains("DailySimple365", markdown);
         Assert.Contains("every day is 1/365, including in a leap year", markdown);
         Assert.Contains("DailySimple is actual/actual", markdown);

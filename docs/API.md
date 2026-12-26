@@ -392,7 +392,7 @@ Caps, enforced in `FeedbackService` from rows already stored for the workspace (
 | POST | `/api/v1/projections/unskip` | Same `occurrenceDate` rules and the same 404 rule. |
 | POST | `/api/v1/projections/lock` | `{ itemType, itemId, occurrenceDate, accountId?, amount?, dateOverride?, reason? }`. Expense/Income: `amount` and/or `dateOverride` (`YYYY-MM-DD`), `accountId` optional (must be the item's own account when sent). Transfer/Loan: `accountId` and `amount` required, `dateOverride` is 400. `amount` > 0. A loan lock replaces both sides and does not re-amortize later payments. 404 if the item is missing, checked before those fields. |
 | POST | `/api/v1/projections/unlock` | Same `occurrenceDate` rules (the scheduled day). `accountId` required for Transfer/Loan, optional for Expense/Income. Restores the scheduled amount and day. Same 404 rule. |
-| GET | `/api/v1/analysis` | Monthly-normalized breakdown. |
+| GET | `/api/v1/analysis` | Monthly-normalized breakdown. Includes active loan payments (`itemType` `Loan`) and omits items past their `endDate`. |
 | POST | `/api/v1/bank-transactions/ingest` | Idempotent upsert, max 1000. Pending rows are stored and never matched. |
 | GET | `/api/v1/bank-transactions/categories` | Real budget only. Deduplicated category and merchant audit. Default window last 90 days. `days` 1–730, or `startDate`/`endDate` (`from`/`to` aliases). `includeExcluded` default false. |
 | GET | `/api/v1/bank-transactions` | Newest first. `from`, `to`, `accountId`, `pending`, `matched`, optional `category`, `merchant`, `offset`. `limit` default 200, max 1000. Includes the active match. |

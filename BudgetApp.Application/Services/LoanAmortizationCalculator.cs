@@ -972,13 +972,18 @@ public static class LoanAmortizationCalculator
     }
 
     /// <summary>
-    /// Category for projected loan payments. Prefers an active category named Loan, Loans, or Debt.
+    /// Category names that hold loan payments, in preference order. Analysis and projections both read this list.
+    /// </summary>
+    public static readonly IReadOnlyList<string> LoanCategoryNames = new[] { "Loan Repayment", "Loan", "Loans", "Debt" };
+
+    /// <summary>
+    /// Category for projected loan payments. Prefers an active category named Loan Repayment, Loan, Loans, or Debt.
     /// Otherwise Uncategorized. Otherwise 0. Never hardcodes 1. Projected rows are not saved.
     /// </summary>
     public static int ResolveCategoryId(IEnumerable<Category> categories)
     {
         var list = categories as IList<Category> ?? categories.ToList();
-        foreach (var name in new[] { "Loan", "Loans", "Debt" })
+        foreach (var name in LoanCategoryNames)
         {
             var match = list.FirstOrDefault(c => c.IsActive && NameIs(c, name))
                 ?? list.FirstOrDefault(c => NameIs(c, name));
@@ -1115,6 +1120,8 @@ public static class LoanAmortizationCalculator
         return new DateTime(year, month, day);
     }
 
-    private static bool NameIs(Category category, string name) =>
+    public static bool CategoryNameIs(Category category, string name) =>
         string.Equals(category.Name?.Trim(), name, StringComparison.OrdinalIgnoreCase);
+
+    private static bool NameIs(Category category, string name) => CategoryNameIs(category, name);
 }

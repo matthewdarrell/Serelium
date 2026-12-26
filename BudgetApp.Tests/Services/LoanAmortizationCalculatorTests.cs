@@ -320,15 +320,19 @@ public class LoanAmortizationCalculatorTests
     }
 
     [Fact]
-    public void ResolveCategoryId_PrefersLoanThenUncategorizedThenZero()
+    public void ResolveCategoryId_PrefersLoanRepaymentThenLoanThenUncategorizedThenZero()
     {
         var categories = new List<Category>
         {
             new() { Id = 1, Name = "Groceries", IsActive = true },
             new() { Id = 2, Name = "Debt", IsActive = false },
-            new() { Id = 3, Name = "Loan", IsActive = true }
+            new() { Id = 3, Name = "Loan", IsActive = true },
+            new() { Id = 4, Name = "loan repayment", IsActive = true }
         };
 
+        Assert.Equal(4, LoanAmortizationCalculator.ResolveCategoryId(categories));
+
+        categories.RemoveAt(3);
         Assert.Equal(3, LoanAmortizationCalculator.ResolveCategoryId(categories));
 
         categories[2].IsActive = false;

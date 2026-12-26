@@ -9,7 +9,7 @@ namespace BudgetApp.Web.Api.V1;
 /// </summary>
 public static class ApiVersionInfo
 {
-    public const string DocsVersion = "2026-12-25.2";
+    public const string DocsVersion = "2026-12-26.1";
 
     public const string DocsVersionHeader = "X-Serelium-Docs-Version";
     public const string AppVersionHeader = "X-Serelium-App-Version";
@@ -23,6 +23,20 @@ public static class ApiVersionInfo
     /// <summary>Newest first. The first row is the current docs release.</summary>
     public static IReadOnlyList<DocsChangelogEntry> Changelog { get; } =
     [
+        new()
+        {
+            Version = "2026-12-26.1",
+            Date = "2026-12-26",
+            Summary = "GET /api/v1/analysis now includes active loan payments under their loan category and leaves out expenses, incomes, and transfers whose endDate has passed.",
+            NewEndpoints = [],
+            WorkflowChanges =
+            [
+                "Each active loan (isActive, loanBalance > 0, monthlyPayment > 0, and no maturityDate before today) is one analysis item with itemType Loan, id set to the loan account id, description \"Loan payment\", and monthlyAmount equal to monthlyPayment (originalFrequency Monthly). It appears even when the loan has no paymentAccountId. In a plan the overlay applies, so a plan's monthlyPayment or isActive override and plan-only loans are reflected.",
+                "The loan sits in the first active category named Loan Repayment, Loan, Loans, or Debt (case-insensitive, in that order) under that category's type. With none of those, analysis uses a synthetic Fixed category named Loan Repayment with categoryId 0. Loan projection rows use the same category order.",
+                "A transfer whose toAccountId is an included loan is left out of analysis so the payment is not counted twice. Do not also keep the loan payment as an expense.",
+                "Expenses, incomes, and transfers whose endDate is before today (UTC) no longer appear in analysis or its totals. An item ending today or later, or with no endDate, still appears. Items with a future startDate and one-time items are unchanged."
+            ]
+        },
         new()
         {
             Version = "2026-12-25.2",

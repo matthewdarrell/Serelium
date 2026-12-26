@@ -1,3 +1,4 @@
+using BudgetApp.Application.DTOs;
 using BudgetApp.Application.Services;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Enums;
@@ -38,9 +39,9 @@ public class BudgetAnalysisServiceTests : IDisposable
         _expenseService = new ExpenseService(_unitOfWork, _planContext, _overlay);
         _incomeService = new IncomeService(_unitOfWork, _planContext, _overlay);
         _transferService = new TransferService(_unitOfWork, _planContext, _overlay);
-        _analysisService = new BudgetAnalysisService(_expenseService, _incomeService, _transferService);
         _categoryService = new CategoryService(_unitOfWork, _planContext);
         _accountService = new AccountService(_unitOfWork, _planContext, _overlay);
+        _analysisService = new BudgetAnalysisService(_expenseService, _incomeService, _transferService, _accountService, _categoryService);
     }
 
     private void SwitchToPlan(int? planId, string name = "Plan")
@@ -259,7 +260,9 @@ public class BudgetAnalysisServiceTests : IDisposable
         var expenseService = new ExpenseService(new UnitOfWork(new BudgetDbContext(BuildOptions())), planContext, overlay);
         var incomeService = new IncomeService(new UnitOfWork(new BudgetDbContext(BuildOptions())), planContext, overlay);
         var transferService = new TransferService(new UnitOfWork(new BudgetDbContext(BuildOptions())), planContext, overlay);
-        var analysisService = new BudgetAnalysisService(expenseService, incomeService, transferService);
+        var accountService = new AccountService(new UnitOfWork(new BudgetDbContext(BuildOptions())), planContext, overlay);
+        var categoryService = new CategoryService(new UnitOfWork(new BudgetDbContext(BuildOptions())), planContext);
+        var analysisService = new BudgetAnalysisService(expenseService, incomeService, transferService, accountService, categoryService);
 
         // Act
         var analysis = await analysisService.GetBudgetAnalysisAsync();
@@ -682,6 +685,328 @@ public class BudgetAnalysisServiceTests : IDisposable
         SwitchToPlan(null);
         var realAnalysis = await _analysisService.GetBudgetAnalysisAsync();
         Assert.Equal(0m, realAnalysis.TotalMonthlyIncome);
+    }
+
+    #endregion
+
+    #region Loans and ended items
+
+    private async Task<LoanAccount> CreateLoanAsync(
+        string name = "SoFi Personal Loan",
+        decimal balance = 49000m,
+        decimal payment = 1076m,
+        bool isActive = true,
+        int? paymentAccountId = null,
+        DateTime? maturityDate = null)
+    {
+        var loan = new LoanAccount
+        {
+            Name = name,
+            LoanBalance = balance,
+            Balance = -balance,
+            MonthlyPayment = payment,
+            InterestRate = 8m,
+            PaymentDay = 15,
+            PaymentAccountId = paymentAccountId,
+            MaturityDate = maturityDate,
+            IsActive = true
+        };
+        var created = (LoanAccount)await _accountService.CreateAccountAsync(loan);
+        if (!isActive)
+        {
+            created.IsActive = false;
+            await _accountService.UpdateAccountAsync(created);
+        }
+        return created;
+    }
+
+    private static List<BudgetItemDto> AllItems(BudgetAnalysisDto analysis) =>
+        analysis.Sections.SelectMany(s => s.Categories).SelectMany(c => c.Items).ToList();
+
+    [Fact]
+    public async Task UserViewsAnalysis_ActiveLoan_AppearsUnderLoanRepaymentCategoryInFixed()
+    {
+        var account = await CreateAccountAsync();
+        var loanCategory = await CreateCategoryAsync("Loan Repayment", CategoryType.Fixed);
+        var loan = await CreateLoanAsync(paymentAccountId: account.Id);
+        var income = await CreateCategoryAsync("Salary", CategoryType.Income);
+        await CreateIncomeAsync(income.Id, account.Id, "Paycheck", 10760m);
+
+        var analysis = await _analysisService.GetBudgetAnalysisAsync();
+
+        var section = analysis.Sections.Single(s => s.Type == CategoryType.Fixed);
+        var group = Assert.Single(section.Categories);
+        Assert.Equal(loanCategory.Id, group.CategoryId);
+        Assert.Equal("Loan Repayment", group.CategoryName);
+        var item = Assert.Single(group.Items);
+        Assert.Equal(loan.Id, item.Id);
+        Assert.Equal("SoFi Personal Loan", item.Name);
+        Assert.Equal("Loan payment", item.Description);
+        Assert.Equal(1076m, item.OriginalAmount);
+        Assert.Equal("Monthly", item.OriginalFrequency);
+        Assert.Null(item.FrequencyInterval);
+        Assert.Equal(1076m, item.MonthlyAmount);
+        Assert.Equal("Loan", item.ItemType);
+        Assert.Equal(1076m, analysis.TotalMonthlyAllocated);
+        Assert.Equal(10m, item.PercentageOfIncome);
+    }
+
+    [Fact]
+    public async Task UserViewsAnalysis_LoanWithoutPaymentAccount_IsStillIncluded()
+    {
+        await CreateLoanAsync(paymentAccountId: null);
+
+        var analysis = await _analysisService.GetBudgetAnalysisAsync();
+
+        var item = Assert.Single(AllItems(analysis));
+        Assert.Equal("Loan", item.ItemType);
+        Assert.Equal(1076m, analysis.TotalMonthlyAllocated);
+    }
+
+    [Theory]
+    [InlineData(false, 49000, 1076)]
+    [InlineData(true, 0, 1076)]
+    [InlineData(true, 49000, 0)]
+    public async Task UserViewsAnalysis_InactiveZeroBalanceOrZeroPaymentLoan_IsExcluded(bool isActive, double balance, double payment)
+    {
+        await CreateLoanAsync(balance: (decimal)balance, payment: (decimal)payment, isActive: isActive);
+
+        var analysis = await _analysisService.GetBudgetAnalysisAsync();
+
+        Assert.Empty(analysis.Sections);
+        Assert.Equal(0m, analysis.TotalMonthlyAllocated);
+    }
+
+    [Fact]
+    public async Task UserViewsAnalysis_LoanMaturityBoundaries_OnlyPastMaturityIsExcluded()
+    {
+        var today = DateTime.UtcNow.Date;
+        await CreateLoanAsync("Matured", maturityDate: today.AddDays(-1));
+        await CreateLoanAsync("Matures Today", maturityDate: today);
+        await CreateLoanAsync("Matures Later", maturityDate: today.AddYears(1));
+        await CreateLoanAsync("No Maturity", maturityDate: null);
+
+        var analysis = await _analysisService.GetBudgetAnalysisAsync();
+
+        var names = AllItems(analysis).Select(i => i.Name).OrderBy(n => n).ToList();
+        Assert.Equal(new[] { "Matures Later", "Matures Today", "No Maturity" }, names);
+    }
+
+    [Theory]
+    [InlineData("Loan Repayment", "Loan", "Loans", "Debt", "Loan Repayment")]
+    [InlineData("loan", "Loans", "Debt", null, "loan")]
+    [InlineData("LOANS", "Debt", null, null, "LOANS")]
+    [InlineData("Debt", null, null, null, "Debt")]
+    public async Task UserViewsAnalysis_LoanCategory_FollowsNamePreference(string a, string? b, string? c, string? d, string expectedName)
+    {
+        foreach (var name in new[] { d, c, b, a })
+        {
+            if (name != null)
+                await CreateCategoryAsync(name, CategoryType.Fixed);
+        }
+        await CreateLoanAsync();
+
+        var analysis = await _analysisService.GetBudgetAnalysisAsync();
+
+        var group = analysis.Sections.Single().Categories.Single();
+        Assert.Equal(expectedName, group.CategoryName);
+    }
+
+    [Fact]
+    public async Task UserViewsAnalysis_InactiveLoanRepaymentCategory_IsSkippedForNextName()
+    {
+        var inactive = await CreateCategoryAsync("Loan Repayment", CategoryType.Fixed);
+        inactive.IsActive = false;
+        await _categoryService.UpdateCategoryAsync(inactive);
+        await CreateCategoryAsync("Debt", CategoryType.Fixed);
+        await CreateLoanAsync();
+
+        var analysis = await _analysisService.GetBudgetAnalysisAsync();
+
+        Assert.Equal("Debt", analysis.Sections.Single().Categories.Single().CategoryName);
+    }
+
+    [Fact]
+    public async Task UserViewsAnalysis_NoLoanCategory_UsesSyntheticFixedLoanRepayment()
+    {
+        await CreateCategoryAsync("Housing", CategoryType.Fixed);
+        await CreateLoanAsync();
+
+        var analysis = await _analysisService.GetBudgetAnalysisAsync();
+
+        var section = analysis.Sections.Single(s => s.Type == CategoryType.Fixed);
+        var group = Assert.Single(section.Categories);
+        Assert.Equal(0, group.CategoryId);
+        Assert.Equal("Loan Repayment", group.CategoryName);
+        Assert.Equal(1076m, group.CategoryTotal);
+    }
+
+    [Fact]
+    public async Task UserViewsAnalysis_TransferIntoActiveLoan_IsNotDoubleCounted()
+    {
+        var checking = await CreateAccountAsync();
+        var savings = await CreateAccountAsync("Savings");
+        var loanCategory = await CreateCategoryAsync("Loan Repayment", CategoryType.Fixed);
+        var transferCategory = await CreateCategoryAsync("Savings Transfer", CategoryType.Savings);
+        var loan = await CreateLoanAsync(paymentAccountId: checking.Id);
+        await CreateTransferAsync(loanCategory.Id, checking.Id, loan.Id, "Pay SoFi", 1076m);
+        await CreateTransferAsync(transferCategory.Id, checking.Id, savings.Id, "Save", 200m);
+
+        var analysis = await _analysisService.GetBudgetAnalysisAsync();
+
+        var items = AllItems(analysis);
+        Assert.DoesNotContain(items, i => i.Name == "Pay SoFi");
+        Assert.Contains(items, i => i.Name == "Save");
+        Assert.Equal(1276m, analysis.TotalMonthlyAllocated);
+    }
+
+    [Fact]
+    public async Task UserViewsAnalysis_TransferIntoExcludedLoan_StillCounts()
+    {
+        var checking = await CreateAccountAsync();
+        var category = await CreateCategoryAsync("Loan Repayment", CategoryType.Fixed);
+        var paidOff = await CreateLoanAsync("Paid Off", balance: 0m);
+        await CreateTransferAsync(category.Id, checking.Id, paidOff.Id, "Final payment", 300m);
+
+        var analysis = await _analysisService.GetBudgetAnalysisAsync();
+
+        Assert.Contains(AllItems(analysis), i => i.Name == "Final payment");
+    }
+
+    [Fact]
+    public async Task UserViewsAnalysis_PlanOverridesLoanPayment_PlanAndRealDiffer()
+    {
+        await CreateLoanAsync();
+        var plan = await CreatePlanAsync();
+
+        SwitchToPlan(plan.Id);
+        var planLoan = (await _accountService.GetAllAccountsAsync()).OfType<LoanAccount>().Single();
+        planLoan.MonthlyPayment = 1500m;
+        await _accountService.UpdateAccountAsync(planLoan);
+
+        var planAnalysis = await _analysisService.GetBudgetAnalysisAsync();
+        Assert.Equal(1500m, planAnalysis.TotalMonthlyAllocated);
+
+        SwitchToPlan(null);
+        var realAnalysis = await _analysisService.GetBudgetAnalysisAsync();
+        Assert.Equal(1076m, realAnalysis.TotalMonthlyAllocated);
+    }
+
+    [Fact]
+    public async Task UserViewsAnalysis_PlanDeactivatesLoan_PlanExcludesItAndRealKeepsIt()
+    {
+        await CreateLoanAsync();
+        var plan = await CreatePlanAsync();
+
+        SwitchToPlan(plan.Id);
+        var planLoan = (await _accountService.GetAllAccountsAsync()).OfType<LoanAccount>().Single();
+        planLoan.IsActive = false;
+        await _accountService.UpdateAccountAsync(planLoan);
+
+        Assert.Empty((await _analysisService.GetBudgetAnalysisAsync()).Sections);
+
+        SwitchToPlan(null);
+        Assert.Equal(1076m, (await _analysisService.GetBudgetAnalysisAsync()).TotalMonthlyAllocated);
+    }
+
+    [Fact]
+    public async Task UserViewsAnalysis_PlanOnlyLoan_AppearsOnlyInThatPlan()
+    {
+        var plan = await CreatePlanAsync();
+
+        SwitchToPlan(plan.Id);
+        await CreateLoanAsync("Plan Loan", payment: 400m);
+
+        var planAnalysis = await _analysisService.GetBudgetAnalysisAsync();
+        Assert.Contains(AllItems(planAnalysis), i => i.Name == "Plan Loan");
+        Assert.Equal(400m, planAnalysis.TotalMonthlyAllocated);
+
+        SwitchToPlan(null);
+        var realAnalysis = await _analysisService.GetBudgetAnalysisAsync();
+        Assert.Empty(realAnalysis.Sections);
+    }
+
+    [Fact]
+    public async Task UserViewsAnalysis_ItemsPastEndDate_AreExcludedUntilTheEndDateHasPassed()
+    {
+        var today = DateTime.UtcNow.Date;
+        var account = await CreateAccountAsync();
+        var fixedCat = await CreateCategoryAsync("Housing", CategoryType.Fixed);
+        var incomeCat = await CreateCategoryAsync("Salary", CategoryType.Income);
+
+        async Task AddExpense(string name, DateTime? end)
+        {
+            await _unitOfWork.Expenses.AddAsync(new Expense
+            {
+                Name = name, Amount = 10m, CategoryId = fixedCat.Id, PaymentAccountId = account.Id,
+                StartDate = today.AddYears(-1), EndDate = end, Frequency = "Monthly", IsActive = true
+            });
+            await _unitOfWork.SaveChangesAsync();
+        }
+
+        async Task AddIncome(string name, DateTime? end)
+        {
+            await _unitOfWork.Incomes.AddAsync(new Income
+            {
+                Name = name, Amount = 100m, CategoryId = incomeCat.Id, DepositAccountId = account.Id,
+                StartDate = today.AddYears(-1), EndDate = end, Frequency = "Monthly", IsActive = true
+            });
+            await _unitOfWork.SaveChangesAsync();
+        }
+
+        async Task AddTransfer(string name, DateTime? end)
+        {
+            await _unitOfWork.Transfers.AddAsync(new Transfer
+            {
+                Name = name, Amount = 20m, CategoryId = fixedCat.Id, FromAccountId = account.Id,
+                StartDate = today.AddYears(-1), EndDate = end, Frequency = "Monthly", IsActive = true
+            });
+            await _unitOfWork.SaveChangesAsync();
+        }
+
+        await AddExpense("Expense Yesterday", today.AddDays(-1));
+        await AddExpense("Expense Today", today);
+        await AddExpense("Expense Future", today.AddDays(30));
+        await AddExpense("Expense Open", null);
+        await AddIncome("Income Yesterday", today.AddDays(-1));
+        await AddIncome("Income Today", today);
+        await AddIncome("Income Open", null);
+        await AddTransfer("Transfer Yesterday", today.AddDays(-1));
+        await AddTransfer("Transfer Today", today);
+        await AddTransfer("Transfer Future", today.AddDays(30));
+
+        var analysis = await _analysisService.GetBudgetAnalysisAsync();
+
+        var names = AllItems(analysis).Select(i => i.Name).OrderBy(n => n).ToList();
+        Assert.Equal(new[]
+        {
+            "Expense Future", "Expense Open", "Expense Today",
+            "Income Open", "Income Today",
+            "Transfer Future", "Transfer Today"
+        }, names);
+        Assert.Equal(200m, analysis.TotalMonthlyIncome);
+    }
+
+    [Fact]
+    public async Task UserViewsAnalysis_FutureStartAndOneTimeItems_AreStillIncluded()
+    {
+        var account = await CreateAccountAsync();
+        var fixedCat = await CreateCategoryAsync("Housing", CategoryType.Fixed);
+        await _unitOfWork.Expenses.AddAsync(new Expense
+        {
+            Name = "Starts Next Month", Amount = 50m, CategoryId = fixedCat.Id, PaymentAccountId = account.Id,
+            StartDate = DateTime.UtcNow.Date.AddDays(40), Frequency = "Monthly", IsActive = true
+        });
+        await _unitOfWork.Expenses.AddAsync(new Expense
+        {
+            Name = "One Time", Amount = 75m, CategoryId = fixedCat.Id, PaymentAccountId = account.Id,
+            StartDate = DateTime.UtcNow.Date, Frequency = string.Empty, IsActive = true
+        });
+        await _unitOfWork.SaveChangesAsync();
+
+        var analysis = await _analysisService.GetBudgetAnalysisAsync();
+
+        Assert.Equal(125m, analysis.TotalMonthlyAllocated);
     }
 
     #endregion
