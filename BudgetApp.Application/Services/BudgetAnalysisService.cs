@@ -11,48 +11,77 @@ public class BudgetAnalysisService : IBudgetAnalysisService
     private readonly IExpenseService _expenseService;
     private readonly IIncomeService _incomeService;
     private readonly ITransferService _transferService;
+    private readonly IAccountService _accountService;
+    private readonly ICategoryService _categoryService;
 
     public BudgetAnalysisService(
         IExpenseService expenseService,
         IIncomeService incomeService,
-        ITransferService transferService)
+        ITransferService transferService,
+        IAccountService accountService,
+        ICategoryService categoryService)
     {
         _expenseService = expenseService;
         _incomeService = incomeService;
         _transferService = transferService;
+        _accountService = accountService;
+        _categoryService = categoryService;
     }
 
     public async Task<BudgetAnalysisDto> GetBudgetAnalysisAsync()
     {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
         // Load via overlay-aware services so plan-context overrides and tombstones apply.
+        // Items whose EndDate is before today are no longer part of the monthly budget.
         var expenses = (await _expenseService.GetAllExpensesAsync())
-            .Where(e => e.IsActive)
+            .Where(e => SpendReviewRules.IsCurrent(e, today))
             .ToList();
 
         var incomes = (await _incomeService.GetAllIncomesAsync())
-            .Where(i => i.IsActive)
+            .Where(i => SpendReviewRules.IsCurrent(i, today))
             .ToList();
 
+        var loans = (await _accountService.GetActiveAccountsAsync())
+            .OfType<LoanAccount>()
+            .Where(l => l.IsActive
+                && l.LoanBalance > 0
+                && l.MonthlyPayment > 0
+                && !SpendReviewRules.HasEnded(l.MaturityDate, today))
+            .ToList();
+
+        // A transfer into an included loan is that loan's payment, which is already counted below.
+        var loanIds = loans.Select(l => l.Id).ToHashSet();
         var transfers = (await _transferService.GetAllTransfersAsync())
-            .Where(t => t.IsActive)
+            .Where(t => SpendReviewRules.IsCurrent(t, today))
+            .Where(t => !(t.ToAccountId is int toId && loanIds.Contains(toId)))
             .ToList();
 
         // Combine all items into a single list with their category type
-        var allItems = new List<(Category? Category, string Name, string? Description, decimal Amount, string Frequency, int? FrequencyInterval, string ItemType)>();
+        var allItems = new List<(Category? Category, int Id, string Name, string? Description, decimal Amount, string Frequency, int? FrequencyInterval, string ItemType)>();
 
         foreach (var expense in expenses)
         {
-            allItems.Add((expense.Category, expense.Name, expense.Description, expense.Amount, expense.Frequency, expense.FrequencyInterval, "Expense"));
+            allItems.Add((expense.Category, 0, expense.Name, expense.Description, expense.Amount, expense.Frequency, expense.FrequencyInterval, "Expense"));
         }
 
         foreach (var income in incomes)
         {
-            allItems.Add((income.Category, income.Name, income.Description, income.Amount, income.Frequency, income.FrequencyInterval, "Income"));
+            allItems.Add((income.Category, 0, income.Name, income.Description, income.Amount, income.Frequency, income.FrequencyInterval, "Income"));
         }
 
         foreach (var transfer in transfers)
         {
-            allItems.Add((transfer.Category, transfer.Name, transfer.Description, transfer.Amount, transfer.Frequency, transfer.FrequencyInterval, "Transfer"));
+            allItems.Add((transfer.Category, 0, transfer.Name, transfer.Description, transfer.Amount, transfer.Frequency, transfer.FrequencyInterval, "Transfer"));
+        }
+
+        if (loans.Count > 0)
+        {
+            var loanCategory = await ResolveLoanCategoryAsync();
+            foreach (var loan in loans)
+            {
+                allItems.Add((loanCategory, loan.Id, loan.Name, LoanDescription, loan.MonthlyPayment, "Monthly", null, "Loan"));
+            }
         }
 
         // Calculate total monthly income (items with Income category type, excluding Exempt)
@@ -97,7 +126,7 @@ public class BudgetAnalysisService : IBudgetAnalysisService
                             var monthly = NormalizeToMonthly(i.Amount, i.Frequency, i.FrequencyInterval);
                             return new BudgetItemDto
                             {
-                                Id = 0, // We don't track IDs in this simplified view
+                                Id = i.Id, // Loans carry the account id; other items are not tracked in this simplified view
                                 Name = i.Name,
                                 Description = i.Description,
                                 OriginalAmount = i.Amount,
@@ -144,6 +173,28 @@ public class BudgetAnalysisService : IBudgetAnalysisService
             TotalMonthlyAllocated = totalMonthlyAllocated,
             RemainingIncome = totalMonthlyIncome - totalMonthlyAllocated,
             TotalPercentageAllocated = totalPercentageAllocated
+        };
+    }
+
+    private const string LoanDescription = "Loan payment";
+
+    private async Task<Category> ResolveLoanCategoryAsync()
+    {
+        var categories = (await _categoryService.GetActiveCategoriesAsync()).ToList();
+        foreach (var name in LoanAmortizationCalculator.LoanCategoryNames)
+        {
+            var match = categories.FirstOrDefault(c => LoanAmortizationCalculator.CategoryNameIs(c, name));
+            if (match != null)
+                return match;
+        }
+
+        return new Category
+        {
+            Id = 0,
+            Name = LoanAmortizationCalculator.LoanCategoryNames[0],
+            Type = CategoryType.Fixed,
+            Color = string.Empty,
+            IsActive = true
         };
     }
 

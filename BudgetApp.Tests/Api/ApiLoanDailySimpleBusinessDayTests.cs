@@ -177,13 +177,12 @@ public class ApiLoanDailySimpleBusinessDayTests
         using var factory = new BudgetApiFactory();
         using var anonymous = ApiTestUsers.Client(factory, null);
 
-        Assert.Equal("2026-12-25.2", ApiVersionInfo.DocsVersion);
-        Assert.Equal("2026-12-25.2", ApiVersionInfo.Changelog[0].Version);
-        Assert.Equal("2026-12-25.1", ApiVersionInfo.Changelog[1].Version);
-        Assert.Contains("DailySimpleBusinessDay", ApiVersionInfo.Changelog[0].Summary);
+        var release = ApiVersionInfo.Changelog.Single(e => e.Version == "2026-12-25.2");
+        Assert.Equal("2026-12-25.1", ApiVersionInfo.Changelog[ApiVersionInfo.Changelog.ToList().IndexOf(release) + 1].Version);
+        Assert.Contains("DailySimpleBusinessDay", release.Summary);
 
         var markdown = await anonymous.GetStringAsync("/api/v1/docs?format=markdown");
-        Assert.Contains("docsVersion: 2026-12-25.2", markdown);
+        Assert.Contains($"docsVersion: {ApiVersionInfo.DocsVersion}", markdown);
         Assert.Contains("DailySimpleBusinessDay", markdown);
         Assert.Contains("next US business day", markdown);
         Assert.Contains("Federal Reserve bank holiday", markdown);

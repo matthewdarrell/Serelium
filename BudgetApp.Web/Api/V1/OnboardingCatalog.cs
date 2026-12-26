@@ -345,7 +345,7 @@ public static class OnboardingCatalog
                 "none",
                 "200 { asOf, daysAhead, atRiskCount, accounts[] }. Each account has accountId, name, type, currentBalance, creditLimit, availableCredit, willOverdraft, firstOverdraftDate, firstOverdraftAmount, worstOverdraftDate, worstOverdraftAmount, projectedBalance, tracked, riskKind (Overdraft|OverLimit|null)."),
             R("GET", "/analysis",
-                "Monthly-normalized budget breakdown for the active plan or the real budget.",
+                "Monthly-normalized budget breakdown for the active plan or the real budget. Includes active loan payments (itemType Loan, in the Loan Repayment, Loan, Loans, or Debt category, else a synthetic Fixed Loan Repayment category) and omits expenses, incomes, and transfers whose endDate has passed. A transfer into an included loan is left out so the payment counts once.",
                 "none",
                 "none",
                 "200 analysis."),
