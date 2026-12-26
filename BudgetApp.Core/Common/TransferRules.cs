@@ -13,4 +13,37 @@ public static class TransferRules
     /// so the destination has to be a <see cref="CreditCardAccount"/>.
     /// </summary>
     public static bool IsValidDynamicTarget(Account? toAccount) => toAccount is CreditCardAccount;
+
+    /// <summary>
+    /// A credit-card payment is a transfer whose destination is a <see cref="CreditCardAccount"/>.
+    /// Bank transfers are every other transfer, including those with no To account.
+    /// </summary>
+    public static bool IsCreditCardPayment(Account? toAccount) => toAccount is CreditCardAccount;
+
+    /// <summary>
+    /// Resolves the destination account from the hydrated navigation, then from a lookup list.
+    /// </summary>
+    public static Account? ResolveToAccount(Transfer transfer, IEnumerable<Account>? accounts = null)
+    {
+        if (transfer.ToAccount != null)
+            return transfer.ToAccount;
+        if (transfer.ToAccountId is int toId)
+            return accounts?.FirstOrDefault(a => a.Id == toId);
+        return null;
+    }
+
+    /// <summary>
+    /// Resolves the source account from the hydrated navigation, then from a lookup list.
+    /// </summary>
+    public static Account? ResolveFromAccount(Transfer transfer, IEnumerable<Account>? accounts = null)
+    {
+        if (transfer.FromAccount != null)
+            return transfer.FromAccount;
+        if (transfer.FromAccountId is int fromId)
+            return accounts?.FirstOrDefault(a => a.Id == fromId);
+        return null;
+    }
+
+    public static bool IsCreditCardPayment(Transfer transfer, IEnumerable<Account>? accounts = null) =>
+        IsCreditCardPayment(ResolveToAccount(transfer, accounts));
 }

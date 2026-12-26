@@ -21,8 +21,11 @@
                 <h1>Transfers</h1>
                 <div class="page-header-actions">
                     <WriteGate>
-                        <button class="btn btn-primary" @onclick="ShowAddTransferModal">
+                        <button class="btn btn-primary" @onclick="ShowAddBankTransferModal">
                             <i class="bi bi-plus-circle"></i> Add Transfer
+                        </button>
+                        <button class="btn btn-outline-primary" @onclick="ShowAddCardPaymentModal">
+                            <i class="bi bi-credit-card"></i> Add Card Payment
                         </button>
                         <button class="btn btn-outline-danger" @onclick="ShowDeleteAllModal">
                             <i class="bi bi-trash"></i> Delete All
@@ -47,23 +50,91 @@
                     </div>
                 </div>
             }
-            else if (!transfers.Any())
-            {
-                <div class="alert alert-info">
-                    <i class="bi bi-info-circle"></i> No transfers found. Add your first transfer to get started.
-                </div>
-            }
             else
             {
-                <div class="row">
+                <div class="row mb-4">
                     <div class="col-12">
                         <div class="card">
+                            <div class="card-header bg-primary text-white">
+                                <div class="page-header mb-0">
+                                    <h4 class="mb-0">
+                                        <i class="bi bi-arrow-left-right"></i> Bank Transfers
+                                        <span class="badge bg-light text-dark ms-2">@filteredBankTransfers.Count</span>
+                                    </h4>
+                                    <div class="page-header-actions">
+                                        <WriteGate>
+                                            <button class="btn btn-sm btn-light" @onclick="ShowAddBankTransferModal">
+                                                <i class="bi bi-plus-circle"></i> Add Bank Transfer
+                                            </button>
+                                        </WriteGate>
+                                    </div>
+                                </div>
+                            </div>
                             <div class="card-body">
-                                <DataTable TItem="Transfer"
-                                          Items="@filteredTransfers"
-                                          Columns="@GetTransferColumns()"
-                                          GroupByColumnName="@currentGroupByColumn"
-                                          OnTableAction="@HandleTableAction" />
+                                @if (!filteredBankTransfers.Any())
+                                {
+                                    <p class="text-muted mb-0">No bank transfers. Checking ↔ savings and other non-card destinations show up here.</p>
+                                }
+                                else
+                                {
+                                    <div class="hide-mobile">
+                                        <DataTable TItem="Transfer"
+                                                  Items="@filteredBankTransfers"
+                                                  Columns="@GetBankTransferColumns()"
+                                                  GroupByColumnName="@bankGroupByColumn"
+                                                  OnTableAction="@HandleBankTableAction" />
+                                    </div>
+                                    <div class="show-mobile">
+                                        @foreach (var transfer in filteredBankTransfers)
+                                        {
+                                            @RenderTransferCard(transfer, cardPayment: false)
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row mb-4">
+                    <div class="col-12">
+                        <div class="card">
+                            <div class="card-header bg-warning">
+                                <div class="page-header mb-0">
+                                    <h4 class="mb-0">
+                                        <i class="bi bi-credit-card"></i> Credit Card Payments
+                                        <span class="badge bg-light text-dark ms-2">@filteredCardPayments.Count</span>
+                                    </h4>
+                                    <div class="page-header-actions">
+                                        <WriteGate>
+                                            <button class="btn btn-sm btn-dark" @onclick="ShowAddCardPaymentModal">
+                                                <i class="bi bi-plus-circle"></i> Add Card Payment
+                                            </button>
+                                        </WriteGate>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="card-body">
+                                @if (!filteredCardPayments.Any())
+                                {
+                                    <p class="text-muted mb-0">No credit card payments. Recurring transfers whose To account is a credit card show up here.</p>
+                                }
+                                else
+                                {
+                                    <div class="hide-mobile">
+                                        <DataTable TItem="Transfer"
+                                                  Items="@filteredCardPayments"
+                                                  Columns="@GetCardPaymentColumns()"
+                                                  GroupByColumnName="@cardGroupByColumn"
+                                                  OnTableAction="@HandleCardTableAction" />
+                                    </div>
+                                    <div class="show-mobile">
+                                        @foreach (var transfer in filteredCardPayments)
+                                        {
+                                            @RenderTransferCard(transfer, cardPayment: true)
+                                        }
+                                    </div>
+                                }
                             </div>
                         </div>
                     </div>
@@ -73,220 +144,16 @@
     </div>
 </div>
 
-<!-- Add/Edit Transfer Modal -->
-@if (showTransferModal)
-{
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">@(editingTransfer?.Id > 0 ? "Edit Transfer" : "Add New Transfer")</h5>
-                    <button type="button" class="btn-close" @onclick="HideTransferModal"></button>
-                </div>
-                <div class="modal-body">
-                    @if (!string.IsNullOrEmpty(saveErrorMessage))
-                    {
-                        <div class="alert alert-danger" role="alert">
-                            @saveErrorMessage
-                        </div>
-                    }
-                    <form>
-                        <div class="row">
-                            <div class="col-md-6">
-                                <div class="mb-3">
-                                    <label class="form-label">Name *</label>
-                                    <input type="text" class="form-control" @bind="editingTransfer.Name" required />
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <div class="mb-3">
-                                    <label class="form-label">Amount *</label>
-                                    <input type="number" step="0.01" class="form-control" @bind="editingTransfer.Amount" required />
-                                </div>
-                            </div>
-                        </div>
-                        <div class="row">
-                            <div class="col-md-12">
-                                <div class="mb-3">
-                                    <label class="form-label">Category *</label>
-                                    <select class="form-select" @bind="editingTransfer.CategoryId" required>
-                                        <option value="0">-- Select Category --</option>
-                                        @if (categories != null)
-                                        {
-                                            @foreach (var category in categories)
-                                            {
-                                                <option value="@category.Id">@category.Name</option>
-                                            }
-                                        }
-                                    </select>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="row">
-                            <div class="col-md-6">
-                                <div class="mb-3">
-                                    <label class="form-label">From Account</label>
-                                    <select class="form-select" @bind="editingTransfer.FromAccountId">
-                                        <option value="">Select source account (optional)</option>
-                                        @if (accounts != null)
-                                        {
-                                            @foreach (var account in accounts)
-                                            {
-                                                <option value="@account.Id">@account.Name</option>
-                                            }
-                                        }
-                                    </select>
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <div class="mb-3">
-                                    <label class="form-label">To Account</label>
-                                    <select class="form-select" @bind="editingTransfer.ToAccountId">
-                                        <option value="">Select destination account (optional)</option>
-                                        @if (accounts != null)
-                                        {
-                                            @foreach (var account in accounts)
-                                            {
-                                                <option value="@account.Id">@account.Name</option>
-                                            }
-                                        }
-                                    </select>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="row">
-                            <div class="col-md-6">
-                                <div class="mb-3">
-                                    <label class="form-label">Start Date *</label>
-                                    <input type="date" class="form-control" @bind="editingTransfer.StartDate" required />
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <div class="mb-3">
-                                    <label class="form-label">End Date</label>
-                                    <input type="date" class="form-control" @bind="editingTransfer.EndDate" />
-                                    <div class="form-text">Leave blank for ongoing transfers</div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="row">
-                            <div class="col-md-6">
-                                <div class="mb-3">
-                                    <label class="form-label">Frequency</label>
-                                    <select class="form-select" @bind="TransferFrequencySelect">
-                                        <option value="">One-time</option>
-                                        <option value="Monthly">Monthly</option>
-                                        <option value="Weekly">Weekly</option>
-                                        <option value="Biweekly">Biweekly</option>
-                                        <option value="Quarterly">Quarterly</option>
-                                        <option value="Yearly">Yearly</option>
-                                        <option value="__custom">Custom…</option>
-                                    </select>
-                                    @if (customFrequency)
-                                    {
-                                        <div class="input-group mt-2">
-                                            <span class="input-group-text">Every</span>
-                                            <input type="number" min="1" class="form-control" style="max-width: 90px"
-                                                   @bind="editingTransfer.FrequencyInterval" />
-                                            <select class="form-select" @bind="editingTransfer.Frequency">
-                                                <option value="Daily">Days</option>
-                                                <option value="Weekly">Weeks</option>
-                                                <option value="Monthly">Months</option>
-                                                <option value="Yearly">Years</option>
-                                            </select>
-                                        </div>
-                                    }
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <div class="mb-3">
-                                    <label class="form-label">Description</label>
-                                    <textarea class="form-control" rows="2" @bind="editingTransfer.Description"></textarea>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="row">
-                            <div class="col-md-6">
-                                <div class="form-check mb-3">
-                                    <input class="form-check-input" type="checkbox" @bind="editingTransfer.IsAutoPay" />
-                                    <label class="form-check-label">Auto Pay</label>
-                                    <div class="form-text">Automatically deducted/deposited vs manual action required</div>
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <div class="form-check mb-3">
-                                    <input class="form-check-input" type="checkbox" @bind="editingTransfer.IsActive" />
-                                    <label class="form-check-label">Active</label>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="row">
-                            <div class="col-12">
-                                <div class="card bg-light mb-3">
-                                    <div class="card-body">
-                                        <div class="form-check mb-3">
-                                            <input class="form-check-input" type="checkbox" @bind="editingTransfer.UseDynamicAmount"
-                                                   disabled="@(!ToAccountIsCreditCard && !editingTransfer.UseDynamicAmount)" />
-                                            <label class="form-check-label">
-                                                <strong>Use Dynamic Amount</strong>
-                                            </label>
-                                            <div class="form-text">Calculate transfer amount based on a credit card's balance (e.g., pay off the card). Requires a credit card as the To Account.</div>
-                                            @if (!ToAccountIsCreditCard)
-                                            {
-                                                <div class="form-text text-danger">
-                                                    @(editingTransfer.UseDynamicAmount
-                                                        ? "The To Account is not a credit card. Pick a credit card or turn this off."
-                                                        : "Select a credit card as the To Account to enable this.")
-                                                </div>
-                                            }
-                                        </div>
-                                        @if (editingTransfer.UseDynamicAmount)
-                                        {
-                                            <div class="mb-3">
-                                                <label class="form-label">Balance Type</label>
-                                                <div class="form-check">
-                                                    <input class="form-check-input" type="radio" name="dynamicAmountType"
-                                                           checked="@(editingTransfer.DynamicAmountType == "StatementBalance")"
-                                                           @onchange='() => editingTransfer.DynamicAmountType = "StatementBalance"' />
-                                                    <label class="form-check-label">
-                                                        Statement Balance
-                                                    </label>
-                                                    <div class="form-text">Pay balance from most recent statement close (typical autopay)</div>
-                                                </div>
-                                                <div class="form-check">
-                                                    <input class="form-check-input" type="radio" name="dynamicAmountType"
-                                                           checked="@(editingTransfer.DynamicAmountType == "CurrentBalance")"
-                                                           @onchange='() => editingTransfer.DynamicAmountType = "CurrentBalance"' />
-                                                    <label class="form-check-label">
-                                                        Current Balance
-                                                    </label>
-                                                    <div class="form-text">Pay full current balance (manual payoff)</div>
-                                                </div>
-                                            </div>
-                                            <div class="alert alert-info mb-0">
-                                                <small>
-                                                    <i class="bi bi-info-circle"></i>
-                                                    The amount will be calculated automatically based on the To Account's projected balance at the transfer date.
-                                                    The static amount field above will be ignored.
-                                                </small>
-                                            </div>
-                                        }
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </form>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" @onclick="HideTransferModal">Cancel</button>
-                    <button type="button" class="btn btn-primary" @onclick="SaveTransfer">
-                        @(editingTransfer?.Id > 0 ? "Update" : "Add") Transfer
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-}
+<TransferEditorModal Visible="showTransferModal"
+                     Transfer="editingTransfer"
+                     Accounts="accounts"
+                     Categories="categories"
+                     CardPaymentOnly="editingCardPayment"
+                     BankTransferOnly="editingBankTransfer"
+                     Title="@transferModalTitle"
+                     ErrorMessage="@saveErrorMessage"
+                     OnCancel="HideTransferModal"
+                     OnSave="SaveTransfer" />
 
 <!-- Delete Confirmation Modal -->
 @if (showDeleteModal)
@@ -347,69 +214,29 @@
     private List<Transfer>? transfers;
     private List<Account>? accounts;
     private List<Category>? categories;
-    private List<Transfer> filteredTransfers = new();
+    private List<Transfer> filteredBankTransfers = new();
+    private List<Transfer> filteredCardPayments = new();
 
-    // Modal states
     private bool showTransferModal = false;
     private bool showDeleteModal = false;
     private bool showDeleteAllModal = false;
+    private bool editingCardPayment;
+    private bool editingBankTransfer;
+    private string? transferModalTitle;
     private string? saveErrorMessage;
     private string? pageErrorMessage;
 
-    private bool ToAccountIsCreditCard =>
-        editingTransfer?.ToAccountId is int toId
-        && TransferRules.IsValidDynamicTarget(accounts?.FirstOrDefault(a => a.Id == toId));
-
-    // Editing states
     private Transfer? editingTransfer;
-
-    // Frequency picker: true when the "Custom… every N" inputs are shown
-    private bool customFrequency;
-
-    // Bound to the Frequency dropdown; "__custom" reveals the interval inputs
-    private string TransferFrequencySelect
-    {
-        get => customFrequency ? "__custom" : (editingTransfer?.Frequency ?? "");
-        set
-        {
-            if (editingTransfer == null) return;
-            if (value == "__custom")
-            {
-                customFrequency = true;
-                if (!FrequencyDisplay.IsCustomUnit(editingTransfer.Frequency))
-                    editingTransfer.Frequency = "Weekly";
-                if (!editingTransfer.FrequencyInterval.HasValue || editingTransfer.FrequencyInterval < 2)
-                    editingTransfer.FrequencyInterval = 2;
-            }
-            else
-            {
-                customFrequency = false;
-                editingTransfer.Frequency = value;
-                editingTransfer.FrequencyInterval = null;
-            }
-        }
-    }
-
-    private void NormalizeEditingFrequency()
-    {
-        if (editingTransfer == null) return;
-        if (customFrequency)
-        {
-            if (!editingTransfer.FrequencyInterval.HasValue || editingTransfer.FrequencyInterval < 1)
-                editingTransfer.FrequencyInterval = 1;
-        }
-        else
-        {
-            editingTransfer.FrequencyInterval = null;
-        }
-    }
     private Transfer? deletingTransfer;
 
-    // DataTable state
-    private List<ColumnFilter> activeFilters = new();
-    private ColumnSort? currentSort;
-    private string? currentGroupByColumn;
-    private const string StateKey = "tableState_transfers";
+    private List<ColumnFilter> bankFilters = new();
+    private List<ColumnFilter> cardFilters = new();
+    private ColumnSort? bankSort;
+    private ColumnSort? cardSort;
+    private string? bankGroupByColumn;
+    private string? cardGroupByColumn;
+    private const string BankStateKey = "tableState_transfers_bank";
+    private const string CardStateKey = "tableState_transfers_cards";
     private bool isFirstRender = true;
 
     protected override async Task OnInitializedAsync()
@@ -439,14 +266,22 @@
     {
         if (transfers == null)
         {
-            filteredTransfers = new();
+            filteredBankTransfers = new();
+            filteredCardPayments = new();
             return;
         }
 
-        IEnumerable<Transfer> result = transfers;
+        filteredBankTransfers = FilterAndSort(
+            TransferPaymentDisplay.BankTransfers(transfers, accounts), bankFilters, bankSort);
+        filteredCardPayments = FilterAndSort(
+            TransferPaymentDisplay.CreditCardPayments(transfers, accounts), cardFilters, cardSort);
+    }
 
-        // Apply filters
-        foreach (var filter in activeFilters)
+    private List<Transfer> FilterAndSort(IEnumerable<Transfer> source, List<ColumnFilter> filters, ColumnSort? sort)
+    {
+        IEnumerable<Transfer> result = source;
+
+        foreach (var filter in filters)
         {
             result = filter.ColumnName switch
             {
@@ -454,10 +289,11 @@
                     t.Name.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) ||
                     (t.Description?.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) ?? false)),
                 "Amount" => ApplyRangeFilter(result, filter, t => t.Amount),
+                "PaymentMode" => ApplyCategoricalFilter(result, filter, t => TransferPaymentDisplay.PaymentModeLabel(t)),
                 "FromAccount" => ApplyCategoricalFilter(result, filter, t =>
-                    t.FromAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == t.FromAccountId.Value)?.Name ?? "" : ""),
+                    TransferPaymentDisplay.FromAccountName(t, accounts) is var name && name != "—" ? name : ""),
                 "ToAccount" => ApplyCategoricalFilter(result, filter, t =>
-                    t.ToAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == t.ToAccountId.Value)?.Name ?? "" : ""),
+                    TransferPaymentDisplay.ToAccountName(t, accounts) is var name && name != "—" ? name : ""),
                 "StartDate" => ApplyDateRangeFilter(result, filter, t => t.StartDate),
                 "EndDate" => ApplyDateRangeFilter(result, filter, t => t.EndDate ?? DateTime.MaxValue),
                 "NextDueDate" => ApplyDateRangeFilter(result, filter, t => t.NextDueDate),
@@ -468,30 +304,32 @@
             };
         }
 
-        // Apply sorting
-        if (currentSort != null)
+        if (sort != null)
         {
-            result = currentSort.ColumnName switch
+            result = sort.ColumnName switch
             {
-                "Name" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.Name) : result.OrderByDescending(t => t.Name),
-                "Amount" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.Amount) : result.OrderByDescending(t => t.Amount),
-                "FromAccount" => currentSort.Direction == SortDirection.Ascending
-                    ? result.OrderBy(t => t.FromAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == t.FromAccountId.Value)?.Name ?? "" : "")
-                    : result.OrderByDescending(t => t.FromAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == t.FromAccountId.Value)?.Name ?? "" : ""),
-                "ToAccount" => currentSort.Direction == SortDirection.Ascending
-                    ? result.OrderBy(t => t.ToAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == t.ToAccountId.Value)?.Name ?? "" : "")
-                    : result.OrderByDescending(t => t.ToAccountId.HasValue ? accounts?.FirstOrDefault(a => a.Id == t.ToAccountId.Value)?.Name ?? "" : ""),
-                "StartDate" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.StartDate) : result.OrderByDescending(t => t.StartDate),
-                "EndDate" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.EndDate ?? DateTime.MaxValue) : result.OrderByDescending(t => t.EndDate ?? DateTime.MaxValue),
-                "NextDueDate" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.NextDueDate) : result.OrderByDescending(t => t.NextDueDate),
-                "Frequency" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.Frequency) : result.OrderByDescending(t => t.Frequency),
-                "AutoPay" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.IsAutoPay) : result.OrderByDescending(t => t.IsAutoPay),
-                "Status" => currentSort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.IsActive) : result.OrderByDescending(t => t.IsActive),
+                "Name" => sort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.Name) : result.OrderByDescending(t => t.Name),
+                "Amount" => sort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.Amount) : result.OrderByDescending(t => t.Amount),
+                "PaymentMode" => sort.Direction == SortDirection.Ascending
+                    ? result.OrderBy(t => TransferPaymentDisplay.PaymentModeLabel(t))
+                    : result.OrderByDescending(t => TransferPaymentDisplay.PaymentModeLabel(t)),
+                "FromAccount" => sort.Direction == SortDirection.Ascending
+                    ? result.OrderBy(t => TransferPaymentDisplay.FromAccountName(t, accounts))
+                    : result.OrderByDescending(t => TransferPaymentDisplay.FromAccountName(t, accounts)),
+                "ToAccount" => sort.Direction == SortDirection.Ascending
+                    ? result.OrderBy(t => TransferPaymentDisplay.ToAccountName(t, accounts))
+                    : result.OrderByDescending(t => TransferPaymentDisplay.ToAccountName(t, accounts)),
+                "StartDate" => sort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.StartDate) : result.OrderByDescending(t => t.StartDate),
+                "EndDate" => sort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.EndDate ?? DateTime.MaxValue) : result.OrderByDescending(t => t.EndDate ?? DateTime.MaxValue),
+                "NextDueDate" => sort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.NextDueDate) : result.OrderByDescending(t => t.NextDueDate),
+                "Frequency" => sort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.Frequency) : result.OrderByDescending(t => t.Frequency),
+                "AutoPay" => sort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.IsAutoPay) : result.OrderByDescending(t => t.IsAutoPay),
+                "Status" => sort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.IsActive) : result.OrderByDescending(t => t.IsActive),
                 _ => result
             };
         }
 
-        filteredTransfers = result.ToList();
+        return result.ToList();
     }
 
     private IEnumerable<Transfer> ApplyCategoricalFilter(IEnumerable<Transfer> items, ColumnFilter filter, Func<Transfer, string> selector)
@@ -529,21 +367,36 @@
         return items;
     }
 
-    private List<ColumnDefinition<Transfer>> GetTransferColumns()
+    private List<string> AccountFilterOptions(bool cardsOnly, bool excludeCards = false)
     {
-        var columns = new List<ColumnDefinition<Transfer>>();
-
-        // Get dynamic option lists
-        var fromAccounts = new List<string> { "" };
-        var toAccounts = new List<string> { "" };
+        var options = new List<string> { "" };
         if (accounts != null)
         {
-            var accountNames = accounts.Where(a => a.IsActive).Select(a => a.Name).OrderBy(n => n).ToList();
-            fromAccounts.AddRange(accountNames);
-            toAccounts.AddRange(accountNames);
+            var names = accounts
+                .Where(a => a.IsActive
+                    && (!cardsOnly || a is CreditCardAccount)
+                    && (!excludeCards || a is not CreditCardAccount))
+                .Select(a => a.Name)
+                .OrderBy(n => n);
+            options.AddRange(names);
         }
+        return options;
+    }
 
-        // Name (with description) - uses custom template
+    private List<ColumnDefinition<Transfer>> GetBankTransferColumns() =>
+        BuildTransferColumns(cardPayments: false);
+
+    private List<ColumnDefinition<Transfer>> GetCardPaymentColumns() =>
+        BuildTransferColumns(cardPayments: true);
+
+    private List<ColumnDefinition<Transfer>> BuildTransferColumns(bool cardPayments)
+    {
+        var columns = new List<ColumnDefinition<Transfer>>();
+        var fromAccounts = AccountFilterOptions(cardsOnly: false);
+        var toAccounts = cardPayments
+            ? AccountFilterOptions(cardsOnly: true)
+            : AccountFilterOptions(cardsOnly: false, excludeCards: true);
+
         columns.Add(new ColumnDefinition<Transfer>
         {
             Name = "Name",
@@ -553,38 +406,50 @@
             CellTemplate = t => DataTableTemplates.TextWithDescription(t.Name, t.Description)
         });
 
-        // Amount - shows currency or badge for dynamic amount
-        columns.Add(new ColumnDefinition<Transfer>
+        if (cardPayments)
         {
-            Name = "Amount",
-            DisplayName = "Amount",
-            ValueSelector = t => t.Amount,
-            Type = ColumnType.Currency,
-            CellTemplate = t => builder =>
+            columns.Add(new ColumnDefinition<Transfer>
             {
-                if (t.UseDynamicAmount)
+                Name = "PaymentMode",
+                DisplayName = "Payment Mode",
+                ValueSelector = t => TransferPaymentDisplay.PaymentModeLabel(t),
+                Type = ColumnType.Categorical,
+                CellTemplate = t => DataTableTemplates.Badge(
+                    TransferPaymentDisplay.PaymentModeLabel(t),
+                    TransferPaymentDisplay.PaymentModeBadgeClass(t))
+            });
+        }
+        else
+        {
+            columns.Add(new ColumnDefinition<Transfer>
+            {
+                Name = "Amount",
+                DisplayName = "Amount",
+                ValueSelector = t => t.Amount,
+                Type = ColumnType.Currency,
+                CellTemplate = t => builder =>
                 {
-                    var displayType = t.DynamicAmountType == "StatementBalance" ? "Statement Balance" : "Current Balance";
-                    builder.OpenElement(0, "span");
-                    builder.AddAttribute(1, "class", "badge bg-warning");
-                    builder.AddContent(2, displayType);
-                    builder.CloseElement();
+                    if (t.UseDynamicAmount)
+                    {
+                        builder.OpenElement(0, "span");
+                        builder.AddAttribute(1, "class", "badge bg-warning");
+                        builder.AddContent(2, TransferPaymentDisplay.PaymentModeLabel(t));
+                        builder.CloseElement();
+                    }
+                    else
+                    {
+                        builder.AddContent(3, t.Amount.ToString("C"));
+                    }
                 }
-                else
-                {
-                    builder.AddContent(3, t.Amount.ToString("C"));
-                }
-            }
-        });
+            });
+        }
 
-        // From Account - editable dropdown
         columns.Add(new ColumnDefinition<Transfer>
         {
             Name = "FromAccount",
-            DisplayName = "From Account",
+            DisplayName = cardPayments ? "Paying Account" : "From Account",
             HideOnMobile = true,
-            ValueSelector = t => t.FromAccountId.HasValue ?
-                accounts?.FirstOrDefault(a => a.Id == t.FromAccountId.Value)?.Name ?? "" : "",
+            ValueSelector = t => TransferPaymentDisplay.FromAccountName(t, accounts) is var name && name != "—" ? name : "",
             Type = ColumnType.Categorical,
             IsGroupable = true,
             IsEditable = true,
@@ -602,32 +467,48 @@
             })
         });
 
-        // To Account - editable dropdown
         columns.Add(new ColumnDefinition<Transfer>
         {
             Name = "ToAccount",
-            DisplayName = "To Account",
-            HideOnMobile = true,
-            ValueSelector = t => t.ToAccountId.HasValue ?
-                accounts?.FirstOrDefault(a => a.Id == t.ToAccountId.Value)?.Name ?? "" : "",
+            DisplayName = cardPayments ? "Credit Card" : "To Account",
+            HideOnMobile = !cardPayments,
+            ValueSelector = t => TransferPaymentDisplay.ToAccountName(t, accounts) is var name && name != "—" ? name : "",
             Type = ColumnType.Categorical,
             IsGroupable = true,
-            IsEditable = true,
+            IsEditable = !cardPayments,
             AvailableOptions = toAccounts,
-            OnValueChanged = EventCallback.Factory.Create<(Transfer, object?)>(this, async args =>
-            {
-                var (transfer, newValue) = args;
-                var accountName = newValue?.ToString();
-                int? accountId = null;
-                if (!string.IsNullOrEmpty(accountName))
+            CellTemplate = cardPayments
+                ? t => builder =>
                 {
-                    accountId = accounts?.FirstOrDefault(a => a.Name == accountName)?.Id;
+                    var name = TransferPaymentDisplay.ToAccountName(t, accounts);
+                    if (t.ToAccountId is int cardId)
+                    {
+                        builder.OpenElement(0, "a");
+                        builder.AddAttribute(1, "href", $"accounts/{cardId}");
+                        builder.AddContent(2, name);
+                        builder.CloseElement();
+                    }
+                    else
+                    {
+                        builder.AddContent(3, name);
+                    }
                 }
-                await UpdateToAccount(transfer.Id, accountId?.ToString() ?? "");
-            })
+                : null,
+            OnValueChanged = cardPayments
+                ? default
+                : EventCallback.Factory.Create<(Transfer, object?)>(this, async args =>
+                {
+                    var (transfer, newValue) = args;
+                    var accountName = newValue?.ToString();
+                    int? accountId = null;
+                    if (!string.IsNullOrEmpty(accountName))
+                    {
+                        accountId = accounts?.FirstOrDefault(a => a.Name == accountName)?.Id;
+                    }
+                    await UpdateToAccount(transfer.Id, accountId?.ToString() ?? "");
+                })
         });
 
-        // Start Date
         columns.Add(new ColumnDefinition<Transfer>
         {
             Name = "StartDate",
@@ -637,7 +518,6 @@
             Type = ColumnType.Date
         });
 
-        // End Date
         columns.Add(new ColumnDefinition<Transfer>
         {
             Name = "EndDate",
@@ -648,11 +528,11 @@
             CellTemplate = t => DataTableTemplates.NullableDisplay(t.EndDate, "Ongoing", "text-muted")
         });
 
-        // Next Due
         columns.Add(new ColumnDefinition<Transfer>
         {
             Name = "NextDueDate",
             DisplayName = "Next Due",
+            HideOnMobile = cardPayments,
             ValueSelector = t => t.NextDueDate,
             Type = ColumnType.Date,
             CellTemplate = t => DataTableTemplates.DateWithBadge(
@@ -661,7 +541,6 @@
                 showDueBadges: true)
         });
 
-        // Frequency
         columns.Add(new ColumnDefinition<Transfer>
         {
             Name = "Frequency",
@@ -676,7 +555,6 @@
                 string.IsNullOrEmpty(t.Frequency) ? "bg-secondary" : "bg-info")
         });
 
-        // AutoPay
         columns.Add(new ColumnDefinition<Transfer>
         {
             Name = "AutoPay",
@@ -690,7 +568,6 @@
                 t.IsAutoPay ? "bg-info" : "bg-warning")
         });
 
-        // Status
         columns.Add(new ColumnDefinition<Transfer>
         {
             Name = "Status",
@@ -704,7 +581,6 @@
                 t.IsActive ? "bg-success" : "bg-secondary")
         });
 
-        // Actions
         columns.Add(new ColumnDefinition<Transfer>
         {
             Name = "Actions",
@@ -720,18 +596,26 @@
         return columns;
     }
 
-    private async void HandleTableAction(DataTableEventArgs eventArgs)
+    private async void HandleBankTableAction(DataTableEventArgs eventArgs) =>
+        await HandleTableAction(eventArgs, bank: true);
+
+    private async void HandleCardTableAction(DataTableEventArgs eventArgs) =>
+        await HandleTableAction(eventArgs, bank: false);
+
+    private async Task HandleTableAction(DataTableEventArgs eventArgs, bool bank)
     {
         switch (eventArgs.EventType)
         {
             case DataTableEventType.Sort:
                 if (eventArgs.ColumnName != null && eventArgs.Data is SortDirection direction)
                 {
-                    currentSort = new ColumnSort
+                    var sort = new ColumnSort
                     {
                         ColumnName = eventArgs.ColumnName,
                         Direction = direction
                     };
+                    if (bank) bankSort = sort;
+                    else cardSort = sort;
                     ApplyFiltersAndSort();
                     await SaveStateAsync();
                 }
@@ -740,41 +624,126 @@
             case DataTableEventType.Filter:
                 if (eventArgs.Data is List<ColumnFilter> filters)
                 {
-                    activeFilters = filters;
+                    if (bank) bankFilters = filters;
+                    else cardFilters = filters;
                     ApplyFiltersAndSort();
                     await SaveStateAsync();
                 }
                 break;
 
             case DataTableEventType.Group:
-                currentGroupByColumn = eventArgs.ColumnName;
+                if (bank) bankGroupByColumn = eventArgs.ColumnName;
+                else cardGroupByColumn = eventArgs.ColumnName;
                 await SaveStateAsync();
                 break;
 
             case DataTableEventType.Edit:
-                // Handled via OnValueChanged in column definition
                 break;
         }
     }
 
-    private void ShowAddTransferModal()
+    private RenderFragment RenderTransferCard(Transfer transfer, bool cardPayment) => __builder =>
+    {
+        <div class="entity-card">
+            <div class="entity-card-main">
+                <div class="entity-card-title">@transfer.Name</div>
+                <div class="entity-card-meta">
+                    @TransferPaymentDisplay.FromAccountName(transfer, accounts)
+                    →
+                    @if (cardPayment && transfer.ToAccountId is int cardId)
+                    {
+                        <a href="@($"accounts/{cardId}")">@TransferPaymentDisplay.ToAccountName(transfer, accounts)</a>
+                    }
+                    else
+                    {
+                        @TransferPaymentDisplay.ToAccountName(transfer, accounts)
+                    }
+                    · @FrequencyDisplay.Describe(transfer.Frequency, transfer.FrequencyInterval)
+                    · @(transfer.NextDueDate == DateTime.MaxValue ? "No next date" : transfer.NextDueDate.ToString("MM/dd/yyyy"))
+                </div>
+                <div class="mt-1">
+                    @if (cardPayment)
+                    {
+                        <span class="badge @TransferPaymentDisplay.PaymentModeBadgeClass(transfer)">
+                            @TransferPaymentDisplay.PaymentModeLabel(transfer)
+                        </span>
+                    }
+                    else if (transfer.UseDynamicAmount)
+                    {
+                        <span class="badge bg-warning">@TransferPaymentDisplay.PaymentModeLabel(transfer)</span>
+                    }
+                    @if (!transfer.IsActive)
+                    {
+                        <span class="badge bg-secondary ms-1">Inactive</span>
+                    }
+                </div>
+                <WriteGate>
+                    <div class="mt-2">
+                        <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => ShowEditTransferModal(transfer)">Edit</button>
+                        <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => ShowDuplicateTransferModal(transfer)">Duplicate</button>
+                        <button class="btn btn-sm btn-outline-danger" @onclick="() => ShowDeleteTransferModal(transfer)">Delete</button>
+                    </div>
+                </WriteGate>
+            </div>
+            @if (!cardPayment || !transfer.UseDynamicAmount)
+            {
+                <div class="entity-card-amount">@transfer.Amount.ToString("C")</div>
+            }
+        </div>
+    };
+
+    private int DefaultCategoryId() =>
+        categories?.FirstOrDefault(c => c.Name.Equals("Uncategorized", StringComparison.OrdinalIgnoreCase))?.Id
+        ?? categories?.FirstOrDefault()?.Id
+        ?? 0;
+
+    private void ShowAddBankTransferModal()
     {
         saveErrorMessage = null;
-
-        // Set default category to "Uncategorized" or first available category from database
-        var defaultCategoryId = categories?.FirstOrDefault(c => c.Name.Equals("Uncategorized", StringComparison.OrdinalIgnoreCase))?.Id
-                             ?? categories?.FirstOrDefault()?.Id
-                             ?? 0;
-
+        editingCardPayment = false;
+        editingBankTransfer = true;
+        transferModalTitle = "Add Bank Transfer";
         editingTransfer = new Transfer
         {
             StartDate = DateTime.Today,
             IsActive = true,
             Frequency = "",
-            CategoryId = defaultCategoryId,
-            DynamicAmountType = "StatementBalance" // Default to StatementBalance
+            CategoryId = DefaultCategoryId(),
+            DynamicAmountType = "StatementBalance"
         };
-        customFrequency = false;
+        showTransferModal = true;
+        StateHasChanged();
+    }
+
+    private void ShowAddCardPaymentModal()
+    {
+        saveErrorMessage = null;
+        editingCardPayment = true;
+        editingBankTransfer = false;
+        transferModalTitle = "Add Credit Card Payment";
+
+        var cards = accounts?.OfType<CreditCardAccount>().Where(c => c.IsActive).OrderBy(c => c.Name).ToList()
+                    ?? new List<CreditCardAccount>();
+        if (cards.Count == 1)
+        {
+            editingTransfer = TransferPaymentDisplay.NewCardAutoPayment(
+                cards[0], accounts ?? [], DefaultCategoryId(), DateTime.Today);
+        }
+        else
+        {
+            editingTransfer = new Transfer
+            {
+                StartDate = DateTime.Today,
+                IsActive = true,
+                Frequency = "Monthly",
+                CategoryId = DefaultCategoryId(),
+                IsAutoPay = true,
+                UseDynamicAmount = cards.Count > 0,
+                DynamicAmountType = "StatementBalance",
+                Amount = 0
+            };
+        }
+
         showTransferModal = true;
         StateHasChanged();
     }
@@ -782,25 +751,10 @@
     private void ShowEditTransferModal(Transfer transfer)
     {
         saveErrorMessage = null;
-        editingTransfer = new Transfer
-        {
-            Id = transfer.Id,
-            Name = transfer.Name,
-            Description = transfer.Description,
-            CategoryId = transfer.CategoryId,
-            Amount = transfer.Amount,
-            FromAccountId = transfer.FromAccountId,
-            ToAccountId = transfer.ToAccountId,
-            StartDate = transfer.StartDate,
-            EndDate = transfer.EndDate,
-            Frequency = transfer.Frequency,
-            FrequencyInterval = transfer.FrequencyInterval,
-            IsAutoPay = transfer.IsAutoPay,
-            UseDynamicAmount = transfer.UseDynamicAmount,
-            DynamicAmountType = string.IsNullOrEmpty(transfer.DynamicAmountType) ? "StatementBalance" : transfer.DynamicAmountType,
-            IsActive = transfer.IsActive
-        };
-        customFrequency = transfer.FrequencyInterval is > 1;
+        editingCardPayment = TransferPaymentDisplay.IsCreditCardPayment(transfer, accounts);
+        editingBankTransfer = !editingCardPayment;
+        transferModalTitle = editingCardPayment ? "Edit Credit Card Payment" : "Edit Transfer";
+        editingTransfer = TransferPaymentDisplay.Clone(transfer);
         showTransferModal = true;
         StateHasChanged();
     }
@@ -808,25 +762,11 @@
     private void ShowDuplicateTransferModal(Transfer transfer)
     {
         saveErrorMessage = null;
-        // Copy all fields but leave Id = 0 so Save routes to Create (a new transfer)
-        editingTransfer = new Transfer
-        {
-            Name = $"Copy of {transfer.Name}",
-            Description = transfer.Description,
-            CategoryId = transfer.CategoryId,
-            Amount = transfer.Amount,
-            FromAccountId = transfer.FromAccountId,
-            ToAccountId = transfer.ToAccountId,
-            StartDate = transfer.StartDate,
-            EndDate = transfer.EndDate,
-            Frequency = transfer.Frequency,
-            FrequencyInterval = transfer.FrequencyInterval,
-            IsAutoPay = transfer.IsAutoPay,
-            UseDynamicAmount = transfer.UseDynamicAmount,
-            DynamicAmountType = string.IsNullOrEmpty(transfer.DynamicAmountType) ? "StatementBalance" : transfer.DynamicAmountType,
-            IsActive = transfer.IsActive
-        };
-        customFrequency = transfer.FrequencyInterval is > 1;
+        editingCardPayment = TransferPaymentDisplay.IsCreditCardPayment(transfer, accounts);
+        editingBankTransfer = !editingCardPayment;
+        transferModalTitle = editingCardPayment ? "Duplicate Credit Card Payment" : "Duplicate Transfer";
+        editingTransfer = TransferPaymentDisplay.Clone(transfer, copyId: false);
+        editingTransfer.Name = $"Copy of {transfer.Name}";
         showTransferModal = true;
         StateHasChanged();
     }
@@ -835,44 +775,63 @@
     {
         showTransferModal = false;
         editingTransfer = null;
+        editingCardPayment = false;
+        editingBankTransfer = false;
+        transferModalTitle = null;
     }
 
-    private async Task SaveTransfer()
+    private async Task SaveTransfer(Transfer transfer)
     {
-        if (editingTransfer == null) return;
-
         saveErrorMessage = null;
 
-        // Validate required fields
-        if (string.IsNullOrWhiteSpace(editingTransfer.Name))
+        if (string.IsNullOrWhiteSpace(transfer.Name))
         {
             saveErrorMessage = "Name is required.";
             return;
         }
 
-        if (editingTransfer.CategoryId <= 0)
+        if (transfer.CategoryId <= 0)
         {
             saveErrorMessage = "Please select a category.";
             return;
         }
 
-        if (editingTransfer.UseDynamicAmount && !ToAccountIsCreditCard)
+        var toAccount = transfer.ToAccountId is int toId
+            ? accounts?.FirstOrDefault(a => a.Id == toId)
+            : null;
+        if (transfer.UseDynamicAmount && !TransferRules.IsValidDynamicTarget(toAccount))
         {
             saveErrorMessage = TransferRules.DynamicAmountRequiresCreditCardMessage;
             return;
         }
 
-        NormalizeEditingFrequency();
+        if (editingCardPayment && !TransferRules.IsCreditCardPayment(toAccount))
+        {
+            saveErrorMessage = "A credit card payment must use a credit card as the To account.";
+            return;
+        }
+
+        if (editingBankTransfer && TransferRules.IsCreditCardPayment(toAccount))
+        {
+            saveErrorMessage = "A bank transfer cannot target a credit card. Use Add Card Payment.";
+            return;
+        }
+
+        if (editingCardPayment && !transfer.UseDynamicAmount && transfer.Amount <= 0)
+        {
+            saveErrorMessage = "Enter a fixed paydown amount greater than zero, or choose Statement Balance or Current Balance.";
+            return;
+        }
 
         try
         {
-            if (editingTransfer.Id > 0)
+            if (transfer.Id > 0)
             {
-                await TransferService.UpdateTransferAsync(editingTransfer);
+                await TransferService.UpdateTransferAsync(transfer);
             }
             else
             {
-                await TransferService.CreateTransferAsync(editingTransfer);
+                await TransferService.CreateTransferAsync(transfer);
             }
 
             await LoadData();
@@ -978,7 +937,7 @@
     {
         try
         {
-            var deletedCount = await TransferService.DeleteAllTransfersAsync();
+            await TransferService.DeleteAllTransfersAsync();
             await LoadData();
             HideDeleteAllModal();
         }
@@ -988,20 +947,12 @@
         }
     }
 
-    // State Persistence Methods
     private async Task SaveStateAsync()
     {
         try
         {
-            var state = new TableState
-            {
-                Filters = activeFilters.Select(f => ColumnFilterState.FromColumnFilter(f)).ToList(),
-                Sort = currentSort != null ? ColumnSortState.FromColumnSort(currentSort) : null,
-                GroupByColumnName = currentGroupByColumn
-            };
-
-            var stateJson = JsonSerializer.Serialize(state);
-            await JSRuntime.InvokeVoidAsync("saveTableState", StateKey, stateJson);
+            await SaveSectionStateAsync(BankStateKey, bankFilters, bankSort, bankGroupByColumn);
+            await SaveSectionStateAsync(CardStateKey, cardFilters, cardSort, cardGroupByColumn);
         }
         catch (Exception ex)
         {
@@ -1009,33 +960,55 @@
         }
     }
 
+    private async Task SaveSectionStateAsync(string key, List<ColumnFilter> filters, ColumnSort? sort, string? groupBy)
+    {
+        var state = new TableState
+        {
+            Filters = filters.Select(f => ColumnFilterState.FromColumnFilter(f)).ToList(),
+            Sort = sort != null ? ColumnSortState.FromColumnSort(sort) : null,
+            GroupByColumnName = groupBy
+        };
+        var stateJson = JsonSerializer.Serialize(state);
+        await JSRuntime.InvokeVoidAsync("saveTableState", key, stateJson);
+    }
+
     private async Task LoadStateAsync()
     {
         try
         {
-            var stateJson = await JSRuntime.InvokeAsync<string?>("loadTableState", StateKey);
-            if (!string.IsNullOrEmpty(stateJson))
-            {
-                var state = JsonSerializer.Deserialize<TableState>(stateJson);
-                if (state != null)
-                {
-                    // Restore filters
-                    activeFilters = state.Filters.Select(f => f.ToColumnFilter()).ToList();
-
-                    // Restore sort
-                    currentSort = state.Sort?.ToColumnSort();
-
-                    // Restore group by
-                    currentGroupByColumn = state.GroupByColumnName;
-
-                    // Reapply filters and sort
-                    ApplyFiltersAndSort();
-                }
-            }
+            await LoadSectionStateAsync(BankStateKey, bank: true);
+            await LoadSectionStateAsync(CardStateKey, bank: false);
+            ApplyFiltersAndSort();
         }
         catch (Exception ex)
         {
             Console.WriteLine($"Error loading table state: {ex.Message}");
+        }
+    }
+
+    private async Task LoadSectionStateAsync(string key, bool bank)
+    {
+        var stateJson = await JSRuntime.InvokeAsync<string?>("loadTableState", key);
+        if (string.IsNullOrEmpty(stateJson))
+            return;
+
+        var state = JsonSerializer.Deserialize<TableState>(stateJson);
+        if (state == null)
+            return;
+
+        var filters = state.Filters.Select(f => f.ToColumnFilter()).ToList();
+        var sort = state.Sort?.ToColumnSort();
+        if (bank)
+        {
+            bankFilters = filters;
+            bankSort = sort;
+            bankGroupByColumn = state.GroupByColumnName;
+        }
+        else
+        {
+            cardFilters = filters;
+            cardSort = sort;
+            cardGroupByColumn = state.GroupByColumnName;
         }
     }
 }
