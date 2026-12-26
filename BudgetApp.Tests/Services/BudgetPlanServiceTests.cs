@@ -499,6 +499,51 @@ public class BudgetPlanServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UserClonesPlan_WithPlanOnlyLoan_RemapsLoanSkipsAndLocksToTheClonedLoan()
+    {
+        var source = await _planService.CreatePlanAsync("Source");
+        var realLoan = new LoanAccount
+        {
+            Name = "Real Loan", Balance = -5000m, LoanBalance = 5000m, MonthlyPayment = 200m,
+            PaymentDay = 1, IsActive = true
+        };
+        var planLoan = new LoanAccount
+        {
+            Name = "Plan-Only Loan", Balance = -8000m, LoanBalance = 8000m, MonthlyPayment = 400m,
+            PaymentDay = 1, IsActive = true, BudgetPlanId = source.Id
+        };
+        await _unitOfWork.Accounts.AddAsync(realLoan);
+        await _unitOfWork.Accounts.AddAsync(planLoan);
+        await _unitOfWork.SaveChangesAsync();
+
+        var skipDate = new DateTime(2027, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        foreach (var (loanId, amount) in new (int, decimal?)[] { (planLoan.Id, null), (planLoan.Id, 410m), (realLoan.Id, 205m) })
+        {
+            await _unitOfWork.RecurringItemExceptions.AddAsync(new RecurringItemException
+            {
+                ItemType = "Loan", ItemId = loanId, SkipDate = skipDate.AddDays(amount.HasValue ? 31 : 0),
+                AmountOverride = amount, IsActive = true, BudgetPlanId = source.Id, CreatedDate = DateTime.UtcNow
+            });
+        }
+        await _unitOfWork.SaveChangesAsync();
+
+        var clone = await _planService.ClonePlanAsync(source.Id, "Clone");
+
+        var clonedLoan = Assert.Single(
+            await _unitOfWork.Accounts.FindUnfilteredAsync(a => a.BudgetPlanId == clone.Id));
+        Assert.NotEqual(planLoan.Id, clonedLoan.Id);
+        var cloned = (await _unitOfWork.RecurringItemExceptions
+            .FindUnfilteredAsync(r => r.BudgetPlanId == clone.Id)).ToList();
+        Assert.Equal(3, cloned.Count);
+        Assert.Equal(2, cloned.Count(r => r.ItemId == clonedLoan.Id));
+        Assert.Contains(cloned, r => r.ItemId == clonedLoan.Id && r.AmountOverride == null);
+        Assert.Contains(cloned, r => r.ItemId == clonedLoan.Id && r.AmountOverride == 410m);
+        Assert.DoesNotContain(cloned, r => r.ItemId == planLoan.Id);
+        // A skip or lock on a real loan still points at the real loan.
+        Assert.Contains(cloned, r => r.ItemId == realLoan.Id && r.AmountOverride == 205m);
+    }
+
+    [Fact]
     public async Task UserClonesPlan_ShouldNotModifySourcePlan()
     {
         var category = await CreateRealCategoryAsync();

@@ -50,7 +50,7 @@ public static class OnboardingCatalog
     private const string TransferBody =
         "name: string required max 100. description: string? max 500. amount: decimal (positive magnitude). startDate: date required. endDate: date?. " +
         "frequency: string?. frequencyInterval: int? >= 1. notes: string? max 500. autoPay: bool (stored as IsAutoPay). " +
-        "useDynamicAmount: bool. dynamicAmountType: string? (CurrentBalance|StatementBalance, required when useDynamicAmount is true). " +
+        "useDynamicAmount: bool (true requires toAccountId to be a credit card, else 400). dynamicAmountType: string? (CurrentBalance|StatementBalance, required when useDynamicAmount is true). " +
         "categoryId: int required. fromAccountId: int?. toAccountId: int?. isActive: bool default true.";
 
     private const string CategoryBody =

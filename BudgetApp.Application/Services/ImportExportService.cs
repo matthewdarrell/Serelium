@@ -105,6 +105,7 @@ public class ImportExportService : IImportExportService
 
             // Import accounts (required for foreign keys)
             var accountIdMap = new Dictionary<int, int>();
+            var loanPaymentAccounts = new List<(int LoanId, int OldPaymentAccountId)>();
 
             foreach (var account in importData.Accounts)
             {
@@ -132,10 +133,31 @@ public class ImportExportService : IImportExportService
                     importedLoan.BalanceAsOfDate = ToUtc(importedLoan.BalanceAsOfDate);
                 }
 
+                // PaymentAccountId points at an account that may not be imported yet and at an
+                // old ID that means nothing in this database. Hold it back and remap it below.
+                int? oldPaymentAccountId = null;
+                if (account is LoanAccount paidLoan)
+                {
+                    oldPaymentAccountId = paidLoan.PaymentAccountId;
+                    paidLoan.PaymentAccountId = null;
+                }
+
                 await _unitOfWork.Accounts.AddAsync(account);
                 await _unitOfWork.SaveChangesAsync(); // Save to get new ID
 
                 accountIdMap[oldId] = account.Id;
+                if (account is LoanAccount && oldPaymentAccountId.HasValue)
+                    loanPaymentAccounts.Add((account.Id, oldPaymentAccountId.Value));
+            }
+
+            foreach (var (loanId, oldPaymentAccountId) in loanPaymentAccounts)
+            {
+                if (!accountIdMap.TryGetValue(oldPaymentAccountId, out var newPaymentAccountId))
+                    continue;
+
+                var loan = (LoanAccount)(await _unitOfWork.Accounts.GetByIdAsync(loanId))!;
+                loan.PaymentAccountId = newPaymentAccountId;
+                await _unitOfWork.Accounts.UpdateAsync(loan);
             }
 
             // Import expenses with remapped category and account IDs
@@ -315,8 +337,8 @@ public class AccountPolymorphicConverter : JsonConverter<Account>
         {
             return JsonSerializer.Deserialize<CreditCardAccount>(root.GetRawText(), newOptions);
         }
-        else if (root.TryGetProperty("interestRate", out _) &&
-                 root.TryGetProperty("loanAmount", out _))
+        else if (root.TryGetProperty("loanBalance", out _) ||
+                 root.TryGetProperty("monthlyPayment", out _))
         {
             return JsonSerializer.Deserialize<LoanAccount>(root.GetRawText(), newOptions);
         }

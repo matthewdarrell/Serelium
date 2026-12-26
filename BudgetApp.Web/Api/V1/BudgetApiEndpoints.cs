@@ -1289,8 +1289,11 @@ public static class BudgetApiEndpoints
             return ApiProblems.Validation(nameof(request.CategoryId), "Category was not found in this workspace.");
         if (request.FromAccountId is int fromId && await accounts.GetAccountByIdAsync(fromId) == null)
             return ApiProblems.Validation(nameof(request.FromAccountId), "From account was not found in this workspace.");
-        if (request.ToAccountId is int toId && await accounts.GetAccountByIdAsync(toId) == null)
+        var toAccount = request.ToAccountId is int toId ? await accounts.GetAccountByIdAsync(toId) : null;
+        if (request.ToAccountId.HasValue && toAccount == null)
             return ApiProblems.Validation(nameof(request.ToAccountId), "To account was not found in this workspace.");
+        if (request.UseDynamicAmount && !TransferRules.IsValidDynamicTarget(toAccount))
+            return ApiProblems.Validation(nameof(request.ToAccountId), TransferRules.DynamicAmountRequiresCreditCardMessage);
         return null;
     }
 }
