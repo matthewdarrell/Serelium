@@ -1,4 +1,5 @@
 using BudgetApp.Application.Interfaces;
+using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Interfaces;
 
@@ -44,6 +45,8 @@ public class TransferService : ITransferService
 
     public async Task<Transfer> CreateTransferAsync(Transfer transfer)
     {
+        await EnsureDynamicAmountTargetsCreditCardAsync(transfer);
+
         transfer.CreatedDate = DateTime.UtcNow;
         transfer.IsActive = true;
         transfer.BudgetPlanId = _planContext.ActivePlanId;
@@ -61,6 +64,8 @@ public class TransferService : ITransferService
 
     public async Task<Transfer> UpdateTransferAsync(Transfer transfer)
     {
+        await EnsureDynamicAmountTargetsCreditCardAsync(transfer);
+
         var existing = await _unitOfWork.Transfers.GetByIdAsync(transfer.Id);
         if (existing == null)
             throw new InvalidOperationException($"Transfer with ID {transfer.Id} not found.");
@@ -136,6 +141,18 @@ public class TransferService : ITransferService
 
         await _unitOfWork.SaveChangesAsync();
         return transferList.Count;
+    }
+
+    private async Task EnsureDynamicAmountTargetsCreditCardAsync(Transfer transfer)
+    {
+        if (!transfer.UseDynamicAmount)
+            return;
+
+        var toAccount = transfer.ToAccountId is int toId
+            ? await _unitOfWork.Accounts.GetByIdAsync(toId)
+            : null;
+        if (!TransferRules.IsValidDynamicTarget(toAccount))
+            throw new InvalidOperationException(TransferRules.DynamicAmountRequiresCreditCardMessage);
     }
 
     // ---- Overlay helpers ----

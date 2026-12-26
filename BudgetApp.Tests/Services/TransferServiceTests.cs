@@ -128,12 +128,14 @@ public class TransferServiceTests : IDisposable
         // Arrange - User wants to pay credit card statement balance
         var category = await CreateCategoryAsync();
         var checking = await CreateCheckingAccountAsync();
+        var card = await CreateCreditCardAsync();
         var transfer = new Transfer
         {
             Name = "CC Payment",
             Amount = 0m, // Dynamic amount
             CategoryId = category.Id,
             FromAccountId = checking.Id,
+            ToAccountId = card.Id,
             UseDynamicAmount = true,
             DynamicAmountType = "StatementBalance",
             StartDate = DateTime.Today,
@@ -337,6 +339,120 @@ public class TransferServiceTests : IDisposable
         Assert.Equal(3, deletedCount);
         var remaining = await _transferService.GetAllTransfersAsync();
         Assert.Empty(remaining);
+    }
+
+    #endregion
+
+    #region Dynamic Amount Validation
+
+    private async Task<CreditCardAccount> CreateCreditCardAsync(string name = "Visa") =>
+        (CreditCardAccount)await _accountService.CreateAccountAsync(new CreditCardAccount
+        {
+            Name = name,
+            CreditLimit = 5000m,
+            CurrentBalance = 900m,
+            Balance = 4100m,
+            StatementDay = 1,
+            PaymentDate = 15
+        });
+
+    private static Transfer DynamicTransfer(int categoryId, int? fromId, int? toId) => new()
+    {
+        Name = "Pay card",
+        Amount = 0m,
+        CategoryId = categoryId,
+        FromAccountId = fromId,
+        ToAccountId = toId,
+        StartDate = DateTime.Today,
+        Frequency = "Monthly",
+        UseDynamicAmount = true,
+        DynamicAmountType = "CurrentBalance"
+    };
+
+    [Fact]
+    public async Task UserCreatesDynamicTransfer_ToCreditCard_ShouldSucceed()
+    {
+        var category = await CreateCategoryAsync();
+        var checking = await CreateCheckingAccountAsync();
+        var card = await CreateCreditCardAsync();
+
+        var created = await _transferService.CreateTransferAsync(DynamicTransfer(category.Id, checking.Id, card.Id));
+
+        Assert.True(created.Id > 0);
+        Assert.True(created.UseDynamicAmount);
+    }
+
+    [Fact]
+    public async Task UserCreatesDynamicTransfer_ToCheckingAccount_IsRejected_AndNothingIsSaved()
+    {
+        var category = await CreateCategoryAsync();
+        var checking = await CreateCheckingAccountAsync("Checking");
+        var savings = await CreateCheckingAccountAsync("Savings");
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _transferService.CreateTransferAsync(DynamicTransfer(category.Id, checking.Id, savings.Id)));
+
+        Assert.Contains("credit card", ex.Message);
+        Assert.Empty(await _transferService.GetAllTransfersAsync());
+    }
+
+    [Fact]
+    public async Task UserCreatesDynamicTransfer_WithoutToAccount_IsRejected()
+    {
+        var category = await CreateCategoryAsync();
+        var checking = await CreateCheckingAccountAsync();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _transferService.CreateTransferAsync(DynamicTransfer(category.Id, checking.Id, null)));
+    }
+
+    [Fact]
+    public async Task UserCreatesFixedTransfer_ToCheckingAccount_ShouldStillSucceed()
+    {
+        var category = await CreateCategoryAsync();
+        var checking = await CreateCheckingAccountAsync("Checking");
+        var savings = await CreateCheckingAccountAsync("Savings");
+
+        var created = await CreateTransferAsync(category, checking, savings);
+
+        Assert.True(created.Id > 0);
+    }
+
+    [Fact]
+    public async Task UserTurnsFixedTransferDynamic_WhileToAccountIsNotACard_IsRejected()
+    {
+        var category = await CreateCategoryAsync();
+        var checking = await CreateCheckingAccountAsync("Checking");
+        var savings = await CreateCheckingAccountAsync("Savings");
+        var transfer = await CreateTransferAsync(category, checking, savings);
+
+        var incoming = new Transfer
+        {
+            Id = transfer.Id, Name = transfer.Name, Amount = transfer.Amount, CategoryId = category.Id,
+            FromAccountId = checking.Id, ToAccountId = savings.Id, StartDate = transfer.StartDate,
+            Frequency = transfer.Frequency, IsActive = true,
+            UseDynamicAmount = true, DynamicAmountType = "StatementBalance"
+        };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _transferService.UpdateTransferAsync(incoming));
+        Assert.False((await _transferService.GetTransferByIdAsync(transfer.Id))!.UseDynamicAmount);
+    }
+
+    [Fact]
+    public async Task UserRepointsDynamicCardPayment_ToNonCard_IsRejected_AndToAnotherCard_Succeeds()
+    {
+        var category = await CreateCategoryAsync();
+        var checking = await CreateCheckingAccountAsync("Checking");
+        var card = await CreateCreditCardAsync("Visa");
+        var otherCard = await CreateCreditCardAsync("Amex");
+        var transfer = await _transferService.CreateTransferAsync(DynamicTransfer(category.Id, checking.Id, card.Id));
+
+        transfer.ToAccountId = checking.Id;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _transferService.UpdateTransferAsync(transfer));
+
+        transfer.ToAccountId = otherCard.Id;
+        var updated = await _transferService.UpdateTransferAsync(transfer);
+        Assert.Equal(otherCard.Id, updated.ToAccountId);
     }
 
     #endregion

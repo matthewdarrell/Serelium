@@ -230,6 +230,81 @@ public class ImportExportServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ImportAllDataAsync_RemapsLoanPaymentAccountId_ToTheNewAccountId()
+    {
+        // The loan is listed before its paying account and the old IDs mean nothing in the new database.
+        var exportData = new BudgetDataExport
+        {
+            ExportDate = DateTime.UtcNow,
+            Version = "1.0",
+            Accounts = new List<Account>
+            {
+                new LoanAccount
+                {
+                    Id = 10, Name = "Car Loan", Balance = -9000m, LoanBalance = 9000m,
+                    MonthlyPayment = 300m, InterestRate = 6m, PaymentDay = 5,
+                    PaymentAccountId = 20, IsActive = true
+                },
+                new CheckingAccount { Id = 20, Name = "Bills Checking", Balance = 1500m, IsActive = true },
+                new LoanAccount
+                {
+                    Id = 30, Name = "Orphan Loan", Balance = -100m, LoanBalance = 100m,
+                    MonthlyPayment = 50m, PaymentDay = 5, PaymentAccountId = 999, IsActive = true
+                },
+                new LoanAccount
+                {
+                    Id = 40, Name = "Manual Loan", Balance = -100m, LoanBalance = 100m,
+                    MonthlyPayment = 50m, PaymentDay = 5, IsActive = true
+                }
+            },
+            Expenses = new List<Expense>(),
+            Incomes = new List<Income>(),
+            Transfers = new List<Transfer>(),
+            Summary = new ExportSummary { AccountCount = 4, TotalRecords = 4 }
+        };
+        var json = JsonSerializer.Serialize(exportData, new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            Converters = { new AccountPolymorphicConverter() }
+        });
+
+        await _importExportService.ImportAllDataAsync(json);
+
+        var accounts = (await _unitOfWork.Accounts.GetAllAsync()).ToList();
+        var checking = Assert.Single(accounts.OfType<CheckingAccount>());
+        var carLoan = accounts.OfType<LoanAccount>().Single(l => l.Name == "Car Loan");
+        Assert.NotEqual(20, checking.Id);
+        Assert.Equal(checking.Id, carLoan.PaymentAccountId);
+        Assert.Null(accounts.OfType<LoanAccount>().Single(l => l.Name == "Orphan Loan").PaymentAccountId);
+        Assert.Null(accounts.OfType<LoanAccount>().Single(l => l.Name == "Manual Loan").PaymentAccountId);
+    }
+
+    [Fact]
+    public async Task RoundTrip_ExportThenImport_KeepsLoanPayingFromTheSameAccount()
+    {
+        var checking = new CheckingAccount { Name = "Bills Checking", Balance = 1500m, IsActive = true };
+        await _unitOfWork.Accounts.AddAsync(checking);
+        await _unitOfWork.SaveChangesAsync();
+        await _unitOfWork.Accounts.AddAsync(new LoanAccount
+        {
+            Name = "Car Loan", Balance = -9000m, LoanBalance = 9000m, MonthlyPayment = 300m,
+            InterestRate = 6m, PaymentDay = 5, PaymentAccountId = checking.Id, IsActive = true
+        });
+        await _unitOfWork.SaveChangesAsync();
+
+        var json = await _importExportService.ExportAllDataAsync();
+        await _importExportService.ImportAllDataAsync(json);
+
+        var accounts = (await _unitOfWork.Accounts.GetAllAsync()).ToList();
+        var importedChecking = Assert.Single(accounts.OfType<CheckingAccount>());
+        var importedLoan = Assert.Single(accounts.OfType<LoanAccount>());
+        Assert.NotEqual(checking.Id, importedChecking.Id);
+        Assert.Equal(importedChecking.Id, importedLoan.PaymentAccountId);
+        Assert.Equal(300m, importedLoan.MonthlyPayment);
+        Assert.Equal(9000m, importedLoan.LoanBalance);
+    }
+
+    [Fact]
     public async Task ImportAllDataAsync_WithCreditCardAccount_ShouldDeserializeCorrectly()
     {
         // Arrange

@@ -443,6 +443,8 @@ public class BudgetPlanService : IBudgetPlanService
                 "Expense" => expenseIdMap.TryGetValue(src.ItemId, out var eId) ? eId : src.ItemId,
                 "Income" => incomeIdMap.TryGetValue(src.ItemId, out var iId) ? iId : src.ItemId,
                 "Transfer" => transferIdMap.TryGetValue(src.ItemId, out var tId) ? tId : src.ItemId,
+                // A loan exception is keyed by the loan account id, so it follows the account copy.
+                "Loan" => accountIdMap.TryGetValue(src.ItemId, out var lId) ? lId : src.ItemId,
                 _ => src.ItemId
             };
             await _unitOfWork.RecurringItemExceptions.AddAsync(new RecurringItemException

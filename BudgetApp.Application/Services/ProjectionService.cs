@@ -567,12 +567,19 @@ public class ProjectionService : IProjectionService
             }
         }
 
+        // Fixed-amount transfers into a credit card stop at the card's remaining debt (applied in
+        // the walk below). Only sides without an AmountOverride lock are capped; a locked side is
+        // honored as entered, exactly like a loan lock.
+        var cappedCardPaydownSides = new HashSet<Transaction>(ReferenceEqualityComparer.Instance);
+        var creditCardIds = creditCards.Select(c => c.Id).ToHashSet();
+
         // Generate transfer transactions (creates TWO transactions per transfer)
         foreach (var transfer in transfers)
         {
             if (!transfer.FromAccountId.HasValue || !transfer.ToAccountId.HasValue)
                 continue;
 
+            var cappedPaydown = !transfer.UseDynamicAmount && creditCardIds.Contains(transfer.ToAccountId.Value);
             var dates = CalculateOccurrenceDates(transfer.StartDate, transfer.EndDate, transfer.Frequency, transfer.FrequencyInterval, startDate, endDate);
             foreach (var date in dates)
             {
@@ -610,7 +617,7 @@ public class ProjectionService : IProjectionService
                     else
                         fromAmount = -transfer.Amount;
 
-                    projectedTransactions.Add(new Transaction
+                    var debit = new Transaction
                     {
                         AccountId = transfer.FromAccountId.Value,
                         TransferId = transfer.Id,
@@ -620,7 +627,10 @@ public class ProjectionService : IProjectionService
                         TransactionType = "Transfer",
                         TransactionDate = date,
                         CreatedDate = DateTime.UtcNow
-                    });
+                    };
+                    projectedTransactions.Add(debit);
+                    if (cappedPaydown && !fromOverride.HasValue)
+                        cappedCardPaydownSides.Add(debit);
                 }
 
                 // Create credit transaction (to account) - only if not skipped
@@ -634,7 +644,7 @@ public class ProjectionService : IProjectionService
                     else
                         toAmount = transfer.Amount;
 
-                    projectedTransactions.Add(new Transaction
+                    var credit = new Transaction
                     {
                         AccountId = transfer.ToAccountId.Value,
                         TransferId = transfer.Id,
@@ -644,7 +654,10 @@ public class ProjectionService : IProjectionService
                         TransactionType = "Transfer",
                         TransactionDate = date,
                         CreatedDate = DateTime.UtcNow
-                    });
+                    };
+                    projectedTransactions.Add(credit);
+                    if (cappedPaydown && !toOverride.HasValue)
+                        cappedCardPaydownSides.Add(credit);
                 }
             }
         }
@@ -767,6 +780,7 @@ public class ProjectionService : IProjectionService
         var sortedTransactions = OrderForWalk(projectedTransactions, today);
 
         // Track running balances for each credit card
+        var resolvedTransferSides = new HashSet<Transaction>(ReferenceEqualityComparer.Instance);
         var creditCardStates = new Dictionary<int, (decimal debt, decimal statement)>();
         foreach (var card in creditCards)
         {
@@ -829,8 +843,30 @@ public class ProjectionService : IProjectionService
                 continue; // Statement closes don't need further processing
             }
 
+            // Fixed paydown into a credit card: pay the scheduled amount, but never more than the
+            // debt left at this point in the walk. Both sides take the same capped amount, so the
+            // bank debit and the card credit stay in sync. Once the debt is gone the payment is $0.
+            if (cappedCardPaydownSides.Contains(transaction) && resolvedTransferSides.Add(transaction)
+                && transaction.TransferId is int cappedTransferId)
+            {
+                var cappedTransfer = transfers.First(t => t.Id == cappedTransferId);
+                var remainingDebt = Math.Max(0m, creditCardStates[cappedTransfer.ToAccountId!.Value].debt);
+                var cappedAmount = Math.Min(cappedTransfer.Amount, remainingDebt);
+
+                var cappedPair = sortedTransactions.FirstOrDefault(t =>
+                    t != transaction &&
+                    t.TransferId == cappedTransfer.Id &&
+                    t.TransactionDate == transaction.TransactionDate &&
+                    cappedCardPaydownSides.Contains(t));
+
+                var isDebitSide = transaction.AccountId == cappedTransfer.FromAccountId;
+                transaction.Amount = isDebitSide ? -cappedAmount : cappedAmount;
+                if (cappedPair != null && resolvedTransferSides.Add(cappedPair))
+                    cappedPair.Amount = isDebitSide ? cappedAmount : -cappedAmount;
+            }
+
             // Check if this is a dynamic transfer that needs calculation
-            if (transaction.TransferId.HasValue && transaction.Amount == 0)
+            if (transaction.TransferId.HasValue && transaction.Amount == 0 && resolvedTransferSides.Add(transaction))
             {
                 // Find the transfer definition
                 var transfer = transfers.FirstOrDefault(t => t.Id == transaction.TransferId.Value);
@@ -843,12 +879,14 @@ public class ProjectionService : IProjectionService
                         var (currentDebt, currentStatement) = creditCardStates[creditCard.Id];
 
                         // Calculate amount based on type
-                        decimal calculatedAmount = transfer.DynamicAmountType?.ToLower() switch
+                        // Floored at $0: a card in credit (overpayment or refund) must not turn the
+                        // payment around and pull money back out of the card into the bank account.
+                        decimal calculatedAmount = Math.Max(0m, transfer.DynamicAmountType?.ToLower() switch
                         {
                             "currentbalance" => currentDebt,
                             "statementbalance" => currentStatement,
                             _ => transfer.Amount
-                        };
+                        });
 
                         // Update the transaction amount for both sides of the transfer.
                         // Only mirror to the paired side if it's still a placeholder ($0) — a locked
@@ -857,6 +895,11 @@ public class ProjectionService : IProjectionService
                             t != transaction &&
                             t.TransferId == transfer.Id &&
                             t.TransactionDate == transaction.TransactionDate);
+
+                        // A $0 result leaves both sides at $0, so mark the pair resolved or the
+                        // paired side would be recalculated later in the walk.
+                        if (pairedTransaction != null)
+                            resolvedTransferSides.Add(pairedTransaction);
 
                         if (transaction.AccountId == transfer.FromAccountId)
                         {

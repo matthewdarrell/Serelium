@@ -9,7 +9,7 @@ namespace BudgetApp.Web.Api.V1;
 /// </summary>
 public static class ApiVersionInfo
 {
-    public const string DocsVersion = "2026-12-26.1";
+    public const string DocsVersion = "2026-12-26.2";
 
     public const string DocsVersionHeader = "X-Serelium-Docs-Version";
     public const string AppVersionHeader = "X-Serelium-App-Version";
@@ -23,6 +23,20 @@ public static class ApiVersionInfo
     /// <summary>Newest first. The first row is the current docs release.</summary>
     public static IReadOnlyList<DocsChangelogEntry> Changelog { get; } =
     [
+        new()
+        {
+            Version = "2026-12-26.2",
+            Date = "2026-12-26",
+            Summary = "Credit-card payment transfers no longer overpay: dynamic amounts floor at $0, fixed paydowns stop at the card's remaining debt, and useDynamicAmount requires a credit card as toAccountId.",
+            NewEndpoints = [],
+            WorkflowChanges =
+            [
+                "A dynamic CurrentBalance or StatementBalance transfer pays max(0, balance) of the card at that date. A card in credit (an overpayment or refund) projects a $0 payment on both sides instead of reversing money from the card back into the funding account.",
+                "A fixed-amount transfer whose toAccountId is a credit card pays min(amount, remaining debt) on each occurrence, on both the funding-account debit and the card credit. Once the card reaches $0 debt, later occurrences project $0, and the final one is the partial payment that clears the card, so projected debt never goes negative and availableCredit never exceeds creditLimit because of the transfer. A locked side (POST /api/v1/projections/lock) is still honored at the locked amount. Fixed transfers into checking, savings, or loan accounts are unchanged.",
+                "POST and PUT /api/v1/transfers with useDynamicAmount true now require toAccountId to be an existing credit card in the workspace. Any other toAccountId, or none, is 400 with a validation error on ToAccountId. Use a plain fixed transfer for a regular paydown. Existing dynamic transfers are not rewritten, but saving one again requires a credit card.",
+                "Fixes outside the API surface: importing a JSON export now remaps a loan's paymentAccountId to the new account id, and cloning a plan now carries Loan skips and locks over to a cloned plan-only loan."
+            ]
+        },
         new()
         {
             Version = "2026-12-26.1",

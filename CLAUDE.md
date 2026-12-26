@@ -370,7 +370,7 @@ Legacy `PlaidItem`/`PlaidAccount`/`AccountPlaidMapping` tables (in `BudgetApp.Co
 
 UI: Accounts create/edit modal shows APY + posting day for checking/savings, and an "Accrues interest" switch revealing APR, posting day, and promo end for cards. Name cells show an `x% APY` / `x% APR` badge. AllProjections colors Interest rows.
 
-API: `AccountWriteRequest` / `AccountResponse` carry `apy`, `accruesInterest`, `apr`, `interestPostingDay`, `promoAprEndDate` (+ `effectiveInterestPostingDay` on the response). PUT keeps omitted interest fields; PATCH null clears (`accruesInterest: null` is 400). Wrong-type fields are 400. Docs version `2026-12-21.5` (current: `2026-12-26.1`, Analysis includes loan payments and drops ended items; `2026-12-25.1` was the `DailySimple365` loan interest method; `2026-12-21.8` was expense and income occurrence locks).
+API: `AccountWriteRequest` / `AccountResponse` carry `apy`, `accruesInterest`, `apr`, `interestPostingDay`, `promoAprEndDate` (+ `effectiveInterestPostingDay` on the response). PUT keeps omitted interest fields; PATCH null clears (`accruesInterest: null` is 400). Wrong-type fields are 400. Docs version `2026-12-21.5` (current: `2026-12-26.2`, card-payment transfer math: dynamic floor at $0, fixed paydown capped at remaining debt, `useDynamicAmount` needs a card; `2026-12-26.1` was Analysis including loan payments and dropping ended items; `2026-12-25.1` was the `DailySimple365` loan interest method; `2026-12-21.8` was expense and income occurrence locks).
 
 **LoanAccount : Account**: Principal, payment, and amortization inputs
 - `LoanBalance` (principal owed), `MonthlyPayment`, `InterestRate` (annual percent), `PaymentDay` (1–31), `PaymentAccountId`
@@ -397,7 +397,9 @@ API: `AccountWriteRequest` / `AccountResponse` carry `apy`, `accruesInterest`, `
 - Generates TWO independent transactions (one debit, one credit) linked via `TransferPairedId`
 - **Dynamic Amount Calculation**: Supports dynamic payment amounts via `UseDynamicAmount` flag
   - `DynamicAmountType`: "CurrentBalance" or "StatementBalance"
-  - For credit cards: calculates payment based on projected balance at payment date
+  - For credit cards: calculates payment based on projected balance at payment date, floored at `$0` (a card in credit never reverses the payment)
+  - `UseDynamicAmount` requires `ToAccountId` to be a `CreditCardAccount`: `TransferService` create/update throws `InvalidOperationException` (`TransferRules.DynamicAmountRequiresCreditCardMessage`), API v1 returns a 400 validation error on `ToAccountId`, and `Transfers.razor` disables the checkbox unless the To account is a card
+- **Fixed card paydown cap**: a non-dynamic transfer whose `ToAccountId` is a `CreditCardAccount` pays `min(Amount, max(0, running debt))` in the projection walk, on both sides, so it stops at `$0` debt and the final payment is partial. A side with an `AmountOverride` lock keeps the locked amount. Transfers into other account types are not capped.
   - Uses timeline-based calculation to prevent exponential growth with multiple dynamic transfers
   - Calculation methodology (see **Dynamic Transfer Calculation Logic** below)
 - **Per-Side Amount Lock**: Each side of a transfer occurrence can be locked at a confirmed amount

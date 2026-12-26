@@ -139,6 +139,15 @@ The generator builds occurrences from 7 days before `asOf` through `asOf + daysA
 
 Loans stay in this list with `tracked: false`. A loan never tracks overdraft. `willOverdraft` is false, `riskKind` is null, and the overdraft dates and amounts are null, because the stored balance is remaining principal negated and that figure is not cash. `projectedBalance` is still that remaining principal negated. `currentBalance` is the stored balance. `atRiskCount` does not include the loan. `GET /api/v1/projections/accounts/{id}/overdraft` uses the same rule and returns `willOverdraft` false with `nextOverdraftDate` null. The paying account is a separate row: a loan payment debited there can flag that checking account or card.
 
+## Credit-card payment transfers
+
+A credit-card payment is a `Transfer` into the card account. Its two sides (debit on `fromAccountId`, credit on `toAccountId`) always carry the same amount.
+
+- **Dynamic** (`useDynamicAmount: true`): pays the card's projected `CurrentBalance` or `StatementBalance` at that date, floored at $0. A card in credit (an overpayment or refund) projects a $0 payment; it never reverses money back into the funding account. `toAccountId` must be a credit card in the workspace. Anything else is 400 with a validation error on `ToAccountId`.
+- **Fixed** (`useDynamicAmount: false`, `toAccountId` a credit card): each occurrence pays `min(amount, remaining debt)`, where remaining debt is the card's running debt at that point in the projection (`max(0, debt)`). Once the card reaches $0 the payment is $0, and the occurrence that clears the card is the partial payment. Later charges raise debt again and the next occurrence pays them down. Card debt never goes negative from the transfer alone.
+- **Locked** sides (`POST /api/v1/projections/lock`) keep the locked amount on that side. The other, unlocked side still follows the rule above.
+- Transfers into checking, savings, and loan accounts are not capped.
+
 ## Account interest (savings APY, card APR)
 
 Rates use the same percent convention as `interestRate` on a loan: `4.00` means 4.00%. Each rate is 0–100 and each posting day is 1–31.
@@ -374,8 +383,8 @@ Caps, enforced in `FeedbackService` from rows already stored for the workspace (
 | GET | `/api/v1/expenses/{id}/amount-history` | `AutoUpdate`, `ProposalAccepted`, or `Manual`. |
 | GET, POST | `/api/v1/incomes` | `autoPay` maps to `IsAutoPay`. |
 | GET, PUT, DELETE | `/api/v1/incomes/{id}` | |
-| GET, POST | `/api/v1/transfers` | Dynamic amount type `CurrentBalance` or `StatementBalance`. |
-| GET, PUT, DELETE | `/api/v1/transfers/{id}` | |
+| GET, POST | `/api/v1/transfers` | Dynamic amount type `CurrentBalance` or `StatementBalance`. `useDynamicAmount: true` requires `toAccountId` to be a credit card in the workspace, else 400 on `ToAccountId`. Dynamic amounts floor at $0, and a fixed amount into a credit card is capped at the remaining debt (see Credit-card payment transfers). |
+| GET, PUT, DELETE | `/api/v1/transfers/{id}` | PUT applies the same `useDynamicAmount` credit-card rule. |
 | GET, POST | `/api/v1/plans` | |
 | GET, PUT, DELETE | `/api/v1/plans/{id}` | PUT renames. |
 | POST | `/api/v1/plans/{id}/clone` | |
