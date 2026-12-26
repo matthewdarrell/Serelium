@@ -268,6 +268,19 @@ a, .btn-link {
     padding-bottom: 0.5rem;
 }
 
+.card-header .page-header {
+    margin-bottom: 0;
+}
+
+.card-header .page-header h4 {
+    font-size: 1.15rem;
+}
+
+.modal .form-check-input,
+.modal .form-check-input.darker-border-checkbox {
+    border-color: #c8ccd4;
+}
+
 h1:focus {
     outline: none;
 }

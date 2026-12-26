@@ -1,0 +1,429 @@
+@using BudgetApp.Core.Common
+@using BudgetApp.Core.Entities
+@using BudgetApp.Web.Helpers
+
+@if (Visible && Transfer != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@ResolvedTitle</h5>
+                    <button type="button" class="btn-close" @onclick="Cancel"></button>
+                </div>
+                <div class="modal-body" tabindex="-1" @ref="modalBody">
+                    @if (!string.IsNullOrEmpty(ErrorMessage))
+                    {
+                        <div class="alert alert-danger" role="alert">
+                            @ErrorMessage
+                        </div>
+                    }
+                    <form>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Name *</label>
+                                    <input type="text" class="form-control" @bind="Transfer.Name" required />
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Amount@(Transfer.UseDynamicAmount ? "" : " *")</label>
+                                    <input type="number" step="0.01" class="form-control" @bind="Transfer.Amount" />
+                                    @if (Transfer.UseDynamicAmount)
+                                    {
+                                        <div class="form-text">Ignored while a dynamic amount is selected.</div>
+                                    }
+                                    else if (ToAccountIsCreditCard)
+                                    {
+                                        <div class="form-text">Fixed paydown auto-caps at the card's remaining debt.</div>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-12">
+                                <div class="mb-3">
+                                    <label class="form-label">Category *</label>
+                                    <select class="form-select" @bind="Transfer.CategoryId" required>
+                                        <option value="0">-- Select Category --</option>
+                                        @if (Categories != null)
+                                        {
+                                            @foreach (var category in Categories)
+                                            {
+                                                <option value="@category.Id">@category.Name</option>
+                                            }
+                                        }
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">@(CardPaymentForm ? "Paying Account" : "From Account")</label>
+                                    <select class="form-select" @bind="Transfer.FromAccountId">
+                                        <option value="">Select source account (optional)</option>
+                                        @if (Accounts != null)
+                                        {
+                                            @foreach (var account in FromAccountChoices)
+                                            {
+                                                <option value="@account.Id">@account.Name</option>
+                                            }
+                                        }
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">@(CardPaymentForm ? "Credit Card" : "To Account")</label>
+                                    @if (LockedToAccountId is int lockedId)
+                                    {
+                                        <input type="text" class="form-control" value="@LockedToAccountName(lockedId)" disabled />
+                                        <div class="form-text">This payment stays on the card you are viewing.</div>
+                                    }
+                                    else
+                                    {
+                                        <select class="form-select" @bind="Transfer.ToAccountId">
+                                            <option value="">Select destination account (optional)</option>
+                                            @foreach (var account in ToAccountChoices)
+                                            {
+                                                <option value="@account.Id">@account.Name</option>
+                                            }
+                                        </select>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Start Date *</label>
+                                    <input type="date" class="form-control" @bind="Transfer.StartDate" required />
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">End Date</label>
+                                    <input type="date" class="form-control" @bind="Transfer.EndDate" />
+                                    <div class="form-text">Leave blank for ongoing transfers</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Frequency</label>
+                                    <select class="form-select" @bind="TransferFrequencySelect">
+                                        <option value="">One-time</option>
+                                        <option value="Monthly">Monthly</option>
+                                        <option value="Weekly">Weekly</option>
+                                        <option value="Biweekly">Biweekly</option>
+                                        <option value="Quarterly">Quarterly</option>
+                                        <option value="Yearly">Yearly</option>
+                                        <option value="__custom">Custom…</option>
+                                    </select>
+                                    @if (customFrequency)
+                                    {
+                                        <div class="input-group mt-2">
+                                            <span class="input-group-text">Every</span>
+                                            <input type="number" min="1" class="form-control" style="max-width: 90px"
+                                                   @bind="Transfer.FrequencyInterval" />
+                                            <select class="form-select" @bind="Transfer.Frequency">
+                                                <option value="Daily">Days</option>
+                                                <option value="Weekly">Weeks</option>
+                                                <option value="Monthly">Months</option>
+                                                <option value="Yearly">Years</option>
+                                            </select>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label class="form-label">Description</label>
+                                    <textarea class="form-control" rows="2" @bind="Transfer.Description"></textarea>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="form-check mb-3">
+                                    <input class="form-check-input" type="checkbox" @bind="Transfer.IsAutoPay" />
+                                    <label class="form-check-label">Auto Pay</label>
+                                    <div class="form-text">Automatically deducted/deposited vs manual action required</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="form-check mb-3">
+                                    <input class="form-check-input" type="checkbox" @bind="Transfer.IsActive" />
+                                    <label class="form-check-label">Active</label>
+                                </div>
+                            </div>
+                        </div>
+                        @if (!BankTransferOnly)
+                        {
+                        <div class="row">
+                            <div class="col-12">
+                                <div class="card bg-light mb-3">
+                                    <div class="card-body">
+                                        @if (CardPaymentForm)
+                                        {
+                                            <label class="form-label"><strong>Payment Mode</strong></label>
+                                            <div class="form-check">
+                                                <input class="form-check-input darker-border-checkbox" type="radio" name="@RadioGroupName" id="@($"{RadioGroupName}-statement")"
+                                                       checked="@(Transfer.UseDynamicAmount && Transfer.DynamicAmountType != "CurrentBalance")"
+                                                       @onchange="SelectStatementBalance" />
+                                                <label class="form-check-label" for="@($"{RadioGroupName}-statement")">Statement Balance</label>
+                                                <div class="form-text" @onclick="SelectStatementBalance">Dynamic: pay the balance from the most recent statement close.</div>
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input darker-border-checkbox" type="radio" name="@RadioGroupName" id="@($"{RadioGroupName}-current")"
+                                                       checked="@(Transfer.UseDynamicAmount && Transfer.DynamicAmountType == "CurrentBalance")"
+                                                       @onchange="SelectCurrentBalance" />
+                                                <label class="form-check-label" for="@($"{RadioGroupName}-current")">Current Balance</label>
+                                                <div class="form-text" @onclick="SelectCurrentBalance">Dynamic: pay the full current card balance.</div>
+                                            </div>
+                                            <div class="form-check mb-0">
+                                                <input class="form-check-input darker-border-checkbox" type="radio" name="@RadioGroupName" id="@($"{RadioGroupName}-fixed")"
+                                                       checked="@(!Transfer.UseDynamicAmount)"
+                                                       @onchange="SelectFixedPaydown" />
+                                                <label class="form-check-label" for="@($"{RadioGroupName}-fixed")">Fixed Paydown</label>
+                                                <div class="form-text" @onclick="SelectFixedPaydown">Pay the Amount above each period, auto-capped at remaining debt.</div>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <div class="form-check mb-3">
+                                                <input class="form-check-input darker-border-checkbox" type="checkbox" id="useDynamicAmount"
+                                                       @bind="Transfer.UseDynamicAmount"
+                                                       disabled="@(!ToAccountIsCreditCard && !Transfer.UseDynamicAmount)" />
+                                                <label class="form-check-label" for="useDynamicAmount">
+                                                    <strong>Use Dynamic Amount</strong>
+                                                </label>
+                                                <div class="form-text">Calculate transfer amount based on a credit card's balance (e.g., pay off the card). Requires a credit card as the To Account.</div>
+                                                @if (!ToAccountIsCreditCard)
+                                                {
+                                                    <div class="form-text text-danger">
+                                                        @(Transfer.UseDynamicAmount
+                                                            ? "The To Account is not a credit card. Pick a credit card or turn this off."
+                                                            : "Select a credit card as the To Account to enable this.")
+                                                    </div>
+                                                }
+                                            </div>
+                                            @if (Transfer.UseDynamicAmount)
+                                            {
+                                                <div class="mb-3">
+                                                    <label class="form-label">Balance Type</label>
+                                                    <div class="form-check">
+                                                        <input class="form-check-input darker-border-checkbox" type="radio" name="@RadioGroupName" id="@($"{RadioGroupName}-statement")"
+                                                               checked="@(Transfer.DynamicAmountType == "StatementBalance")"
+                                                               @onchange="SelectStatementBalance" />
+                                                        <label class="form-check-label" for="@($"{RadioGroupName}-statement")">
+                                                            Statement Balance
+                                                        </label>
+                                                        <div class="form-text">Pay balance from most recent statement close (typical autopay)</div>
+                                                    </div>
+                                                    <div class="form-check">
+                                                        <input class="form-check-input darker-border-checkbox" type="radio" name="@RadioGroupName" id="@($"{RadioGroupName}-current")"
+                                                               checked="@(Transfer.DynamicAmountType == "CurrentBalance")"
+                                                               @onchange="SelectCurrentBalance" />
+                                                        <label class="form-check-label" for="@($"{RadioGroupName}-current")">
+                                                            Current Balance
+                                                        </label>
+                                                        <div class="form-text">Pay full current balance (manual payoff)</div>
+                                                    </div>
+                                                </div>
+                                                <div class="alert alert-info mb-0">
+                                                    <small>
+                                                        <i class="bi bi-info-circle"></i>
+                                                        The amount will be calculated automatically based on the To Account's projected balance at the transfer date.
+                                                        The static amount field above will be ignored.
+                                                    </small>
+                                                </div>
+                                            }
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        }
+                    </form>
+                </div>
+                <div class="modal-footer flex-wrap">
+                    @if (!string.IsNullOrEmpty(ErrorMessage))
+                    {
+                        <div class="text-danger me-auto small">@ErrorMessage</div>
+                    }
+                    <button type="button" class="btn btn-secondary" @onclick="Cancel">Cancel</button>
+                    <WriteGate>
+                        <button type="button" class="btn btn-primary" @onclick="Save">
+                            @SaveButtonLabel
+                        </button>
+                    </WriteGate>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public Transfer? Transfer { get; set; }
+    [Parameter] public List<Account>? Accounts { get; set; }
+    [Parameter] public List<Category>? Categories { get; set; }
+    [Parameter] public int? LockedToAccountId { get; set; }
+    [Parameter] public bool CardPaymentOnly { get; set; }
+    [Parameter] public bool BankTransferOnly { get; set; }
+    [Parameter] public string? Title { get; set; }
+    [Parameter] public string? ErrorMessage { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+    [Parameter] public EventCallback<Transfer> OnSave { get; set; }
+
+    private bool customFrequency;
+    private Transfer? lastTransfer;
+    private string? lastError;
+    private ElementReference modalBody;
+
+    private bool CardPaymentForm => CardPaymentOnly || LockedToAccountId.HasValue;
+
+    private bool ToAccountIsCreditCard =>
+        Transfer?.ToAccountId is int toId
+        && TransferRules.IsValidDynamicTarget(Accounts?.FirstOrDefault(a => a.Id == toId));
+
+    private string RadioGroupName => $"dynamicAmountType-{LockedToAccountId ?? 0}";
+
+    private string ResolvedTitle =>
+        !string.IsNullOrWhiteSpace(Title)
+            ? Title
+            : Transfer?.Id > 0
+                ? (CardPaymentForm ? "Edit Credit Card Payment" : "Edit Transfer")
+                : (CardPaymentForm ? "Add Credit Card Payment" : "Add New Transfer");
+
+    private string SaveButtonLabel =>
+        !string.IsNullOrWhiteSpace(Title) && Title.StartsWith("Add ", StringComparison.Ordinal)
+            ? Title
+            : Transfer?.Id > 0
+                ? (Title?.StartsWith("Edit Auto-Payment", StringComparison.Ordinal) == true
+                    ? "Update Auto-Payment"
+                    : CardPaymentForm ? "Update Payment" : "Update Transfer")
+                : (CardPaymentForm ? "Add Payment" : "Add Transfer");
+
+    private IEnumerable<Account> FromAccountChoices =>
+        (Accounts ?? []).Where(a => a.IsActive || a.Id == Transfer?.FromAccountId);
+
+    private IEnumerable<Account> ToAccountChoices
+    {
+        get
+        {
+            var source = (Accounts ?? []).Where(a => a.IsActive || a.Id == Transfer?.ToAccountId);
+            if (CardPaymentOnly)
+                source = source.Where(a => a is CreditCardAccount);
+            else if (BankTransferOnly)
+                source = source.Where(a => a is not CreditCardAccount || a.Id == Transfer?.ToAccountId);
+            return source;
+        }
+    }
+
+    private string TransferFrequencySelect
+    {
+        get => customFrequency ? "__custom" : (Transfer?.Frequency ?? "");
+        set
+        {
+            if (Transfer == null) return;
+            if (value == "__custom")
+            {
+                customFrequency = true;
+                if (!FrequencyDisplay.IsCustomUnit(Transfer.Frequency))
+                    Transfer.Frequency = "Weekly";
+                if (!Transfer.FrequencyInterval.HasValue || Transfer.FrequencyInterval < 2)
+                    Transfer.FrequencyInterval = 2;
+            }
+            else
+            {
+                customFrequency = false;
+                Transfer.Frequency = value;
+                Transfer.FrequencyInterval = null;
+            }
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(Transfer, lastTransfer))
+        {
+            lastTransfer = Transfer;
+            customFrequency = Transfer?.FrequencyInterval is > 1;
+        }
+
+        if (Transfer != null && LockedToAccountId is int lockedId)
+            Transfer.ToAccountId = lockedId;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!string.IsNullOrEmpty(ErrorMessage) && ErrorMessage != lastError)
+        {
+            lastError = ErrorMessage;
+            try
+            {
+                await modalBody.FocusAsync();
+            }
+            catch
+            {
+                // Focus can fail if the modal body is not in the DOM yet.
+            }
+        }
+        else if (string.IsNullOrEmpty(ErrorMessage))
+        {
+            lastError = null;
+        }
+    }
+
+    private void SelectStatementBalance()
+    {
+        if (Transfer == null) return;
+        Transfer.UseDynamicAmount = true;
+        Transfer.DynamicAmountType = "StatementBalance";
+    }
+
+    private void SelectCurrentBalance()
+    {
+        if (Transfer == null) return;
+        Transfer.UseDynamicAmount = true;
+        Transfer.DynamicAmountType = "CurrentBalance";
+    }
+
+    private void SelectFixedPaydown()
+    {
+        if (Transfer == null) return;
+        Transfer.UseDynamicAmount = false;
+        Transfer.DynamicAmountType = "StatementBalance";
+    }
+
+    public void NormalizeEditingFrequency()
+    {
+        if (Transfer == null) return;
+        if (customFrequency)
+        {
+            if (!Transfer.FrequencyInterval.HasValue || Transfer.FrequencyInterval < 1)
+                Transfer.FrequencyInterval = 1;
+        }
+        else
+        {
+            Transfer.FrequencyInterval = null;
+        }
+    }
+
+    private string LockedToAccountName(int lockedId) =>
+        Accounts?.FirstOrDefault(a => a.Id == lockedId)?.Name ?? $"Account {lockedId}";
+
+    private Task Cancel() => OnCancel.InvokeAsync();
+
+    private async Task Save()
+    {
+        if (Transfer == null) return;
+        NormalizeEditingFrequency();
+        await OnSave.InvokeAsync(Transfer);
+    }
+}

@@ -1,10 +1,14 @@
 @page "/accounts/{Id:int}"
 @using BudgetApp.Application.Interfaces
 @using BudgetApp.Application.Services
+@using BudgetApp.Core.Common
 @using BudgetApp.Core.Entities
+@using BudgetApp.Web.Helpers
 @inject IAccountService AccountService
 @inject IProjectionService ProjectionService
 @inject ILoanService LoanService
+@inject ITransferService TransferService
+@inject ICategoryService CategoryService
 @inject NavigationManager Navigation
 @rendermode InteractiveServer
 
@@ -232,6 +236,153 @@
                                     <small class="text-muted">Automatic payment status</small>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @if (account is CreditCardAccount)
+        {
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="card bg-light">
+                        <div class="card-body">
+                            <div class="page-header mb-3">
+                                <h5 class="card-title mb-0">
+                                    <i class="bi bi-arrow-left-right"></i> Auto-Payment
+                                    <span class="badge bg-secondary ms-2">@autoPayments.Count</span>
+                                </h5>
+                                <div class="page-header-actions">
+                                    <WriteGate>
+                                        <button class="btn btn-primary btn-sm" @onclick="ShowAddAutoPaymentModal">
+                                            <i class="bi bi-plus-circle"></i> Add Auto-Payment
+                                        </button>
+                                    </WriteGate>
+                                </div>
+                            </div>
+
+                            @if (!string.IsNullOrEmpty(autoPaymentError))
+                            {
+                                <div class="alert alert-danger alert-dismissible" role="alert">
+                                    @autoPaymentError
+                                    <button type="button" class="btn-close" aria-label="Close" @onclick="() => autoPaymentError = null"></button>
+                                </div>
+                            }
+
+                            @if (!autoPayments.Any())
+                            {
+                                <div class="text-center py-3">
+                                    <p class="text-muted mb-3">No recurring transfer pays this card yet. Add an auto-payment to project Statement Balance, Current Balance, or a fixed paydown.</p>
+                                    <WriteGate>
+                                        <button class="btn btn-primary" @onclick="ShowAddAutoPaymentModal">
+                                            <i class="bi bi-plus-circle"></i> Add Auto-Payment
+                                        </button>
+                                    </WriteGate>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="hide-mobile">
+                                    <div class="table-responsive">
+                                        <table class="table table-hover mb-0">
+                                            <thead>
+                                                <tr>
+                                                    <th>Paying Account</th>
+                                                    <th>Payment Mode</th>
+                                                    <th>Schedule</th>
+                                                    <th>Next Payment</th>
+                                                    <th>Status</th>
+                                                    <th>Actions</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                @foreach (var payment in autoPayments)
+                                                {
+                                                    <tr>
+                                                        <td>
+                                                            <strong>@payment.Name</strong>
+                                                            <div class="small text-muted">@TransferPaymentDisplay.FromAccountName(payment, allAccounts)</div>
+                                                        </td>
+                                                        <td>
+                                                            <span class="badge @TransferPaymentDisplay.PaymentModeBadgeClass(payment)">
+                                                                @TransferPaymentDisplay.PaymentModeLabel(payment)
+                                                            </span>
+                                                        </td>
+                                                        <td>
+                                                            <span class="badge @(string.IsNullOrEmpty(payment.Frequency) ? "bg-secondary" : "bg-info")">
+                                                                @FrequencyDisplay.Describe(payment.Frequency, payment.FrequencyInterval)
+                                                            </span>
+                                                        </td>
+                                                        <td>
+                                                            @if (payment.NextDueDate == DateTime.MaxValue)
+                                                            {
+                                                                <span class="text-muted">@(payment.EndDate.HasValue ? "Ended" : "Ongoing")</span>
+                                                            }
+                                                            else
+                                                            {
+                                                                @payment.NextDueDate.ToString("MM/dd/yyyy")
+                                                            }
+                                                        </td>
+                                                        <td>
+                                                            <span class="badge @(payment.IsActive ? "bg-success" : "bg-secondary")">
+                                                                @(payment.IsActive ? "Active" : "Inactive")
+                                                            </span>
+                                                        </td>
+                                                        <td class="text-nowrap">
+                                                            <WriteGate>
+                                                                <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => ShowEditAutoPaymentModal(payment)" title="Edit">
+                                                                    <i class="bi bi-pencil"></i> Edit
+                                                                </button>
+                                                                <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => ToggleAutoPayment(payment)" title="@(payment.IsActive ? "Deactivate" : "Activate")">
+                                                                    <i class="bi @(payment.IsActive ? "bi-pause-circle" : "bi-play-circle")"></i>
+                                                                    @(payment.IsActive ? "Deactivate" : "Activate")
+                                                                </button>
+                                                                <button class="btn btn-sm btn-outline-danger" @onclick="() => ShowDeleteAutoPaymentModal(payment)" title="Delete">
+                                                                    <i class="bi bi-trash"></i> Delete
+                                                                </button>
+                                                            </WriteGate>
+                                                        </td>
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                                <div class="show-mobile">
+                                    @foreach (var payment in autoPayments)
+                                    {
+                                        <div class="entity-card">
+                                            <div class="entity-card-main">
+                                                <div class="entity-card-title">@payment.Name</div>
+                                                <div class="entity-card-meta">
+                                                    From @TransferPaymentDisplay.FromAccountName(payment, allAccounts)
+                                                    · @FrequencyDisplay.Describe(payment.Frequency, payment.FrequencyInterval)
+                                                    · @(payment.NextDueDate == DateTime.MaxValue ? "No next date" : payment.NextDueDate.ToString("MM/dd/yyyy"))
+                                                </div>
+                                                <div class="mt-1">
+                                                    <span class="badge @TransferPaymentDisplay.PaymentModeBadgeClass(payment)">
+                                                        @TransferPaymentDisplay.PaymentModeLabel(payment)
+                                                    </span>
+                                                    @if (!payment.IsActive)
+                                                    {
+                                                        <span class="badge bg-secondary ms-1">Inactive</span>
+                                                    }
+                                                </div>
+                                                <WriteGate>
+                                                    <div class="mt-2">
+                                                        <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => ShowEditAutoPaymentModal(payment)">Edit</button>
+                                                        <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => ToggleAutoPayment(payment)">
+                                                            @(payment.IsActive ? "Deactivate" : "Activate")
+                                                        </button>
+                                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => ShowDeleteAutoPaymentModal(payment)">Delete</button>
+                                                    </div>
+                                                </WriteGate>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            }
                         </div>
                     </div>
                 </div>
@@ -921,6 +1072,41 @@
     </div>
 }
 
+<TransferEditorModal Visible="showAutoPaymentModal"
+                     Transfer="editingAutoPayment"
+                     Accounts="allAccounts"
+                     Categories="categories"
+                     LockedToAccountId="@Id"
+                     CardPaymentOnly="true"
+                     Title="@(editingAutoPayment?.Id > 0 ? "Edit Auto-Payment" : "Add Auto-Payment")"
+                     ErrorMessage="@autoPaymentSaveError"
+                     OnCancel="HideAutoPaymentModal"
+                     OnSave="SaveAutoPayment" />
+
+@if (showDeleteAutoPaymentModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Delete Auto-Payment</h5>
+                    <button type="button" class="btn-close" @onclick="HideDeleteAutoPaymentModal"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to delete the auto-payment "<strong>@deletingAutoPayment?.Name</strong>"?</p>
+                    <p class="text-muted">This removes the recurring transfer that pays this card.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideDeleteAutoPaymentModal">Cancel</button>
+                    <WriteGate>
+                        <button type="button" class="btn btn-danger" @onclick="DeleteAutoPayment">Delete</button>
+                    </WriteGate>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 <!-- Lock Amount Modal -->
 @if (showLockModal && lockingItem != null && account != null)
 {
@@ -1066,6 +1252,17 @@
     private DateTime? lockDateInput;
     private string? lockError;
 
+    // Credit card auto-payments (recurring transfers into this card)
+    private List<Transfer> autoPayments = new();
+    private List<Account> allAccounts = new();
+    private List<Category> categories = new();
+    private bool showAutoPaymentModal;
+    private Transfer? editingAutoPayment;
+    private string? autoPaymentSaveError;
+    private string? autoPaymentError;
+    private bool showDeleteAutoPaymentModal;
+    private Transfer? deletingAutoPayment;
+
     protected override async Task OnInitializedAsync()
     {
         await LoadData();
@@ -1124,7 +1321,24 @@
             loanWhatIf = null;
         }
 
+        if (account is CreditCardAccount)
+        {
+            await LoadAutoPayments();
+        }
+        else
+        {
+            autoPayments = new();
+        }
+
         StateHasChanged();
+    }
+
+    private async Task LoadAutoPayments()
+    {
+        allAccounts = (await AccountService.GetAllAccountsAsync()).ToList();
+        categories = (await CategoryService.GetActiveCategoriesAsync()).ToList();
+        var transfers = await TransferService.GetAllTransfersAsync();
+        autoPayments = TransferPaymentDisplay.AutoPaymentsForCard(transfers, Id, allAccounts).ToList();
     }
 
     // Transaction deletion removed - this is a projection-only app
@@ -1705,6 +1919,132 @@
         catch (Exception ex)
         {
             Console.WriteLine($"Error unlocking projected item: {ex.Message}");
+        }
+    }
+
+    private int DefaultCategoryId() =>
+        categories.FirstOrDefault(c => c.Name.Equals("Uncategorized", StringComparison.OrdinalIgnoreCase))?.Id
+        ?? categories.FirstOrDefault()?.Id
+        ?? 0;
+
+    private void ShowAddAutoPaymentModal()
+    {
+        if (account is not CreditCardAccount card)
+            return;
+
+        autoPaymentSaveError = null;
+        editingAutoPayment = TransferPaymentDisplay.NewCardAutoPayment(
+            card, allAccounts, DefaultCategoryId(), DateTime.Today);
+        showAutoPaymentModal = true;
+    }
+
+    private void ShowEditAutoPaymentModal(Transfer payment)
+    {
+        autoPaymentSaveError = null;
+        editingAutoPayment = TransferPaymentDisplay.Clone(payment);
+        editingAutoPayment.ToAccountId = Id;
+        showAutoPaymentModal = true;
+    }
+
+    private void HideAutoPaymentModal()
+    {
+        showAutoPaymentModal = false;
+        editingAutoPayment = null;
+        autoPaymentSaveError = null;
+    }
+
+    private async Task SaveAutoPayment(Transfer payment)
+    {
+        autoPaymentSaveError = null;
+        payment.ToAccountId = Id;
+
+        if (string.IsNullOrWhiteSpace(payment.Name))
+        {
+            autoPaymentSaveError = "Name is required.";
+            return;
+        }
+
+        if (payment.CategoryId <= 0)
+        {
+            autoPaymentSaveError = "Please select a category.";
+            return;
+        }
+
+        if (payment.UseDynamicAmount && account is not CreditCardAccount)
+        {
+            autoPaymentSaveError = TransferRules.DynamicAmountRequiresCreditCardMessage;
+            return;
+        }
+
+        if (!payment.UseDynamicAmount && payment.Amount <= 0)
+        {
+            autoPaymentSaveError = "Enter a fixed paydown amount greater than zero, or use a dynamic amount.";
+            return;
+        }
+
+        try
+        {
+            if (payment.Id > 0)
+                await TransferService.UpdateTransferAsync(payment);
+            else
+                await TransferService.CreateTransferAsync(payment);
+
+            HideAutoPaymentModal();
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            autoPaymentSaveError = $"Error saving auto-payment: {ex.Message}";
+            Console.WriteLine($"Error saving auto-payment: {ex.Message}");
+        }
+    }
+
+    private async Task ToggleAutoPayment(Transfer payment)
+    {
+        autoPaymentError = null;
+        try
+        {
+            var copy = TransferPaymentDisplay.Clone(payment);
+            copy.IsActive = !copy.IsActive;
+            copy.ToAccountId = Id;
+            await TransferService.UpdateTransferAsync(copy);
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            autoPaymentError = $"Could not update auto-payment: {ex.Message}";
+            Console.WriteLine($"Error toggling auto-payment: {ex.Message}");
+        }
+    }
+
+    private void ShowDeleteAutoPaymentModal(Transfer payment)
+    {
+        deletingAutoPayment = payment;
+        showDeleteAutoPaymentModal = true;
+    }
+
+    private void HideDeleteAutoPaymentModal()
+    {
+        showDeleteAutoPaymentModal = false;
+        deletingAutoPayment = null;
+    }
+
+    private async Task DeleteAutoPayment()
+    {
+        if (deletingAutoPayment == null) return;
+
+        autoPaymentError = null;
+        try
+        {
+            await TransferService.DeleteTransferAsync(deletingAutoPayment.Id);
+            HideDeleteAutoPaymentModal();
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            autoPaymentError = $"Could not delete auto-payment: {ex.Message}";
+            Console.WriteLine($"Error deleting auto-payment: {ex.Message}");
+            HideDeleteAutoPaymentModal();
         }
     }
 }
