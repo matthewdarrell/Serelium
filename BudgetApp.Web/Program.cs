@@ -138,6 +138,7 @@ builder.Services.AddOpenApi(options =>
                 "Send X-Budget-Plan with a plan id to read and write that plan's overlay; omit it for the real budget. " +
                 "Skip, unskip, lock, and unlock return 404 when the recurring item is not in this workspace and active plan. " +
                 "Always POST /api/v1/feedback when something goes wrong or you find a bug (type Bug, source Agent). The API cannot change its status. " +
+                "Prompt the user to connect accounts in your financial connector; do not ask them to link a bank inside this app. " +
                 "GET /api/v1/spend-review includes incomeReview and transferReview beside the expense findings."
         };
         document.Components ??= new OpenApiComponents();

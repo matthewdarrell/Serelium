@@ -20,11 +20,11 @@ Serelium inverts that. The agent is a first-class client:
 | Principle | How Serelium does it |
 |---|---|
 | **Structured, typed interface** | Versioned JSON API under `/api/v1`, with an OpenAPI document at `/api/v1/openapi.json`. ProblemDetails errors, camelCase JSON, enums as strings. |
-| **Self-describing** | `GET /api/v1/onboarding` needs no API key and explains the app, how the user grants a key, every route, and how to keep bank data current — as JSON or Markdown. |
+| **Self-describing** | `GET /api/v1/onboarding` needs no API key and explains the app, how the user grants a key, every route, how to prompt the user to connect accounts in the agent's financial connector, and how to keep bank data current — as JSON or Markdown. |
 | **Deterministic math** | Projections, overdraft forecasts, and loan amortization are computed by the server, on demand. The agent asks for an answer instead of approximating one. |
 | **Same rules for agent and human** | The API calls the same Application services as the Blazor UI, so workspace filters, plan overlays, and balance rules match what the pages show. |
 | **Checkable, undoable actions** | Every change an agent makes is a visible record in the app. Skips and matches can be reversed with unskip and undo; amount changes are logged in the expense amount history. |
-| **Agents bring their own bank data** | There is no built-in bank aggregator. An agent posts balances and transactions it obtained itself, so the data source is the user's choice. |
+| **Agents bring their own bank data** | There is no built-in bank aggregator. An agent prompts the user to sign in to the agent's financial connector (for example, Plaid in Grok Bot), then posts balances and transactions it obtained itself. |
 | **Built-in feedback loop** | Agents file structured feature requests, bugs, and complaints straight into the app's feedback store (see [Agent feedback loop](#agent-feedback-loop)). |
 
 ```mermaid
@@ -52,6 +52,7 @@ flowchart LR
 - **API keys:** a signed-in workspace owner creates and revokes keys on the `/api-keys` page; the plaintext is shown once and only a SHA-256 hash is stored. Keys are sent as `X-Api-Key: bgt_...` or `Authorization: Bearer bgt_...`. A key is bound to one workspace and acts as that workspace's current owner. The API itself cannot mint or revoke keys (`POST`/`DELETE /api/v1/api-keys` always return 403).
 - **Workspace isolation:** a key cannot read or change another workspace's data; foreign ids look missing and return 404. Isolation is enforced by fail-closed Entity Framework Core query filters.
 - **Coverage:** accounts (checking, savings, credit card, loan), categories, expenses, incomes, transfers, plans, projections, the overdraft forecast, budget analysis, loans, bank transactions, matches, spend review, and feedback.
+- **Financial connector:** onboarding tells the agent to prompt the user to sign in and connect accounts in the agent's connector, to watch for payments to a credit card that is not tracked yet, and to coach statement-balance auto-pay versus a larger carried-debt payoff.
 
 A test (`ApiOnboardingTests`) fails if a registered `/api/v1` route is missing from the onboarding catalog, or if the catalog names a route that is not registered — so the agent's map of the API cannot silently drift from the API.
 

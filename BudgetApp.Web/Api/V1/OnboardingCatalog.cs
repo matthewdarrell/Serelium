@@ -102,7 +102,7 @@ public static class OnboardingCatalog
         return
         [
             R("GET", "/docs",
-                "How a new agent learns the app, asks the user for an API key, and keeps bank data current. Same document as GET /api/v1/onboarding. No user data. Includes the global docsVersion, appVersion, and changelog.",
+                "How a new agent learns the app, asks the user for an API key, prompts the user to connect financial accounts in the agent's connector, and keeps bank data current. Same document as GET /api/v1/onboarding. No user data. Includes the global docsVersion, appVersion, and changelog.",
                 "format: json (default) or markdown. Accept: text/markdown also selects markdown. The query wins.",
                 "none",
                 "200 JSON, or 200 text/markdown; charset=utf-8. Unknown format is 400. Never 401. A valid key adds connection { keyValid, workspaceId, workspaceName } only. Body includes docsVersion, appVersion, versioning, and changelog (newest first).",
@@ -151,7 +151,7 @@ public static class OnboardingCatalog
                 "none",
                 "200 account, or 404."),
             R("POST", "/accounts",
-                "Create an account. Type cannot be changed later.",
+                "Create an account. Type cannot be changed later. Confirm with the user first. A regularly used card is a CreditCard. A carried-debt card the user will stop using can be modeled as a Loan instead.",
                 "none",
                 AccountBody,
                 "201 account and Location. 400 if type is unknown or paymentAccountId is missing."),
@@ -271,7 +271,7 @@ public static class OnboardingCatalog
 
             R("GET", "/transfers", "Transfers in the active plan overlay. A credit-card payment is a transfer.", "none", "none", "200 transfer array."),
             R("GET", "/transfers/{id}", "One transfer.", "none", "none", "200 transfer, or 404."),
-            R("POST", "/transfers", "Create a transfer. Dynamic amount types are CurrentBalance or StatementBalance.", "none", TransferBody, "201 transfer and Location."),
+            R("POST", "/transfers", "Create a transfer. Dynamic amount types are CurrentBalance or StatementBalance. A regularly used card paid by statement uses useDynamicAmount true. A carried-debt payoff uses a larger fixed amount into the card, capped at remaining debt.", "none", TransferBody, "201 transfer and Location."),
             R("PUT", "/transfers/{id}", "Replace a transfer.", "none", TransferBody, "200 transfer, 404, or 400."),
             R("DELETE", "/transfers/{id}", "Hard-delete on the real budget. Tombstone inside a plan.", "none", "none", "204, or 404."),
 
@@ -403,7 +403,7 @@ public static class OnboardingCatalog
                 "200 match, 404, or 400."),
 
             R("GET", "/spend-review",
-                "Spend review over posted bank transactions. missingRecurring finds uncovered subscriptions and bills and returns a POST /expenses body. unbudgetedCategories flags bank categories whose monthly-equivalent spend meets unbudgetedCategoryMinMonthly and returns an Estimate expense body. budgetDrift compares active expenses to actual spend and returns a PATCH /expenses/{id} body whose amount stays in that expense's frequency. incomeReview reports missing recurring deposits, income drift, and stale budgeted income. transferReview reports missing recurring transfers, transfer drift, and stale budgeted transfers, with paired legs collapsed. Expense findings exclude income, refunds, credits, internal transfers, and credit-card payments. Active dismissals and unexpired snoozes are hidden unless includeDismissed=true. Expired snoozes resurface. Real budget only.",
+                "Spend review over posted bank transactions. missingRecurring finds uncovered subscriptions and bills and returns a POST /expenses body. unbudgetedCategories flags bank categories whose monthly-equivalent spend meets unbudgetedCategoryMinMonthly and returns an Estimate expense body. budgetDrift compares active expenses to actual spend and returns a PATCH /expenses/{id} body whose amount stays in that expense's frequency. incomeReview reports missing recurring deposits, income drift, and stale budgeted income. transferReview reports missing recurring transfers, transfer drift, and stale budgeted transfers, with paired legs collapsed. If transferReview or repeated payments point at a credit card that is not tracked yet, prompt the user to add it. Expense findings exclude income, refunds, credits, internal transfers, and credit-card payments. Active dismissals and unexpired snoozes are hidden unless includeDismissed=true. Expired snoozes resurface. Real budget only.",
                 "days: int 1-730, default 90. lookbackDays remains an alias of days. startDate/endDate: date? (yyyy-MM-dd). If only startDate, endDate defaults to today. If only endDate, startDate defaults to endDate minus (days ?? 90). days cannot be combined with both dates. unbudgetedCategoryMinMonthly: decimal default 100. driftMinPercent: decimal default 15. driftMinMonthlyAmount: decimal default 15. includeDismissed: bool default false.",
                 "none",
                 "200 { windowStart, windowEnd, lookbackDays, windowDays, earliestTransactionDate, effectiveDays, findingCount, incomeReviewCount, transferReviewCount, suppressedDismissalCount, missingRecurring[], unbudgetedCategories[], budgetDrift[], incomeReview, transferReview }. Monthly averages and the unbudgeted-category floor scale to effectiveDays. 400 on a plan header or an out-of-range query."),

@@ -9,7 +9,7 @@ namespace BudgetApp.Web.Api.V1;
 /// </summary>
 public static class ApiVersionInfo
 {
-    public const string DocsVersion = "2026-12-27.1";
+    public const string DocsVersion = "2026-12-27.2";
 
     public const string DocsVersionHeader = "X-Serelium-Docs-Version";
     public const string AppVersionHeader = "X-Serelium-App-Version";
@@ -23,6 +23,19 @@ public static class ApiVersionInfo
     /// <summary>Newest first. The first row is the current docs release.</summary>
     public static IReadOnlyList<DocsChangelogEntry> Changelog { get; } =
     [
+        new()
+        {
+            Version = "2026-12-27.2",
+            Date = "2026-12-27",
+            Summary = "Agent docs now tell agents to prompt users to connect financial accounts in the agent's connector, watch for untracked credit cards, and coach statement-balance versus carried-debt payoff setup.",
+            NewEndpoints = [],
+            WorkflowChanges =
+            [
+                "Prompt the user to sign in to and connect their financial accounts inside your financial connector (for example, Plaid in Grok Bot). Do not ask them to link a bank inside this app. startHere, financialConnections.overview, financialConnections.setup, quickStart, and hosted onboarding state this.",
+                "Keep up with connected accounts during setup, the daily sync, and spend review / transferReview. If you start seeing recurring or repeated transfer or payment outflows to a credit card that is not tracked or connected yet, tell the user to add it: connect it in the financial connector and add it here.",
+                "A regularly used card paid by statement balance is a CreditCard with a dynamic auto-payment transfer: useDynamicAmount true and dynamicAmountType StatementBalance or CurrentBalance. A card carrying a large balance on minimum payments is a payoff: coach the user to stop putting new charges on it, then either keep the CreditCard and create a larger fixed paydown transfer (each occurrence pays at most the remaining debt) or, if they will stop using it as a card, model the remaining debt as a Loan with a larger monthlyPayment. Confirm before creating the account, transfer, or loan, and do not keep both a card paydown and a loan for the same debt."
+            ]
+        },
         new()
         {
             Version = "2026-12-27.1",
