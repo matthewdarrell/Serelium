@@ -29,6 +29,8 @@ public class SaasOnboardingTests
         Assert.DoesNotContain("## Hosted service", markdown);
         Assert.Contains("ask the user to create an API key", json.RootElement.GetProperty("startHere").GetString());
         Assert.Contains("Always submit a feedback message", json.RootElement.GetProperty("startHere").GetString());
+        Assert.Contains("financial connector", json.RootElement.GetProperty("startHere").GetString());
+        Assert.Contains("Plaid in Grok Bot", json.RootElement.GetProperty("financialConnections").GetProperty("overview").GetString());
     }
 
     [Fact]
@@ -73,6 +75,13 @@ public class SaasOnboardingTests
             "X-Api-Key",
             "Authorization: Bearer",
             "BUDGET_API_KEY",
+            "financial connector",
+            "Plaid in Grok Bot",
+            "Do not ask them to link a bank inside this app",
+            "credit card that is not tracked",
+            "useDynamicAmount true",
+            "StatementBalance or CurrentBalance",
+            "minimum payments",
             "429",
             "Retry-After",
             "404",
@@ -98,6 +107,12 @@ public class SaasOnboardingTests
         Assert.Contains("Always submit a feedback message", root.GetProperty("startHere").GetString());
         Assert.Contains("Always submit a feedback message", root.GetProperty("hosted").GetProperty("feedback").GetString());
         Assert.Contains("Always submit a feedback message", markdown);
+        Assert.Contains("financial connector", root.GetProperty("startHere").GetString());
+        Assert.Contains("Plaid in Grok Bot", root.GetProperty("startHere").GetString());
+        Assert.Contains("financial connector", root.GetProperty("hosted").GetProperty("financialConnections").GetString());
+        Assert.Contains("Plaid in Grok Bot", root.GetProperty("hosted").GetProperty("financialConnections").GetString());
+        Assert.Contains("### Financial connections", markdown);
+        Assert.Contains("credit card that is not tracked", markdown);
         Assert.Contains("### GET /api/v1/billing", markdown);
         Assert.DoesNotContain("/api/stripe/webhook", body);
         Assert.DoesNotContain("local-smoke", body);

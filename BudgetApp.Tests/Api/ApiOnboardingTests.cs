@@ -149,6 +149,13 @@ public class ApiOnboardingTests
         Assert.Contains("/api-keys", start);
         Assert.Contains("/me", start);
         Assert.Contains("bank-sync", start);
+        Assert.Contains("financial connector", start);
+        Assert.Contains("Plaid in Grok Bot", start);
+        Assert.Contains("Do not ask them to link a bank inside this app", start);
+        Assert.Contains("credit card that is not tracked yet", start);
+        Assert.Contains("useDynamicAmount true", start);
+        Assert.Contains("dynamicAmountType StatementBalance or CurrentBalance", start);
+        Assert.Contains("minimum payments", start);
         Assert.Contains("confirm with the user before changing amounts or creating accounts", start);
         Assert.Contains("Rules of engagement", start);
         Assert.Contains("/feedback", start);
@@ -235,6 +242,67 @@ public class ApiOnboardingTests
         Assert.Contains("Always submit a feedback message", markdown);
         Assert.Contains("whenever something goes wrong or you find a bug", markdown);
         Assert.Contains("even if you worked around it", markdown);
+        Assert.Contains("financial connector", markdown);
+        Assert.Contains("Plaid in Grok Bot", markdown);
+    }
+
+    [Fact]
+    public async Task DocsAndOnboarding_DescribeConnectorSignInUntrackedCardsAndCardCoaching()
+    {
+        using var factory = new BudgetApiFactory();
+        using var client = ApiTestUsers.Client(factory, null);
+
+        foreach (var path in new[] { "/api/v1/docs", "/api/v1/onboarding" })
+        {
+            var json = await client.GetStringAsync(path);
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            var start = root.GetProperty("startHere").GetString()!;
+            var overview = root.GetProperty("financialConnections").GetProperty("overview").GetString()!;
+            var setup = root.GetProperty("financialConnections").GetProperty("setup").GetRawText();
+            var daily = root.GetProperty("financialConnections").GetProperty("dailyCycle").GetRawText();
+            var quick = root.GetProperty("quickStart").GetRawText();
+            var findings = root.GetProperty("spendReview").GetProperty("findings").GetString()!;
+
+            foreach (var text in new[] { start, overview, setup, daily, quick })
+            {
+                Assert.Contains("financial connector", text);
+                Assert.Contains("Plaid in Grok Bot", text);
+            }
+
+            Assert.Contains("Do not ask the user to link a bank inside this app", overview);
+            Assert.Contains("Do not ask them to link a bank inside this app", start);
+            Assert.Contains("Prompt the user to sign in to and connect their financial accounts", setup);
+            Assert.Contains("credit card that is not tracked", overview);
+            Assert.Contains("useDynamicAmount true", overview);
+            Assert.Contains("dynamicAmountType StatementBalance or CurrentBalance", overview);
+            Assert.Contains("minimum payments", overview);
+            Assert.Contains("remaining debt", overview);
+            Assert.Contains("monthlyPayment", overview);
+            Assert.Contains("useDynamicAmount true and dynamicAmountType StatementBalance", setup);
+            Assert.Contains("useDynamicAmount false", setup);
+            Assert.Contains("min(amount, remaining debt)", setup);
+            Assert.Contains("credit card that is not tracked or connected yet", daily);
+            Assert.Contains("transferReview", findings);
+            Assert.Contains("credit card that is not tracked or connected yet", findings);
+
+            var markdown = await client.GetStringAsync(path + "?format=markdown");
+            Assert.Contains("financial connector", markdown);
+            Assert.Contains("Plaid in Grok Bot", markdown);
+            Assert.Contains("Do not ask the user to link a bank inside this app", markdown);
+            Assert.Contains("credit card that is not tracked", markdown);
+            Assert.Contains("useDynamicAmount true", markdown);
+            Assert.Contains("StatementBalance or CurrentBalance", markdown);
+            Assert.Contains("minimum payments", markdown);
+            Assert.Contains("remaining debt", markdown);
+        }
+
+        Assert.Equal(
+            await client.GetStringAsync("/api/v1/docs"),
+            await client.GetStringAsync("/api/v1/onboarding"));
+        Assert.Equal(
+            await client.GetStringAsync("/api/v1/docs?format=markdown"),
+            await client.GetStringAsync("/api/v1/onboarding?format=markdown"));
     }
 
     [Fact]

@@ -161,6 +161,7 @@ public static class OnboardingMarkdown
         Line(sb, "When writes are blocked", hosted.PaymentRequired);
         Line(sb, "What still works", hosted.WhileGated);
         Line(sb, "API key", hosted.ApiKey);
+        Line(sb, "Financial connections", hosted.FinancialConnections);
         Line(sb, "Billing status", hosted.BillingRead);
         Line(sb, "Rate limits", hosted.RateLimits);
         Line(sb, "Tenant isolation", hosted.Isolation);
