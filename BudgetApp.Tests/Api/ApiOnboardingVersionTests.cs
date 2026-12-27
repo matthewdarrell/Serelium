@@ -104,60 +104,69 @@ public class ApiOnboardingVersionTests
         Assert.Equal(JsonValueKind.Array, latest.GetProperty("newEndpoints").ValueKind);
         Assert.Equal(JsonValueKind.Array, latest.GetProperty("workflowChanges").ValueKind);
         var latestText = latest.GetRawText();
-        Assert.Contains("useDynamicAmount", latestText);
-        Assert.Contains("credit card", latestText);
-        Assert.Contains("remaining debt", latestText);
-        Assert.Contains("$0", latestText);
+        Assert.Equal("2026-12-27.1", latest.GetProperty("version").GetString());
+        Assert.Equal("2026-12-27.1", ApiVersionInfo.DocsVersion);
+        Assert.Contains("always submit a feedback message", latestText);
+        Assert.Contains("/api/v1/feedback", latestText);
+        Assert.Contains("something goes wrong or they find a bug", latestText);
+        Assert.Contains("type Bug and source Agent", latestText);
 
-        var analysisText = changelog[1].GetRawText();
-        Assert.Equal("2026-12-26.1", changelog[1].GetProperty("version").GetString());
+        var cardPaymentText = changelog[1].GetRawText();
+        Assert.Equal("2026-12-26.2", changelog[1].GetProperty("version").GetString());
+        Assert.Contains("useDynamicAmount", cardPaymentText);
+        Assert.Contains("credit card", cardPaymentText);
+        Assert.Contains("remaining debt", cardPaymentText);
+        Assert.Contains("$0", cardPaymentText);
+
+        var analysisText = changelog[2].GetRawText();
+        Assert.Equal("2026-12-26.1", changelog[2].GetProperty("version").GetString());
         Assert.Contains("/api/v1/analysis", analysisText);
         Assert.Contains("itemType Loan", analysisText);
         Assert.Contains("endDate is before today", analysisText);
 
-        var businessDayText = changelog[2].GetRawText();
-        Assert.Equal("2026-12-25.2", changelog[2].GetProperty("version").GetString());
+        var businessDayText = changelog[3].GetRawText();
+        Assert.Equal("2026-12-25.2", changelog[3].GetProperty("version").GetString());
         Assert.Contains("DailySimpleBusinessDay", businessDayText);
         Assert.Contains("interestMethod", businessDayText);
         Assert.Contains("next business day", businessDayText);
         Assert.Contains("payoffBalance", businessDayText);
 
-        var fixed365Text = changelog[3].GetRawText();
-        Assert.Equal("2026-12-25.1", changelog[3].GetProperty("version").GetString());
+        var fixed365Text = changelog[4].GetRawText();
+        Assert.Equal("2026-12-25.1", changelog[4].GetProperty("version").GetString());
         Assert.Contains("DailySimple365", fixed365Text);
         Assert.Contains("interestMethod", fixed365Text);
         Assert.Contains("29 February", fixed365Text);
         Assert.Contains("payoffBalance", fixed365Text);
 
-        var lockText = changelog[4].GetRawText();
-        Assert.Equal("2026-12-21.8", changelog[4].GetProperty("version").GetString());
+        var lockText = changelog[5].GetRawText();
+        Assert.Equal("2026-12-21.8", changelog[5].GetProperty("version").GetString());
         Assert.Contains("/api/v1/projections/lock", lockText);
         Assert.Contains("dateOverride", lockText);
         Assert.Contains("originalDate", lockText);
         Assert.Contains("occurrenceDate", lockText);
 
-        var lookbackText = changelog[5].GetRawText();
+        var lookbackText = changelog[6].GetRawText();
         Assert.Contains("isPastDue", lookbackText);
         Assert.Contains("effectiveDate", lookbackText);
         Assert.Contains("proposed match", lookbackText);
         Assert.Contains("/api/v1/projections/skip", lookbackText);
 
-        var ledgerText = changelog[6].GetRawText();
+        var ledgerText = changelog[7].GetRawText();
         Assert.Contains("/api/v1/projections/summaries", ledgerText);
         Assert.Contains("Initial row dated UTC today", ledgerText);
         Assert.Contains("nextOverdraftDate", ledgerText);
 
-        var interestText = changelog[7].GetRawText();
+        var interestText = changelog[8].GetRawText();
         Assert.Contains("apy", interestText);
         Assert.Contains("accruesInterest", interestText);
         Assert.Contains("Interest", interestText);
 
-        var previousText = changelog[8].GetRawText();
+        var previousText = changelog[9].GetRawText();
         Assert.Contains("days=30", previousText);
         Assert.Contains("effectiveDays", previousText);
         Assert.Contains("startDate", previousText);
 
-        var prior = changelog[12];
+        var prior = changelog[13];
         var priorText = prior.GetRawText();
         Assert.Contains("/api/v1/spend-review", priorText);
         Assert.Contains("/api/v1/spend-review/dismissals", priorText);
@@ -175,6 +184,8 @@ public class ApiOnboardingVersionTests
         Assert.Contains("### Changelog", markdown);
         Assert.Contains("GET /api/v1/spend-review", markdown);
         Assert.Contains("X-Serelium-Docs-Version", markdown);
+        Assert.Contains("always submit a feedback message", markdown);
+        Assert.Contains("2026-12-27.1", markdown);
 
         var user = await ApiTestUsers.SeedAsync(factory, "version-me");
         using var keyed = ApiTestUsers.Client(factory, user.ApiKey);

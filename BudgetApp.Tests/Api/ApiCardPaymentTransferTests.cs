@@ -206,10 +206,18 @@ public class ApiCardPaymentTransferTests
         await using var world = await World.CreateAsync("card-docs");
 
         var version = await world.Client.GetFromJsonAsync<JsonElement>("/api/v1/docs", ApiTestUsers.Json);
-        var newest = version.GetProperty("changelog")[0];
-        Assert.Equal("2026-12-26.2", version.GetProperty("docsVersion").GetString());
-        Assert.Equal("2026-12-26.2", newest.GetProperty("version").GetString());
-        Assert.Equal("2026-12-26.2", ApiVersionInfo.DocsVersion);
+        Assert.Equal(ApiVersionInfo.DocsVersion, version.GetProperty("docsVersion").GetString());
+        JsonElement? cardPayment = null;
+        foreach (var entry in version.GetProperty("changelog").EnumerateArray())
+        {
+            if (entry.GetProperty("version").GetString() == "2026-12-26.2")
+            {
+                cardPayment = entry;
+                break;
+            }
+        }
+        Assert.True(cardPayment.HasValue, "changelog is missing 2026-12-26.2");
+        Assert.Contains("useDynamicAmount", cardPayment.Value.GetRawText());
 
         var markdown = await world.Client.GetStringAsync("/api/v1/docs?format=markdown");
         Assert.Contains("requires toAccountId to be a credit card", markdown);

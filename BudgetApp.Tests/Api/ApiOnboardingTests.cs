@@ -152,6 +152,9 @@ public class ApiOnboardingTests
         Assert.Contains("confirm with the user before changing amounts or creating accounts", start);
         Assert.Contains("Rules of engagement", start);
         Assert.Contains("/feedback", start);
+        Assert.Contains("Always submit a feedback message", start);
+        Assert.Contains("type Bug and source Agent", start);
+        Assert.Contains("whenever something goes wrong or you find a bug", start);
 
         var why = root.GetProperty("whyUseThisApp");
         Assert.Equal("Why use this app", why.GetProperty("title").GetString());
@@ -180,22 +183,38 @@ public class ApiOnboardingTests
             Assert.Contains(phrase, whyText, StringComparison.OrdinalIgnoreCase);
         }
 
-        var feedback = root.GetProperty("feedback").GetRawText();
+        var feedback = root.GetProperty("feedback");
+        var feedbackText = feedback.GetRawText();
         foreach (var phrase in new[]
         {
             "API keys", "passwords", "full account numbers", "full card numbers", "SSNs", "last 4",
             "FeatureRequest", "source", "agentName", "severity",
             "New", "Triaged", "Planned", "Done", "WontFix",
-            "Only the app admin changes status"
+            "Only the app admin changes status",
+            "Always submit a feedback message",
+            "type to Bug and source to Agent",
+            "even if you worked around it",
+            "4xx or 5xx",
+            "failed sync or match",
+            "conflicting numbers",
+            "broken app behavior",
+            "HTTP status",
+            "reproduction details"
         })
         {
-            Assert.Contains(phrase, feedback);
+            Assert.Contains(phrase, feedbackText);
         }
+        Assert.Contains("Always submit a feedback message", feedback.GetProperty("submit").GetString());
+        Assert.Contains("Always submit a feedback message", feedback.GetProperty("when").GetString());
 
-        var rules = root.GetProperty("rulesOfEngagement").GetRawText();
+        var rules = root.GetProperty("rulesOfEngagement");
+        var rulesText = rules.GetRawText();
         var quick = root.GetProperty("quickStart").GetRawText();
-        Assert.Contains("/feedback", rules);
+        Assert.Contains("/feedback", rulesText);
         Assert.Contains("/feedback", quick);
+        Assert.StartsWith("Always submit a feedback message", rules[0].GetString());
+        Assert.Contains("even if you worked around it", rules[0].GetString());
+        Assert.Contains("type Bug and source Agent", rules[0].GetString());
         Assert.Contains("/spend-review", root.GetProperty("spendReview").GetRawText());
         Assert.Contains("/spend-review", root.GetProperty("dailyRoutine").GetRawText());
         Assert.Contains("/bank-transactions/categories", root.GetProperty("categoryAudit").GetRawText());
@@ -213,6 +232,66 @@ public class ApiOnboardingTests
         Assert.Contains("full account numbers", markdown);
         Assert.Contains("SSNs", markdown);
         Assert.Contains("last 4", markdown);
+        Assert.Contains("Always submit a feedback message", markdown);
+        Assert.Contains("whenever something goes wrong or you find a bug", markdown);
+        Assert.Contains("even if you worked around it", markdown);
+    }
+
+    [Fact]
+    public async Task DocsAndOnboarding_RequireAlwaysSubmittingFeedbackForBugsAndErrors()
+    {
+        using var factory = new BudgetApiFactory();
+        using var client = ApiTestUsers.Client(factory, null);
+
+        foreach (var path in new[] { "/api/v1/docs", "/api/v1/onboarding" })
+        {
+            var json = await client.GetStringAsync(path);
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            var start = root.GetProperty("startHere").GetString()!;
+            var submit = root.GetProperty("feedback").GetProperty("submit").GetString()!;
+            var when = root.GetProperty("feedback").GetProperty("when").GetString()!;
+            var firstRule = root.GetProperty("rulesOfEngagement")[0].GetString()!;
+
+            foreach (var text in new[] { start, submit, when, firstRule })
+            {
+                Assert.Contains("Always submit a feedback message", text);
+                Assert.Contains("/feedback", text);
+            }
+
+            Assert.Contains("type Bug and source Agent", start);
+            Assert.Contains("whenever something goes wrong or you find a bug", start);
+            Assert.Contains("unexpected errors", start);
+            Assert.Contains("failed calls", start);
+            Assert.Contains("conflicting numbers", start);
+            Assert.Contains("type to Bug and source to Agent", submit);
+            Assert.Contains("even if you worked around it", when);
+            Assert.Contains("4xx or 5xx", when);
+            Assert.Contains("failed sync or match", when);
+            Assert.Contains("HTTP status", when);
+            Assert.Contains("reproduction details", when);
+            Assert.Contains("API keys", when);
+            Assert.Contains("SSNs", when);
+            Assert.Contains("even if you worked around it", firstRule);
+            Assert.Contains("type Bug and source Agent", firstRule);
+
+            var markdown = await client.GetStringAsync(path + "?format=markdown");
+            Assert.Contains("Always submit a feedback message", markdown);
+            Assert.Contains("type Bug and source Agent", markdown);
+            Assert.Contains("whenever something goes wrong or you find a bug", markdown);
+            Assert.Contains("even if you worked around it", markdown);
+            Assert.Contains("4xx or 5xx", markdown);
+            Assert.Contains("failed sync or match", markdown);
+            Assert.Contains("HTTP status", markdown);
+            Assert.Contains("reproduction details", markdown);
+        }
+
+        var docsJson = await client.GetStringAsync("/api/v1/docs");
+        var onboardingJson = await client.GetStringAsync("/api/v1/onboarding");
+        Assert.Equal(docsJson, onboardingJson);
+        Assert.Equal(
+            await client.GetStringAsync("/api/v1/docs?format=markdown"),
+            await client.GetStringAsync("/api/v1/onboarding?format=markdown"));
     }
 
     [Fact]

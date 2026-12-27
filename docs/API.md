@@ -293,7 +293,7 @@ Confirm turns Proposed into Applied and skips the occurrence (`auto-match <provi
 
 ## Feedback
 
-`POST /api/v1/feedback` files a feature request, bug, or complaint for the key's workspace. An API key is required. There is no anonymous posting. `source` is `Agent` when the agent noticed it and `User` when the user raised it.
+`POST /api/v1/feedback` files a feature request, bug, or complaint for the key's workspace. Agents **always** submit a feedback message whenever something goes wrong or they find a bug — unexpected errors, failed calls, unexpected 4xx/5xx responses, failed sync or match steps, conflicting numbers, or broken app behavior — even if they worked around it. Use `type: "Bug"` and `source: "Agent"` for those reports, an appropriate `severity`, and put the endpoint, HTTP status, and reproduction details in `context` and `description`. Never include API keys, passwords, full account or card numbers, or SSNs. An API key is required. There is no anonymous posting. `source` is `Agent` when the agent noticed it and `User` when the user raised it.
 
 ```bash
 curl -s -H "X-Api-Key: $BUDGET_API_KEY" -H "Content-Type: application/json" \

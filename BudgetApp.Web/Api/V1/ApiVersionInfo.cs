@@ -9,7 +9,7 @@ namespace BudgetApp.Web.Api.V1;
 /// </summary>
 public static class ApiVersionInfo
 {
-    public const string DocsVersion = "2026-12-26.2";
+    public const string DocsVersion = "2026-12-27.1";
 
     public const string DocsVersionHeader = "X-Serelium-Docs-Version";
     public const string AppVersionHeader = "X-Serelium-App-Version";
@@ -23,6 +23,18 @@ public static class ApiVersionInfo
     /// <summary>Newest first. The first row is the current docs release.</summary>
     public static IReadOnlyList<DocsChangelogEntry> Changelog { get; } =
     [
+        new()
+        {
+            Version = "2026-12-27.1",
+            Date = "2026-12-27",
+            Summary = "Agents are now required to always submit a feedback message to POST /api/v1/feedback when something goes wrong or they find a bug.",
+            NewEndpoints = [],
+            WorkflowChanges =
+            [
+                "Whenever something goes wrong or you find a bug — unexpected errors, failed calls, unexpected 4xx or 5xx responses, failed sync or match steps, wrong or conflicting numbers, or broken app behavior — always POST /api/v1/feedback, even if you worked around it. Use type Bug and source Agent, pick an appropriate severity, and put the endpoint, HTTP status, and reproduction details in context and description. Never include API keys, passwords, full account numbers, full card numbers, or SSNs.",
+                "Also file user complaints and feature ideas. Use source User when the user raised the issue. startHere, feedback.when, feedback.submit, and rulesOfEngagement on GET /api/v1/docs and GET /api/v1/onboarding state this as an always rule."
+            ]
+        },
         new()
         {
             Version = "2026-12-26.2",
