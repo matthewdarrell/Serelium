@@ -115,7 +115,7 @@ Budget plans are **overlays** on the real budget, not copies. A plan stores only
 
 ### Agent feedback loop
 
-Agents operating Serelium can report problems and ideas **directly into the app**, where they are stored as structured records instead of getting lost in a chat transcript.
+Agents operating Serelium **always** submit a feedback message when something goes wrong or they find a bug, and they can also report ideas **directly into the app**, where those reports are stored as structured records instead of getting lost in a chat transcript.
 
 - **Submit:** `POST /api/v1/feedback` (API key required) creates a `FeedbackItem` with:
   - `type`: `FeatureRequest`, `Bug`, `Complaint`, or `Other`
@@ -126,7 +126,7 @@ Agents operating Serelium can report problems and ideas **directly into the app*
 - **Review:** only a system admin changes status and adds an admin note, on the `/admin/feedback` page, which lists feedback from every workspace. The API cannot triage.
 - **Guardrails:** text that looks like an API key is rejected; duplicates of the same type, title, and description within 24 hours return 409; a workspace is capped at 20 submissions per rolling hour and 200 per rolling 24 hours (429).
 
-In day-to-day operation, the feedback store is checked about daily. Each new item is reviewed, triaged, and — when it is worth doing — turned into scoped development work. The onboarding document tells every new agent when and how to file feedback, so the product keeps improving from real agent usage.
+In day-to-day operation, the feedback store is checked about daily. Each new item is reviewed, triaged, and — when it is worth doing — turned into scoped development work. The onboarding document requires every agent to always submit a feedback message when something goes wrong or they find a bug, so the product keeps improving from real agent usage.
 
 ```bash
 curl -s -H "X-Api-Key: $BUDGET_API_KEY" -H "Content-Type: application/json" \

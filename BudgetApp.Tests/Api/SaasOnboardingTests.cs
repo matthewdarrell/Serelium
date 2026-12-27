@@ -28,6 +28,7 @@ public class SaasOnboardingTests
         Assert.DoesNotContain("subscriptionStatus", body);
         Assert.DoesNotContain("## Hosted service", markdown);
         Assert.Contains("ask the user to create an API key", json.RootElement.GetProperty("startHere").GetString());
+        Assert.Contains("Always submit a feedback message", json.RootElement.GetProperty("startHere").GetString());
     }
 
     [Fact]
@@ -94,6 +95,9 @@ public class SaasOnboardingTests
 
         Assert.Contains("## Hosted service", markdown);
         Assert.Contains("## Why use this app", markdown);
+        Assert.Contains("Always submit a feedback message", root.GetProperty("startHere").GetString());
+        Assert.Contains("Always submit a feedback message", root.GetProperty("hosted").GetProperty("feedback").GetString());
+        Assert.Contains("Always submit a feedback message", markdown);
         Assert.Contains("### GET /api/v1/billing", markdown);
         Assert.DoesNotContain("/api/stripe/webhook", body);
         Assert.DoesNotContain("local-smoke", body);

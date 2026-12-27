@@ -176,16 +176,18 @@ public static class OnboardingDocumentBuilder
 
     private static string StartHereText(string api, string keysUrl) =>
         "This document is how an agent learns the budget app and keeps one household's plan current.\n" +
+        "Always submit a feedback message to POST " + api + "/feedback with type Bug and source Agent whenever something goes wrong or you find a bug: unexpected errors, failed calls, wrong or conflicting numbers, or any bug in the app or API. Also file user complaints and feature ideas there. Use source User when the user raised it.\n" +
         "First, ask the user to create an API key at " + keysUrl + " and store it as BUDGET_API_KEY. You cannot create the key.\n" +
         "Second, call GET " + api + "/me and confirm the response is 200 with a workspaceId.\n" +
         "Third, set up the daily bank-sync cycle: push balances, ingest transactions, match them, then read the overdraft forecast.\n" +
         "One rule: confirm with the user before changing amounts or creating accounts.\n" +
         "Loans: confirm the numbers with the user before you create one, and do not keep the same payment as an expense.\n" +
         "Detail lives in the App, Auth, API reference, Financial connections, Daily routine, Rules of engagement, and Quick start sections.\n" +
-        "Problems and ideas go to POST " + api + "/feedback. Use source User when the user raised it and source Agent when you did.";
+        "Always POST " + api + "/feedback when something goes wrong or you find a bug, even if you worked around it. Use type Bug and source Agent for those reports.";
 
     private static string StartHereHosted(string api, string keysUrl) =>
         "This document is how an agent learns the hosted budget service and keeps one household's plan current.\n" +
+        "Always submit a feedback message to POST " + api + "/feedback with type Bug and source Agent whenever something goes wrong or you find a bug: unexpected errors, failed calls, wrong or conflicting numbers, or any bug in the app or API. Also file user complaints and feature ideas there. Use source User when the user raised it.\n" +
         "First, if the human has no account, they sign up on the web. You cannot create the account. Read the Hosted service section.\n" +
         "Second, after they are signed in, ask them to create an API key at " + keysUrl + " and store it as BUDGET_API_KEY. You cannot create the key.\n" +
         "Third, call GET " + api + "/me and confirm the response is 200 with a workspaceId. It also includes subscriptionStatus and writesAllowed.\n" +
@@ -194,7 +196,7 @@ public static class OnboardingDocumentBuilder
         "One rule: confirm with the user before changing amounts or creating accounts.\n" +
         "Loans: confirm the numbers with the user before you create one, and do not keep the same payment as an expense.\n" +
         "Detail lives in the Hosted service, App, Auth, API reference, Financial connections, Daily routine, Rules of engagement, and Quick start sections.\n" +
-        "Problems and ideas go to POST " + api + "/feedback. Use source User when the user raised it and source Agent when you did.";
+        "Always POST " + api + "/feedback when something goes wrong or you find a bug, even if you worked around it. Use type Bug and source Agent for those reports.";
 
     private static string Versioning(string api) =>
         "X-Serelium-Docs-Version is global across the entire app, not per-endpoint. It bumps whenever new APIs or recommended workflows ship. " +
@@ -221,8 +223,8 @@ public static class OnboardingDocumentBuilder
 
     private static OnboardingFeedbackSection Feedback(string api) => new()
     {
-        Submit = "Submit feature requests, bugs, and complaints with POST " + api + "/feedback. An API key is required. Anonymous posting is not accepted. Set source to Agent when the agent raised the issue, or User when the user raised it.",
-        When = "Send feedback whenever the user or the agent complains about the app, wishes the app did something it does not, or hits API behavior that is wrong or confusing.",
+        Submit = "Always submit a feedback message with POST " + api + "/feedback whenever something goes wrong or you find a bug. An API key is required. Anonymous posting is not accepted. For bugs and errors, set type to Bug and source to Agent. Also submit feature requests and complaints. Set source to User when the user raised the issue, or Agent when you raised it.",
+        When = "Always submit a feedback message with POST " + api + "/feedback whenever something goes wrong or you spot a bug, even if you worked around it. That includes unexpected 4xx or 5xx responses, failed sync or match steps, conflicting numbers, and broken app behavior. Also send feedback when the user or the agent complains about the app or wishes the app did something it does not. Use type Bug and source Agent for errors and bugs you found, pick an appropriate severity (Low, Medium, High, or Critical), and put the endpoint, HTTP status, and reproduction details in context and description. Never include API keys, passwords, full account numbers, full card numbers, or SSNs.",
         Include = "Include type (FeatureRequest, Bug, Complaint, or Other), source (Agent or User), title (max 150), and description (max 4000). Optional: severity (Low, Medium, High, or Critical), context (max 1000, such as the endpoint or request id), and agentName (max 100).",
         LeaveOut = "Leave out API keys and other secrets, passwords, full account numbers, full card numbers, and SSNs. Mask an account or card number to the last 4 digits at most. A title or description that contains an API key is rejected and is not stored.",
         Status = "Check status with GET " + api + "/feedback (newest first) and GET " + api + "/feedback/{id}. Status is New, Triaged, Planned, Done, or WontFix. Only the app admin changes status. The API does not accept PUT, PATCH, or DELETE. A workspace may submit at most 20 items per rolling hour and 200 per rolling 24 hours (429 after that). The same type, title, and description within 24 hours is a duplicate and returns 409."
@@ -344,14 +346,15 @@ public static class OnboardingDocumentBuilder
         "GET " + api + "/forecast/overdrafts?daysAhead=180&atRiskOnly=true. Alert immediately when atRiskCount is not zero.",
         "GET " + api + "/spend-review after a longer ingest, or when the user asks what the budget is missing. Confirm suggested expenses and amount updates with the user. Dismiss findings they reject.",
         "GET " + api + "/bank-transactions/categories to audit Plaid categories and collapsed merchants before proposing a monthly budget. Drill down with GET " + api + "/bank-transactions?category=&merchant=.",
-        "Tell the user what changed, in plain language: balances updated, bills checked off, proposals waiting, and anything at risk."
+        "Tell the user what changed, in plain language: balances updated, bills checked off, proposals waiting, and anything at risk.",
+        "Always submit a feedback message with POST " + api + "/feedback whenever something goes wrong or you find a bug, even if you worked around it. Use type Bug and source Agent. Include the endpoint, HTTP status, and reproduction details. Leave out API keys, passwords, full account numbers, full card numbers, and SSNs."
     ];
 
     private static IReadOnlyList<string> Rules(string api) =>
     [
+        "Always submit a feedback message with POST " + api + "/feedback whenever something goes wrong or you find a bug, including unexpected errors, failed calls, wrong or conflicting numbers, and broken app behavior, even if you worked around it. Use type Bug and source Agent. Also file user complaints and feature ideas. source is User when they raised it and Agent when you did. Leave out API keys, passwords, full account numbers, full card numbers, and SSNs.",
         "Confirm with the user before you change an amount, create an account, create an expense from spend review, apply a plan, or delete anything.",
         "Before you create a loan, or turn an expense into a loan, confirm the principal, accrued interest, APR, interest method, payment, payment day, paying account, original amount, start date, first payment date, and maturity date. After the loan exists with a paymentAccountId, deactivate or end the old expense only after the user says yes, so the payment is not counted twice. Sync a bank-feed loan balance with payoffBalance, never loanBalance, and watch BalanceDrift on the principal.",
-        "When the user or you complain, wish the app did something, or hit API behavior that is wrong or confusing, POST " + api + "/feedback. source is User when they raised it and Agent when you did. Leave out API keys, passwords, full account numbers, full card numbers, and SSNs.",
         "Apply account and bill corrections only after the user says yes.",
         "Never delete data to tidy up. Account delete is a soft delete. Expense, income, and transfer delete on the real budget is permanent.",
         "Call match with dryRun=true before dryRun=false.",
@@ -379,7 +382,7 @@ public static class OnboardingDocumentBuilder
         "Spend review: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/spend-review?days=90\"",
         "Category audit: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/bank-transactions/categories\"",
         "First daily run is complete when balances are written, ingest has been called, match has run for real, proposals are confirmed or rejected, and any at-risk account has been told to the user.",
-        "If something is wrong, missing, or confusing, tell the user you are filing it and POST " + api + "/feedback with type, source (User or Agent), title, and description. Leave out secrets and full account, card, or SSN numbers. Check later with GET " + api + "/feedback."
+        "Always submit a feedback message when something goes wrong or you find a bug: tell the user you are filing it and POST " + api + "/feedback with type Bug, source Agent, title, description, an appropriate severity, and context with the endpoint, HTTP status, and reproduction details. Also file complaints and feature ideas. Leave out secrets and full account, card, or SSN numbers. Check later with GET " + api + "/feedback."
     ];
 
     private static IReadOnlyList<string> Gotchas() =>

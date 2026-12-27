@@ -424,7 +424,7 @@ public static class OnboardingCatalog
                 "204, or 404."),
 
             R("POST", "/feedback",
-                "File a feature request, bug, or complaint for this workspace. Anonymous calls are rejected. Status starts at New and cannot be changed here.",
+                "Always file a feedback message here whenever something goes wrong or you find a bug, and also for feature requests and complaints. Use type Bug and source Agent for errors and bugs you found. Anonymous calls are rejected. Status starts at New and cannot be changed here.",
                 "none",
                 "type: string required (FeatureRequest|Bug|Complaint|Other). source: string required (Agent|User; Agent when the agent raised it, User when the user did). title: string required max 150. description: string required max 4000. severity: string? (Low|Medium|High|Critical). context: string? max 1000 (endpoint or request id). agentName: string? max 100. Strings are trimmed. A title or description that contains an API key (bgt_ plus 20 or more url-safe characters) is rejected and not stored.",
                 "201 feedback item and Location. 400 validation (bad enum, missing or too-long field, or a secret in title or description). 409 when this workspace already submitted the same type, title, and description within 24 hours (the existing id is in the problem detail; the row is not duplicated). 429 when this workspace has 20 submissions in the rolling hour or 200 in the rolling 24 hours. The response never includes submittedByUserId, apiKeyId, or adminNote."),
