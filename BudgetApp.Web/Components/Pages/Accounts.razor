@@ -138,7 +138,7 @@
 
                         <div class="mb-3">
                             <label class="form-label">Account Name</label>
-                            <InputText class="form-control" @bind-Value="editingAccount.Name" placeholder="Enter account name" />
+                            <InputText class="form-control" @bind-Value="editingAccountName" placeholder="Enter account name" />
                         </div>
 
                         <div class="mb-3">
@@ -385,6 +385,7 @@
     private PortfolioTotals portfolio = new();
     private bool showModal = false;
     private Account? editingAccount = null;
+    private string editingAccountName = "";
     private AccountTypeSelection selectedAccountType = AccountTypeSelection.Checking;
     private bool isEditMode = false;
     private string? accountFormError;
@@ -474,21 +475,20 @@
                             <span>No overdraw next @GetWindowLabel()</span>
                         }
                     </div>
+                    @if (account is LoanAccount loanCard)
+                    {
+                        <div class="entity-card-meta">@BalanceLine(loanCard)</div>
+                    }
                 </div>
                 <div class="entity-card-amount" @onclick:stopPropagation="true">
                     @if (inlineEditingMode.GetValueOrDefault(account.Id))
                     {
-                        <input type="number" step="0.01"
-                               class="form-control form-control-sm"
-                               style="width: 7rem;"
-                               @bind="editingBalances[account.Id]"
-                               @onblur="() => SaveInlineBalance(account.Id)"
-                               @onkeydown="@((e) => HandleKeyDown(e, account.Id, "balance"))" />
+                        @RenderInlineBalanceEditor(account.Id, "balance")
                     }
                     else
                     {
                         <div class="sr-balance-cell">
-                            <span class="sr-amount @(account.Balance < 0 ? "text-danger" : "")">
+                            <span class="sr-amount @CashAmountClass(account)">
                                 @PortfolioBalanceRules.DisplayAmount(account).ToString("C")
                             </span>
                             <WriteGate>
@@ -497,10 +497,6 @@
                                 </button>
                             </WriteGate>
                         </div>
-                        @if (account is LoanAccount loanCard)
-                        {
-                            <div class="sr-account-sub">@BalanceLine(loanCard)</div>
-                        }
                     }
                 </div>
             </div>
@@ -545,12 +541,7 @@
                 <div class="entity-card-amount" @onclick:stopPropagation="true">
                     @if (inlineEditingMode.GetValueOrDefault(creditCard.Id))
                     {
-                        <input type="number" step="0.01"
-                               class="form-control form-control-sm"
-                               style="width: 7rem;"
-                               @bind="editingCurrentBalances[creditCard.Id]"
-                               @onblur="() => SaveInlineCreditCardBalance(creditCard.Id)"
-                               @onkeydown="@((e) => HandleKeyDown(e, creditCard.Id, "creditcard"))" />
+                        @RenderInlineCardEditor(creditCard.Id, includeStatement: true)
                     }
                     else
                     {
@@ -601,26 +592,12 @@
                             <td class="sr-amount">
                                 @if (inlineEditingMode.GetValueOrDefault(account.Id))
                                 {
-                                    <div class="sr-inline-edit">
-                                        <input type="number" step="0.01"
-                                               class="form-control form-control-sm"
-                                               @bind="editingBalances[account.Id]"
-                                               @onblur="() => SaveInlineBalance(account.Id)"
-                                               @onkeydown="@((e) => HandleKeyDown(e, account.Id, "balance"))" />
-                                        @if (savingInProgress.GetValueOrDefault(account.Id))
-                                        {
-                                            <span class="spinner-border spinner-border-sm"></span>
-                                        }
-                                        @if (!string.IsNullOrEmpty(inlineEditErrors.GetValueOrDefault(account.Id)))
-                                        {
-                                            <div class="text-danger small">@inlineEditErrors[account.Id]</div>
-                                        }
-                                    </div>
+                                    @RenderInlineBalanceEditor(account.Id, "balance")
                                 }
                                 else
                                 {
                                     <div class="sr-balance-cell">
-                                        <span class="@(account.Balance < 0 ? "text-danger" : "")">
+                                        <span class="@CashAmountClass(account)">
                                             @PortfolioBalanceRules.DisplayAmount(account).ToString("C")
                                         </span>
                                         <WriteGate>
@@ -705,20 +682,10 @@
                                 }
                             </td>
                             <td class="sr-amount">@(creditCard.CreditLimit.HasValue ? creditCard.CreditLimit.Value.ToString("C") : "No Limit")</td>
-                            <td class="sr-amount">
+                            <td class="sr-amount" colspan="@(inlineEditingMode.GetValueOrDefault(creditCard.Id) ? 2 : 1)">
                                 @if (inlineEditingMode.GetValueOrDefault(creditCard.Id))
                                 {
-                                    <div class="sr-inline-edit">
-                                        <input type="number" step="0.01"
-                                               class="form-control form-control-sm"
-                                               @bind="editingCurrentBalances[creditCard.Id]"
-                                               @onblur="() => SaveInlineCreditCardBalance(creditCard.Id)"
-                                               @onkeydown="@((e) => HandleKeyDown(e, creditCard.Id, "creditcard"))" />
-                                        @if (savingInProgress.GetValueOrDefault(creditCard.Id))
-                                        {
-                                            <span class="spinner-border spinner-border-sm"></span>
-                                        }
-                                    </div>
+                                    @RenderInlineCardEditor(creditCard.Id, includeStatement: true)
                                 }
                                 else
                                 {
@@ -734,26 +701,10 @@
                                     </div>
                                 }
                             </td>
-                            <td class="sr-amount">
-                                @if (inlineEditingMode.GetValueOrDefault(creditCard.Id))
-                                {
-                                    <div class="sr-inline-edit">
-                                        <input type="number" step="0.01"
-                                               class="form-control form-control-sm"
-                                               @bind="editingStatementBalances[creditCard.Id]"
-                                               @onblur="() => SaveInlineCreditCardBalance(creditCard.Id)"
-                                               @onkeydown="@((e) => HandleKeyDown(e, creditCard.Id, "creditcard"))" />
-                                    </div>
-                                }
-                                else
-                                {
-                                    @creditCard.StatementBalance.ToString("C")
-                                }
-                                @if (!string.IsNullOrEmpty(inlineEditErrors.GetValueOrDefault(creditCard.Id)))
-                                {
-                                    <div class="text-danger small">@inlineEditErrors[creditCard.Id]</div>
-                                }
-                            </td>
+                            @if (!inlineEditingMode.GetValueOrDefault(creditCard.Id))
+                            {
+                                <td class="sr-amount">@creditCard.StatementBalance.ToString("C")</td>
+                            }
                             <td class="sr-amount">
                                 <span class="@(creditCard.AvailableCredit.HasValue && creditCard.AvailableCredit.Value < 0 ? "text-danger" : "")">
                                     @(creditCard.AvailableCredit.HasValue ? creditCard.AvailableCredit.Value.ToString("C") : "No Limit")
@@ -841,6 +792,62 @@
         }
     }
 
+    private RenderFragment RenderInlineBalanceEditor(int accountId, string fieldType) => __builder =>
+    {
+        <div class="sr-inline-edit">
+            <input type="number" step="0.01"
+                   class="form-control form-control-sm"
+                   @bind="editingBalances[accountId]"
+                   @bind:event="oninput"
+                   @onkeydown="@((e) => HandleKeyDown(e, accountId, fieldType))" />
+            <div class="sr-inline-edit-actions">
+                <button type="button" class="btn btn-sm btn-primary" @onclick="() => SaveInlineBalance(accountId)">Save</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => CancelInlineEdit(accountId)">Cancel</button>
+            </div>
+            @if (savingInProgress.GetValueOrDefault(accountId))
+            {
+                <span class="spinner-border spinner-border-sm"></span>
+            }
+            @if (!string.IsNullOrEmpty(inlineEditErrors.GetValueOrDefault(accountId)))
+            {
+                <div class="text-danger small">@inlineEditErrors[accountId]</div>
+            }
+        </div>
+    };
+
+    private RenderFragment RenderInlineCardEditor(int accountId, bool includeStatement) => __builder =>
+    {
+        <div class="sr-inline-edit">
+            <label class="sr-inline-label">Debt</label>
+            <input type="number" step="0.01"
+                   class="form-control form-control-sm"
+                   @bind="editingCurrentBalances[accountId]"
+                   @bind:event="oninput"
+                   @onkeydown="@((e) => HandleKeyDown(e, accountId, "creditcard"))" />
+            @if (includeStatement)
+            {
+                <label class="sr-inline-label">Statement</label>
+                <input type="number" step="0.01"
+                       class="form-control form-control-sm"
+                       @bind="editingStatementBalances[accountId]"
+                       @bind:event="oninput"
+                       @onkeydown="@((e) => HandleKeyDown(e, accountId, "creditcard"))" />
+            }
+            <div class="sr-inline-edit-actions">
+                <button type="button" class="btn btn-sm btn-primary" @onclick="() => SaveInlineCreditCardBalance(accountId)">Save</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => CancelInlineEdit(accountId)">Cancel</button>
+            </div>
+            @if (savingInProgress.GetValueOrDefault(accountId))
+            {
+                <span class="spinner-border spinner-border-sm"></span>
+            }
+            @if (!string.IsNullOrEmpty(inlineEditErrors.GetValueOrDefault(accountId)))
+            {
+                <div class="text-danger small">@inlineEditErrors[accountId]</div>
+            }
+        </div>
+    };
+
     private async Task HandleKeyDown(KeyboardEventArgs e, int accountId, string fieldType)
     {
         if (e.Key == "Enter")
@@ -856,15 +863,22 @@
         }
         else if (e.Key == "Escape")
         {
-            // Cancel edit mode
-            inlineEditingMode[accountId] = false;
-            editingBalances.Remove(accountId);
-            editingCurrentBalances.Remove(accountId);
-            editingStatementBalances.Remove(accountId);
-            inlineEditErrors.Remove(accountId);
-            StateHasChanged();
+            CancelInlineEdit(accountId);
         }
     }
+
+    private void CancelInlineEdit(int accountId)
+    {
+        inlineEditingMode[accountId] = false;
+        editingBalances.Remove(accountId);
+        editingCurrentBalances.Remove(accountId);
+        editingStatementBalances.Remove(accountId);
+        inlineEditErrors.Remove(accountId);
+        StateHasChanged();
+    }
+
+    private static string CashAmountClass(Account account) =>
+        account is not LoanAccount && account.Balance < 0 ? "text-danger" : "";
 
     private void EnterCreditCardEditMode(int accountId, CreditCardAccount creditCard)
     {
@@ -992,6 +1006,7 @@
         payoffEntry = null;
         selectedAccountType = AccountTypeSelection.Checking;
         editingAccount = new CheckingAccount { IsActive = true };
+        editingAccountName = "";
         showModal = true;
     }
 
@@ -1007,6 +1022,7 @@
         };
 
         editingAccount = account;
+        editingAccountName = account.Name ?? "";
         accountFormError = null;
         payoffEntry = null;
         showModal = true;
@@ -1028,11 +1044,10 @@
         if (matches)
             return;
 
-        var name = editingAccount.Name;
         var description = editingAccount.Description;
         var active = editingAccount.IsActive;
         editingAccount = CreateAccountOfType();
-        editingAccount.Name = name;
+        editingAccount.Name = editingAccountName;
         editingAccount.Description = description;
         editingAccount.IsActive = active;
     }
@@ -1066,6 +1081,7 @@
     {
         showModal = false;
         editingAccount = null;
+        editingAccountName = "";
         isEditMode = false;
     }
 
@@ -1075,6 +1091,12 @@
         {
             if (editingAccount == null) return;
             accountFormError = null;
+            editingAccount.Name = editingAccountName.Trim();
+            if (string.IsNullOrWhiteSpace(editingAccount.Name))
+            {
+                accountFormError = "Name is required.";
+                return;
+            }
 
             if (editingAccount is LoanAccount loanToSave)
             {
@@ -1127,7 +1149,7 @@
             {
                 // Create new account of selected type
                 var newAccount = CreateAccountOfType();
-                newAccount.Name = editingAccount.Name;
+                newAccount.Name = editingAccountName.Trim();
                 newAccount.Balance = editingAccount.Balance;
                 newAccount.Description = editingAccount.Description;
                 newAccount.IsActive = editingAccount.IsActive;

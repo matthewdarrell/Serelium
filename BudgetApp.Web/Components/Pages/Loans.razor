@@ -94,7 +94,7 @@
                             </td>
                             <td class="sr-amount">
                                 @loan.LoanBalance.ToString("C")
-                                <div class="sr-loan-sub">@BalanceLine(loan)</div>
+                                <div class="sr-loan-sub sr-loan-balance-line">@BalanceLine(loan)</div>
                             </td>
                             <td class="sr-amount">@loan.MonthlyPayment.ToString("C")</td>
                             <td class="sr-amount">
@@ -135,9 +135,8 @@
                                     var info = loanInfo[loan.Id];
                                     @if (info.PayoffDate.HasValue)
                                     {
-                                        <div><span class="text-muted">Payoff:</span> @info.PayoffDate.Value.ToString("MM/dd/yyyy")</div>
-                                        <div><span class="text-muted">Payments:</span> @info.PaymentsLeft</div>
-                                        <div class="sr-amount"><span class="text-muted">Interest left:</span> @info.TotalInterestLeft?.ToString("C")</div>
+                                        <div class="sr-loan-payoff">@info.PayoffDate.Value.ToString("MM/dd/yyyy")</div>
+                                        <div class="sr-loan-sub">@info.PaymentsLeft payments · @info.TotalInterestLeft?.ToString("C") interest</div>
                                     }
                                     else
                                     {
@@ -158,15 +157,15 @@
                             </td>
                             <td>
                                 <div class="sr-loan-actions">
-                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => ShowAmortizationModal(loan)">
-                                        <i class="bi bi-table"></i> Schedule
+                                    <button class="btn btn-sm btn-outline-secondary" title="Schedule" @onclick="() => ShowAmortizationModal(loan)">
+                                        <i class="bi bi-table"></i><span class="action-label"> Schedule</span>
                                     </button>
                                     <WriteGate>
-                                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => ShowEditLoanModal(loan)">
-                                            <i class="bi bi-pencil"></i> Edit
+                                        <button class="btn btn-sm btn-outline-secondary" title="Edit" @onclick="() => ShowEditLoanModal(loan)">
+                                            <i class="bi bi-pencil"></i><span class="action-label"> Edit</span>
                                         </button>
-                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => ShowDeleteLoanModal(loan)">
-                                            <i class="bi bi-trash"></i> Delete
+                                        <button class="btn btn-sm btn-outline-danger" title="Delete" @onclick="() => ShowDeleteLoanModal(loan)">
+                                            <i class="bi bi-trash"></i><span class="action-label"> Delete</span>
                                         </button>
                                     </WriteGate>
                                 </div>
@@ -381,9 +380,9 @@
                         }
                         <div class="row mb-3">
                             <div class="col-12 mb-2 sr-loan-sub">@BalanceLine(loanSummary)</div>
-                            <div class="col-md-3"><div class="sr-detail-label">Principal</div><div class="sr-amount">@loanSummary.Principal.ToString("C")</div></div>
-                            <div class="col-md-3"><div class="sr-detail-label">APR</div><div class="sr-amount">@loanSummary.InterestRate.ToString("F2")%</div></div>
-                            <div class="col-md-3"><div class="sr-detail-label">Payment</div><div class="sr-amount">@loanSummary.MonthlyPayment.ToString("C") on day @loanSummary.PaymentDay</div></div>
+                            <div class="col-md-3"><div class="sr-detail-label">Principal</div><div class="sr-currency">@loanSummary.Principal.ToString("C")</div></div>
+                            <div class="col-md-3"><div class="sr-detail-label">APR</div><div class="sr-currency">@loanSummary.InterestRate.ToString("F2")%</div></div>
+                            <div class="col-md-3"><div class="sr-detail-label">Payment</div><div class="sr-currency">@loanSummary.MonthlyPayment.ToString("C") on day @loanSummary.PaymentDay</div></div>
                             <div class="col-md-3"><div class="sr-detail-label">Paying account</div><div>@(loanSummary.PaymentAccountName ?? "None")</div></div>
                         </div>
                         @if (loanSummary.FinalPayment is { } finalPayment)

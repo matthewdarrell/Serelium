@@ -39,6 +39,7 @@
     color: var(--sr-text-muted);
     font-size: 0.75rem;
     margin-top: 0.15rem;
+    white-space: normal;
 }
 
 .sr-balance-cell {
@@ -64,6 +65,19 @@
     flex-direction: column;
     align-items: flex-end;
     gap: 0.25rem;
+}
+
+.sr-inline-label {
+    color: var(--sr-text-muted);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.sr-inline-edit-actions {
+    display: flex;
+    gap: 0.35rem;
 }
 
 .sr-inline-edit .form-control {
@@ -119,5 +133,18 @@
 @media (max-width: 640.98px) {
     .sr-timeframe {
         width: 100%;
+    }
+
+    .sr-account-group-body .entity-card-amount {
+        flex: 0 0 auto;
+        max-width: 46%;
+    }
+
+    .sr-account-group-body .entity-card-main {
+        flex: 1 1 auto;
+    }
+
+    .sr-inline-edit .form-control {
+        width: 7rem;
     }
 }
