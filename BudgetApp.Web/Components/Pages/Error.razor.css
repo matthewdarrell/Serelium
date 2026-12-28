@@ -1,0 +1,49 @@
+.sr-error-screen {
+    min-height: 60vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem 1rem;
+}
+
+.sr-error-card {
+    width: 100%;
+    max-width: 28rem;
+    background: var(--sr-bg-surface);
+    border: 1px solid var(--sr-border);
+    border-radius: var(--sr-radius-lg);
+    padding: 1.6rem 1.45rem 1.4rem;
+}
+
+.sr-error-brand {
+    margin: 0 0 0.85rem;
+    color: var(--sr-text-muted);
+    font-size: 0.8rem;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.sr-error-card h1 {
+    margin: 0 0 0.55rem;
+    font-size: 1.35rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+}
+
+.sr-error-copy {
+    margin: 0 0 1rem;
+    color: var(--sr-text-secondary);
+}
+
+.sr-error-id {
+    margin: 0 0 1.15rem;
+    color: var(--sr-text-muted);
+    font-size: 0.8rem;
+}
+
+.sr-error-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}

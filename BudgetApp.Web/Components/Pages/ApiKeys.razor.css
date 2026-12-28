@@ -1,0 +1,15 @@
+.sr-key-reveal {
+    background: var(--sr-accent-subtle);
+    border: 1px solid var(--sr-border);
+    border-radius: var(--sr-radius-lg);
+    padding: 1rem 1.1rem;
+}
+
+.sr-agent-dl dt {
+    color: var(--sr-text-muted);
+    font-weight: 500;
+}
+
+.sr-agent-dl dd {
+    margin-bottom: 0.55rem;
+}
