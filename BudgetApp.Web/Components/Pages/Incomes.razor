@@ -1,5 +1,6 @@
 @page "/incomes"
 @using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Common
 @using BudgetApp.Core.Entities
 @using BudgetApp.Web.Models
 @using BudgetApp.Web.Helpers
@@ -16,19 +17,31 @@
 <div class="container-fluid">
     <div class="row">
         <div class="col-12">
-            <div class="page-header">
-                <h1>Income</h1>
-                <div class="page-header-actions">
+            <SrPageHeader Title="Income" Subtitle="Paychecks and other deposits. Each row keeps its real cadence.">
+                <Actions>
                     <WriteGate>
                         <button class="btn btn-primary" @onclick="ShowAddIncomeModal">
                             <i class="bi bi-plus-circle"></i> Add Income
                         </button>
-                        <button class="btn btn-outline-danger" @onclick="ShowDeleteAllModal">
-                            <i class="bi bi-trash"></i> Delete All
-                        </button>
+                        <div class="sr-overflow">
+                            <button type="button" class="btn btn-outline-secondary" @onclick="ToggleOverflowMenu"
+                                    aria-haspopup="true" aria-expanded="@showOverflowMenu" title="More actions">
+                                <i class="bi bi-three-dots"></i>
+                                <span>More</span>
+                            </button>
+                            @if (showOverflowMenu)
+                            {
+                                <button type="button" class="sr-overflow-backdrop" aria-label="Close menu" @onclick="CloseOverflowMenu"></button>
+                                <div class="sr-overflow-menu">
+                                    <button type="button" class="sr-overflow-item is-danger" @onclick="ShowDeleteAllFromMenu">
+                                        <i class="bi bi-trash"></i> Delete All Income
+                                    </button>
+                                </div>
+                            }
+                        </div>
                     </WriteGate>
-                </div>
-            </div>
+                </Actions>
+            </SrPageHeader>
 
             @if (incomes == null)
             {
@@ -38,27 +51,67 @@
                     </div>
                 </div>
             }
-            else if (!incomes.Any())
-            {
-                <div class="alert alert-info">
-                    <i class="bi bi-info-circle"></i> No income sources found. Add your first income to get started.
-                </div>
-            }
             else
             {
-                <div class="row">
-                    <div class="col-12">
-                        <div class="card">
-                            <div class="card-body">
+                <div class="sr-kpi-strip">
+                    <SrKpiCard Label="Active Sources" Value="@ActiveIncomeCount.ToString()" Detail="Currently running income" />
+                    <SrKpiCard Label="Expected Monthly Income" Value="@ExpectedMonthlyIncome.ToString("C")" Detail="Estimate from each source's cadence" />
+                    <SrKpiCard Label="Next Payday" Value="@NextPaydayValue" Detail="@NextPaydayDetail" />
+                </div>
+
+                @if (!incomes.Any())
+                {
+                    <SrEmptyState Title="No income sources yet" Explanation="Add your first paycheck or deposit to start projecting cash flow.">
+                        <Actions>
+                            <WriteGate>
+                                <button class="btn btn-primary" @onclick="ShowAddIncomeModal">
+                                    <i class="bi bi-plus-circle"></i> Add Income
+                                </button>
+                            </WriteGate>
+                        </Actions>
+                    </SrEmptyState>
+                }
+                else
+                {
+                    <div class="card sr-table-card">
+                        <div class="card-body">
+                            <div class="hide-mobile">
                                 <DataTable TItem="BudgetApp.Core.Entities.Income"
                                           Items="@filteredIncomes"
                                           Columns="@GetIncomeColumns()"
                                           GroupByColumnName="@currentGroupByColumn"
                                           OnTableAction="@HandleTableAction" />
                             </div>
+                            <div class="show-mobile sr-mobile-list">
+                                @foreach (var income in filteredIncomes)
+                                {
+                                    <div class="entity-card">
+                                        <div class="entity-card-main">
+                                            <div class="entity-card-title">@income.Name</div>
+                                            <div class="entity-card-meta">
+                                                @(income.NextDueDate == DateTime.MaxValue ? "No next date" : income.NextDueDate.ToString("MM/dd/yyyy"))
+                                            </div>
+                                            <div class="mt-1 d-flex flex-wrap gap-1">
+                                                <SrStatusBadge Text="@FrequencyDisplay.Describe(income.Frequency, income.FrequencyInterval)"
+                                                               Tone="@(string.IsNullOrEmpty(income.Frequency) ? "neutral" : "accent")" />
+                                                <SrStatusBadge Text="@(income.IsActive ? "Active" : "Paused")"
+                                                               Tone="@(income.IsActive ? "positive" : "neutral")" />
+                                            </div>
+                                            <WriteGate>
+                                                <div class="mt-2">
+                                                    <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => ShowEditIncomeModal(income)">Edit</button>
+                                                    <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => ShowDuplicateIncomeModal(income)">Duplicate</button>
+                                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => ShowDeleteIncomeModal(income)">Delete</button>
+                                                </div>
+                                            </WriteGate>
+                                        </div>
+                                        <div class="entity-card-amount sr-amount">@income.Amount.ToString("C")</div>
+                                    </div>
+                                }
+                            </div>
                         </div>
                     </div>
-                </div>
+                }
             }
         </div>
     </div>
@@ -67,7 +120,7 @@
 <!-- Add/Edit Income Modal -->
 @if (showIncomeModal)
 {
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+    <div class="modal fade show d-block" tabindex="-1">
         <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
@@ -204,7 +257,7 @@
 <!-- Delete Confirmation Modal -->
 @if (showDeleteModal)
 {
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+    <div class="modal fade show d-block" tabindex="-1">
         <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
@@ -227,19 +280,16 @@
 <!-- Delete All Income Confirmation Modal -->
 @if (showDeleteAllModal)
 {
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+    <div class="modal fade show d-block" tabindex="-1">
         <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
-                <div class="modal-header bg-danger text-white">
+                <div class="modal-header">
                     <h5 class="modal-title">Delete All Income</h5>
-                    <button type="button" class="btn-close btn-close-white" @onclick="HideDeleteAllModal"></button>
+                    <button type="button" class="btn-close" @onclick="HideDeleteAllModal"></button>
                 </div>
                 <div class="modal-body">
-                    <div class="alert alert-warning">
-                        <i class="bi bi-exclamation-triangle"></i> <strong>Warning!</strong>
-                    </div>
-                    <p>Are you sure you want to delete <strong>ALL</strong> income sources?</p>
-                    <p class="text-danger"><strong>This action cannot be undone and will permanently remove all income records from the database.</strong></p>
+                    <p>Are you sure you want to delete <strong>all</strong> income sources?</p>
+                    <p class="sr-delete-all-copy">This cannot be undone and permanently removes every income record.</p>
                     @if (incomes != null)
                     {
                         <p>Total income sources to be deleted: <strong>@incomes.Count</strong></p>
@@ -266,6 +316,46 @@
     private bool showIncomeModal = false;
     private bool showDeleteModal = false;
     private bool showDeleteAllModal = false;
+    private bool showOverflowMenu = false;
+
+    private IEnumerable<BudgetApp.Core.Entities.Income> CurrentActiveIncomes =>
+        incomes?.Where(e => e.IsActive && (e.EndDate == null || e.EndDate.Value.Date >= DateTime.Today))
+        ?? Enumerable.Empty<BudgetApp.Core.Entities.Income>();
+
+    private int ActiveIncomeCount => CurrentActiveIncomes.Count();
+
+    private decimal ExpectedMonthlyIncome =>
+        CurrentActiveIncomes
+            .Where(e => !string.IsNullOrWhiteSpace(e.Frequency))
+            .Sum(e => RecurrenceCalculator.NormalizeToMonthly(e.Amount, e.Frequency, e.FrequencyInterval));
+
+    private BudgetApp.Core.Entities.Income? NextPaydayIncome =>
+        CurrentActiveIncomes
+            .Where(e => e.NextDueDate != DateTime.MaxValue && e.NextDueDate.Date >= DateTime.Today)
+            .OrderBy(e => e.NextDueDate)
+            .ThenBy(e => e.Name)
+            .FirstOrDefault();
+
+    private string NextPaydayValue => NextPaydayIncome == null
+        ? "None scheduled"
+        : NextPaydayIncome.NextDueDate.ToString("MMM d");
+
+    private string NextPaydayDetail
+    {
+        get
+        {
+            if (NextPaydayIncome == null)
+                return "No upcoming deposits";
+
+            var sameDay = CurrentActiveIncomes
+                .Where(e => e.NextDueDate != DateTime.MaxValue && e.NextDueDate.Date == NextPaydayIncome.NextDueDate.Date)
+                .ToList();
+            var total = sameDay.Sum(e => e.Amount);
+            return sameDay.Count == 1
+                ? $"{NextPaydayIncome.Name} · {total.ToString("C")}"
+                : $"{sameDay.Count} deposits · {total.ToString("C")}";
+        }
+    }
 
     // Editing states
     private BudgetApp.Core.Entities.Income? editingIncome;
@@ -371,7 +461,7 @@
                 "NextDueDate" => ApplyDateRangeFilter(result, filter, e => e.NextDueDate),
                 "Frequency" => ApplyCategoricalFilter(result, filter, e => e.Frequency ?? "One-time"),
                 "AutoPay" => ApplyCategoricalFilter(result, filter, e => e.IsAutoPay ? "Auto" : "Manual"),
-                "Status" => ApplyCategoricalFilter(result, filter, e => e.IsActive ? "Active" : "Inactive"),
+                "Status" => ApplyCategoricalFilter(result, filter, e => e.IsActive ? "Active" : "Paused"),
                 _ => result
             };
         }
@@ -506,27 +596,6 @@
             })
         });
 
-        // Start Date
-        columns.Add(new ColumnDefinition<BudgetApp.Core.Entities.Income>
-        {
-            Name = "StartDate",
-            DisplayName = "Start Date",
-            HideOnMobile = true,
-            ValueSelector = e => e.StartDate,
-            Type = ColumnType.Date
-        });
-
-        // End Date
-        columns.Add(new ColumnDefinition<BudgetApp.Core.Entities.Income>
-        {
-            Name = "EndDate",
-            DisplayName = "End Date",
-            HideOnMobile = true,
-            ValueSelector = e => e.EndDate ?? DateTime.MaxValue,
-            Type = ColumnType.Date,
-            CellTemplate = e => DataTableTemplates.NullableDisplay(e.EndDate, "Ongoing", "text-muted")
-        });
-
         // Next Due
         columns.Add(new ColumnDefinition<BudgetApp.Core.Entities.Income>
         {
@@ -550,9 +619,9 @@
             Type = ColumnType.Categorical,
             IsGroupable = true,
             AvailableOptions = new List<string> { "", "Monthly", "Weekly", "Yearly", "Quarterly", "Biweekly" },
-            CellTemplate = e => DataTableTemplates.Badge(
+            CellTemplate = e => StatusBadge(
                 FrequencyDisplay.Describe(e.Frequency, e.FrequencyInterval),
-                string.IsNullOrEmpty(e.Frequency) ? "bg-secondary" : "bg-info")
+                string.IsNullOrEmpty(e.Frequency) ? "neutral" : "accent")
         });
 
         // AutoPay
@@ -564,9 +633,9 @@
             ValueSelector = e => e.IsAutoPay ? "Auto" : "Manual",
             Type = ColumnType.Categorical,
             AvailableOptions = new List<string> { "Auto", "Manual" },
-            CellTemplate = e => DataTableTemplates.Badge(
+            CellTemplate = e => StatusBadge(
                 e.IsAutoPay ? "Auto" : "Manual",
-                e.IsAutoPay ? "bg-info" : "bg-warning")
+                e.IsAutoPay ? "accent" : "neutral")
         });
 
         // Status
@@ -575,12 +644,12 @@
             Name = "Status",
             DisplayName = "Status",
             HideOnMobile = true,
-            ValueSelector = e => e.IsActive ? "Active" : "Inactive",
+            ValueSelector = e => e.IsActive ? "Active" : "Paused",
             Type = ColumnType.Categorical,
-            AvailableOptions = new List<string> { "Active", "Inactive" },
-            CellTemplate = e => DataTableTemplates.Badge(
-                e.IsActive ? "Active" : "Inactive",
-                e.IsActive ? "bg-success" : "bg-secondary")
+            AvailableOptions = new List<string> { "Active", "Paused" },
+            CellTemplate = e => StatusBadge(
+                e.IsActive ? "Active" : "Paused",
+                e.IsActive ? "positive" : "neutral")
         });
 
         // Actions
@@ -597,6 +666,24 @@
         });
 
         return columns;
+    }
+
+    private static RenderFragment StatusBadge(string text, string tone) => builder =>
+    {
+        builder.OpenComponent<SrStatusBadge>(0);
+        builder.AddAttribute(1, nameof(SrStatusBadge.Text), text);
+        builder.AddAttribute(2, nameof(SrStatusBadge.Tone), tone);
+        builder.CloseComponent();
+    };
+
+    private void ToggleOverflowMenu() => showOverflowMenu = !showOverflowMenu;
+
+    private void CloseOverflowMenu() => showOverflowMenu = false;
+
+    private void ShowDeleteAllFromMenu()
+    {
+        CloseOverflowMenu();
+        ShowDeleteAllModal();
     }
 
     private async void HandleTableAction(DataTableEventArgs eventArgs)
@@ -638,6 +725,7 @@
 
     private void ShowAddIncomeModal()
     {
+        CloseOverflowMenu();
         // Set default category to "Uncategorized" or first available category from database
         var defaultCategoryId = categories?.FirstOrDefault(c => c.Name.Equals("Uncategorized", StringComparison.OrdinalIgnoreCase))?.Id
                              ?? categories?.FirstOrDefault()?.Id
