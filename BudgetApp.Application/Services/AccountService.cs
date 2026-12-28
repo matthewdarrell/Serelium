@@ -1,4 +1,5 @@
 using BudgetApp.Application.Interfaces;
+using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Interfaces;
 
@@ -189,7 +190,14 @@ public class AccountService : IAccountService
 
     public async Task<decimal> GetTotalBalanceAsync()
     {
-        return await _unitOfWork.Accounts.GetTotalBalanceAsync();
+        var totals = await GetPortfolioTotalsAsync();
+        return totals.NetWorth;
+    }
+
+    public async Task<PortfolioTotals> GetPortfolioTotalsAsync()
+    {
+        var accounts = await GetActiveAccountsAsync();
+        return PortfolioBalanceRules.FromAccounts(accounts);
     }
 
     public async Task<bool> TransferFundsAsync(int fromAccountId, int toAccountId, decimal amount, string description)
