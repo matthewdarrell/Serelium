@@ -1,0 +1,46 @@
+.plan-switcher {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.plan-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    max-width: 14rem;
+    padding: 0.3rem 0.7rem;
+    border: 1px solid var(--sr-border);
+    border-radius: 999px;
+    background: var(--sr-bg-surface);
+    color: var(--sr-text-secondary);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.2;
+}
+
+.plan-pill span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.plan-pill.is-plan {
+    color: var(--sr-warning);
+    background: var(--sr-warning-subtle);
+    border-color: transparent;
+}
+
+.plan-pill-caret {
+    font-size: 0.7rem;
+    opacity: 0.7;
+}
+
+.plan-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 0.35rem);
+    min-width: 14rem;
+    z-index: 20;
+}

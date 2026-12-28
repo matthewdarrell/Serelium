@@ -1,0 +1,124 @@
+/* Serelium design tokens. Load this file before app.css. */
+
+:root,
+[data-bs-theme="dark"] {
+  --sr-bg-canvas: #0B0E14;
+  --sr-bg-sidebar: #0F131C;
+  --sr-bg-surface: #121620;
+  --sr-bg-elevated: #181E2B;
+  --sr-border-subtle: #1C2230;
+  --sr-border: #242B3D;
+
+  --sr-text-primary: #F3F5F9;
+  --sr-text-secondary: #A0A9BD;
+  --sr-text-muted: #6C768D;
+
+  --sr-accent: #5E72EB;
+  --sr-accent-hover: #7486F0;
+  --sr-accent-subtle: rgba(94, 114, 235, 0.14);
+
+  --sr-positive: #22C58B;
+  --sr-positive-subtle: rgba(34, 197, 139, 0.14);
+  --sr-warning: #E5A93B;
+  --sr-warning-subtle: rgba(229, 169, 59, 0.14);
+  --sr-danger: #E55353;
+  --sr-danger-subtle: rgba(229, 83, 83, 0.14);
+  --sr-info: #4FA3E3;
+  --sr-info-subtle: rgba(79, 163, 227, 0.14);
+
+  --sr-radius-sm: 6px;
+  --sr-radius-md: 10px;
+  --sr-radius-lg: 14px;
+
+  --sr-font: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  --bs-body-bg: var(--sr-bg-canvas);
+  --bs-body-color: var(--sr-text-primary);
+  --bs-secondary-color: var(--sr-text-secondary);
+  --bs-tertiary-color: var(--sr-text-muted);
+  --bs-border-color: var(--sr-border);
+  --bs-border-color-translucent: rgba(255, 255, 255, 0.08);
+  --bs-card-bg: var(--sr-bg-surface);
+  --bs-card-border-color: var(--sr-border);
+  --bs-card-cap-bg: var(--sr-bg-elevated);
+  --bs-modal-bg: var(--sr-bg-surface);
+  --bs-modal-border-color: var(--sr-border);
+  --bs-modal-header-border-color: var(--sr-border-subtle);
+  --bs-modal-footer-border-color: var(--sr-border-subtle);
+  --bs-table-bg: transparent;
+  --bs-table-color: var(--sr-text-primary);
+  --bs-table-border-color: var(--sr-border-subtle);
+  --bs-table-hover-bg: var(--sr-bg-elevated);
+  --bs-table-striped-bg: rgba(255, 255, 255, 0.02);
+  --bs-primary: var(--sr-accent);
+  --bs-primary-rgb: 94, 114, 235;
+  --bs-success: var(--sr-positive);
+  --bs-success-rgb: 34, 197, 139;
+  --bs-warning: var(--sr-warning);
+  --bs-warning-rgb: 229, 169, 59;
+  --bs-danger: var(--sr-danger);
+  --bs-danger-rgb: 229, 83, 83;
+  --bs-info: var(--sr-info);
+  --bs-info-rgb: 79, 163, 227;
+  --bs-secondary: #5c6578;
+  --bs-secondary-rgb: 92, 101, 120;
+  --bs-secondary-bg: var(--sr-bg-elevated);
+  --bs-tertiary-bg: var(--sr-bg-elevated);
+  --bs-emphasis-color: var(--sr-text-primary);
+  --bs-link-color: #9aa8f4;
+  --bs-link-color-rgb: 154, 168, 244;
+  --bs-link-hover-color: #c3cbF8;
+  --bs-link-hover-color-rgb: 195, 203, 248;
+  --bs-dropdown-bg: var(--sr-bg-elevated);
+  --bs-dropdown-border-color: var(--sr-border);
+  --bs-dropdown-link-color: var(--sr-text-primary);
+  --bs-dropdown-link-hover-bg: var(--sr-accent-subtle);
+  --bs-dropdown-link-hover-color: var(--sr-text-primary);
+  --bs-dropdown-link-active-bg: var(--sr-accent);
+  --bs-form-control-bg: var(--sr-bg-elevated);
+  --bs-focus-ring-color: rgba(94, 114, 235, 0.35);
+
+  --bs-primary-bg-subtle: var(--sr-accent-subtle);
+  --bs-success-bg-subtle: var(--sr-positive-subtle);
+  --bs-danger-bg-subtle: var(--sr-danger-subtle);
+  --bs-warning-bg-subtle: var(--sr-warning-subtle);
+  --bs-info-bg-subtle: var(--sr-info-subtle);
+  --bs-secondary-bg-subtle: rgba(160, 169, 189, 0.12);
+
+  --bs-primary-text-emphasis: #b4bef6;
+  --bs-success-text-emphasis: #6ee0b4;
+  --bs-danger-text-emphasis: #f0a0a0;
+  --bs-warning-text-emphasis: #f0c97a;
+  --bs-info-text-emphasis: #8fc4ee;
+
+  --bs-primary-border-subtle: rgba(94, 114, 235, 0.35);
+  --bs-success-border-subtle: rgba(34, 197, 139, 0.35);
+  --bs-danger-border-subtle: rgba(229, 83, 83, 0.35);
+  --bs-warning-border-subtle: rgba(229, 169, 59, 0.35);
+  --bs-info-border-subtle: rgba(79, 163, 227, 0.35);
+
+  --bs-table-success-bg: var(--sr-positive-subtle);
+  --bs-table-success-color: var(--sr-positive);
+  --bs-table-warning-bg: var(--sr-warning-subtle);
+  --bs-table-warning-color: var(--sr-warning);
+  --bs-table-info-bg: var(--sr-info-subtle);
+  --bs-table-info-color: var(--sr-info);
+  --bs-table-danger-bg: var(--sr-danger-subtle);
+  --bs-table-danger-color: var(--sr-danger);
+  --bs-table-secondary-bg: rgba(160, 169, 189, 0.1);
+  --bs-table-secondary-color: var(--sr-text-secondary);
+}
+
+.sr-num,
+.sr-currency,
+td.sr-amount,
+th.sr-amount {
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+
+.sr-amount,
+td.sr-amount,
+th.sr-amount {
+  text-align: end;
+}

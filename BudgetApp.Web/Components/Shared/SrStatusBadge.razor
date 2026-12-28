@@ -1,0 +1,19 @@
+<span class="sr-badge @BadgeClass">@Text</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = string.Empty;
+
+    /// <summary>neutral, accent, positive, warning, or danger.</summary>
+    [Parameter]
+    public string Tone { get; set; } = "neutral";
+
+    private string BadgeClass => Tone.ToLowerInvariant() switch
+    {
+        "accent" => "sr-badge-accent",
+        "positive" => "sr-badge-positive",
+        "warning" => "sr-badge-warning",
+        "danger" => "sr-badge-danger",
+        _ => "sr-badge-neutral"
+    };
+}

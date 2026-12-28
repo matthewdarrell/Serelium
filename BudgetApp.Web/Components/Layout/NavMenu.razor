@@ -1,223 +1,135 @@
 ﻿@using BudgetApp.Web.Api
-<div class="top-row ps-3 navbar navbar-dark">
-    <div class="container-fluid">
-        <a class="navbar-brand" href="">Budget Manager</a>
-    </div>
+<div class="nav-brand">
+    <a class="navbar-brand" href="">Serelium</a>
 </div>
 
-<input type="checkbox" title="Navigation menu" class="navbar-toggler" />
-
-<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
+<div class="nav-scrollable">
     <nav class="nav flex-column">
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Dashboard
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="accounts">
-                <span class="bi bi-bank-nav-menu" aria-hidden="true"></span> Accounts
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="expenses">
-                <span class="bi bi-receipt-nav-menu" aria-hidden="true"></span> Expenses
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="incomes">
-                <span class="bi bi-cash-coin-nav-menu" aria-hidden="true"></span> Income
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="transfers">
-                <span class="bi bi-arrow-left-right-nav-menu" aria-hidden="true"></span> Transfers
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="categories">
-                <span class="bi bi-tags-nav-menu" aria-hidden="true"></span> Categories
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="all-projections">
-                <span class="bi bi-table-nav-menu" aria-hidden="true"></span> All Projections
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="analysis">
-                <span class="bi bi-pie-chart-nav-menu" aria-hidden="true"></span> Analysis
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="plans">
-                <span class="bi bi-lightbulb-nav-menu" aria-hidden="true"></span> Plans
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="api-keys">
-                <span class="bi @ApiKeyPageCopy.NavIconClass" aria-hidden="true"></span> @ApiKeyPageCopy.PageTitle
-            </NavLink>
-        </div>
-
-        @if (Workspace.IsWorkspaceOwner || Workspace.IsSystemAdmin)
-        {
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="workspace-users">
-                    <span class="bi bi-people" aria-hidden="true"></span> Users
+        <div class="nav-group">
+            <div class="nav-group-label">Overview</div>
+            <div class="nav-item">
+                <NavLink class="nav-link" href="" Match="NavLinkMatch.All" @onclick="NotifyNavigate">
+                    <i class="bi bi-house-door" aria-hidden="true"></i> Dashboard
                 </NavLink>
             </div>
-        }
-
-        @if (Saas.Value.Enabled && (Workspace.IsWorkspaceOwner || Workspace.IsSystemAdmin))
-        {
-            <div class="nav-item px-3">
-                <a class="nav-link" href="/billing" data-enhance="false">
-                    <span class="bi bi-credit-card" aria-hidden="true"></span> Billing
-                </a>
-            </div>
-        }
-
-        @if (Workspace.IsSystemAdmin)
-        {
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="admin/users">
-                    <span class="bi bi-shield-lock" aria-hidden="true"></span> Admin
+            <div class="nav-item">
+                <NavLink class="nav-link" href="all-projections" @onclick="NotifyNavigate">
+                    <i class="bi bi-table" aria-hidden="true"></i> Projections
                 </NavLink>
             </div>
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="admin/feedback">
-                    <span class="bi bi-chat-left-text" aria-hidden="true"></span> Feedback
+            <div class="nav-item">
+                <NavLink class="nav-link" href="analysis" @onclick="NotifyNavigate">
+                    <i class="bi bi-pie-chart" aria-hidden="true"></i> Analysis
+                </NavLink>
+            </div>
+        </div>
+
+        <div class="nav-group">
+            <div class="nav-group-label">Money</div>
+            <div class="nav-item">
+                <NavLink class="nav-link" href="accounts" @onclick="NotifyNavigate">
+                    <i class="bi bi-bank" aria-hidden="true"></i> Accounts
+                </NavLink>
+            </div>
+            <div class="nav-item">
+                <NavLink class="nav-link" href="loans" @onclick="NotifyNavigate">
+                    <i class="bi bi-cash-stack" aria-hidden="true"></i> Loans
+                </NavLink>
+            </div>
+            <div class="nav-item">
+                <NavLink class="nav-link" href="expenses" @onclick="NotifyNavigate">
+                    <i class="bi bi-receipt" aria-hidden="true"></i> Expenses
+                </NavLink>
+            </div>
+            <div class="nav-item">
+                <NavLink class="nav-link" href="incomes" @onclick="NotifyNavigate">
+                    <i class="bi bi-cash-coin" aria-hidden="true"></i> Income
+                </NavLink>
+            </div>
+            <div class="nav-item">
+                <NavLink class="nav-link" href="transfers" @onclick="NotifyNavigate">
+                    <i class="bi bi-arrow-left-right" aria-hidden="true"></i> Transfers
+                </NavLink>
+            </div>
+        </div>
+
+        <div class="nav-group">
+            <div class="nav-group-label">Planning</div>
+            <div class="nav-item">
+                <NavLink class="nav-link" href="plans" @onclick="NotifyNavigate">
+                    <i class="bi bi-lightbulb" aria-hidden="true"></i> What-If Plans
+                </NavLink>
+            </div>
+            <div class="nav-item">
+                <NavLink class="nav-link" href="categories" @onclick="NotifyNavigate">
+                    <i class="bi bi-tags" aria-hidden="true"></i> Categories
+                </NavLink>
+            </div>
+        </div>
+
+        <div class="nav-group">
+            <div class="nav-group-label">Workspace</div>
+            <div class="nav-item">
+                <NavLink class="nav-link" href="api-keys" @onclick="NotifyNavigate">
+                    <i class="bi @ApiKeyPageCopy.NavIconClass" aria-hidden="true"></i> @ApiKeyPageCopy.PageTitle
+                </NavLink>
+            </div>
+
+            @if (Workspace.IsWorkspaceOwner || Workspace.IsSystemAdmin)
+            {
+                <div class="nav-item">
+                    <NavLink class="nav-link" href="workspace-users" @onclick="NotifyNavigate">
+                        <i class="bi bi-people" aria-hidden="true"></i> Members
+                    </NavLink>
+                </div>
+            }
+
+            @if (Saas.Value.Enabled && (Workspace.IsWorkspaceOwner || Workspace.IsSystemAdmin))
+            {
+                <div class="nav-item">
+                    <a class="nav-link" href="/billing" data-enhance="false" @onclick="NotifyNavigate">
+                        <i class="bi bi-credit-card" aria-hidden="true"></i> Billing
+                    </a>
+                </div>
+            }
+        </div>
+    </nav>
+
+    @if (Workspace.IsSystemAdmin)
+    {
+        <div class="nav-admin">
+            <div class="nav-group-label">Admin</div>
+            <div class="nav-item">
+                <NavLink class="nav-link" href="admin/users" @onclick="NotifyNavigate">
+                    <i class="bi bi-shield-lock" aria-hidden="true"></i> Users
+                </NavLink>
+            </div>
+            <div class="nav-item">
+                <NavLink class="nav-link" href="admin/feedback" @onclick="NotifyNavigate">
+                    <i class="bi bi-chat-left-text" aria-hidden="true"></i> Feedback
                 </NavLink>
             </div>
             @if (Saas.Value.Enabled)
             {
-                <div class="nav-item px-3">
-                    <a class="nav-link" href="/admin/tenants" data-enhance="false">
-                        <span class="bi bi-building" aria-hidden="true"></span> Tenants
+                <div class="nav-item">
+                    <a class="nav-link" href="/admin/tenants" data-enhance="false" @onclick="NotifyNavigate">
+                        <i class="bi bi-building" aria-hidden="true"></i> Tenants
                     </a>
                 </div>
             }
-        }
-
-        <hr class="my-2" />
-
-        <!-- Plan Selector -->
-        <div class="nav-item px-3">
-            <div class="dropdown">
-                <button class="btn btn-sm @(PlanContext.IsViewingPlan ? "btn-warning" : "btn-outline-light") w-100 text-start dropdown-toggle" type="button" @onclick="TogglePlanDropdown">
-                    @if (PlanContext.IsViewingPlan)
-                    {
-                        <i class="bi bi-eye"></i> <strong>@PlanContext.ActivePlanName</strong>
-                    }
-                    else
-                    {
-                        <i class="bi bi-wallet2"></i> <strong>Real Budget</strong>
-                    }
-                </button>
-                @if (showPlanDropdown)
-                {
-                    <ul class="dropdown-menu show w-100" style="position: relative;">
-                        <li>
-                            <a class="dropdown-item @(!PlanContext.IsViewingPlan ? "active" : "")" href="#" @onclick="() => SwitchToRealBudget()" @onclick:preventDefault>
-                                <i class="bi bi-wallet2"></i> Real Budget
-                            </a>
-                        </li>
-                        @if (plans.Any())
-                        {
-                            <li><hr class="dropdown-divider" /></li>
-                            @foreach (var plan in plans)
-                            {
-                                <li>
-                                    <a class="dropdown-item @(PlanContext.ActivePlanId == plan.Id ? "active" : "")" href="#" @onclick="() => SwitchToPlan(plan.Id, plan.Name)" @onclick:preventDefault>
-                                        <i class="bi bi-lightbulb"></i> @plan.Name
-                                    </a>
-                                </li>
-                            }
-                        }
-                        <li><hr class="dropdown-divider" /></li>
-                        <li>
-                            <a class="dropdown-item" href="plans">
-                                <i class="bi bi-plus-circle"></i> Manage Plans...
-                            </a>
-                        </li>
-                    </ul>
-                }
-            </div>
         </div>
-    </nav>
+    }
 </div>
 
 @code {
-    [Inject] private IPlanContextService PlanContext { get; set; } = default!;
-    [Inject] private IBudgetPlanService PlanService { get; set; } = default!;
+    [Parameter] public EventCallback OnNavigate { get; set; }
+
     [Inject] private IWorkspaceContext Workspace { get; set; } = default!;
-    [Inject] private PlanSelectionService PlanSelection { get; set; } = default!;
     [Inject] private IOptions<SaasOptions> Saas { get; set; } = default!;
 
-    private List<BudgetPlan> plans = new();
-    private bool showPlanDropdown = false;
-
-    protected override async Task OnInitializedAsync()
-    {
-        await LoadPlans();
-        PlanContext.OnPlanChanged += OnPlanChanged;
-        PlanContext.OnPlansListChanged += OnPlansListChanged;
-    }
-
-    private async Task LoadPlans()
-    {
-        plans = (await PlanService.GetAllPlansAsync()).ToList();
-    }
-
-    private void OnPlanChanged()
-    {
-        StateHasChanged();
-    }
-
-    private async void OnPlansListChanged()
-    {
-        await LoadPlans();
-        await InvokeAsync(StateHasChanged);
-    }
-
-    private void TogglePlanDropdown()
-    {
-        showPlanDropdown = !showPlanDropdown;
-    }
-
-    private async Task SwitchToRealBudget()
-    {
-        await PlanSelection.SelectAsync(null, null);
-        showPlanDropdown = false;
-    }
-
-    private async Task SwitchToPlan(int planId, string planName)
-    {
-        await PlanSelection.SelectAsync(planId, planName);
-        showPlanDropdown = false;
-    }
-
-    public void Dispose()
-    {
-        PlanContext.OnPlanChanged -= OnPlanChanged;
-        PlanContext.OnPlansListChanged -= OnPlansListChanged;
-    }
+    private Task NotifyNavigate() => OnNavigate.InvokeAsync();
 }
 
 @using BudgetApp.Core.Interfaces
-@using BudgetApp.Application.Interfaces
 @using BudgetApp.Core.Configuration
-@using BudgetApp.Core.Entities
-@using BudgetApp.Web.Services
 @using Microsoft.Extensions.Options
-@implements IDisposable

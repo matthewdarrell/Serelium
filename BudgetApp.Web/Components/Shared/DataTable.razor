@@ -69,7 +69,7 @@
                     <tr>
                         @foreach (var column in Columns)
                         {
-                            <th class="@(column.HideOnMobile ? "hide-mobile" : null)" style="@(column.Width != null ? $"width: {column.Width}" : "")">
+                            <th class="@HeaderClass(column)" style="@(column.Width != null ? $"width: {column.Width}" : "")">
                                 <div class="d-flex align-items-center justify-content-between">
                                     <span>@column.DisplayName</span>
                                     @if (column.Type != ColumnType.Action && (column.IsSortable || column.IsFilterable || column.IsGroupable))
@@ -113,7 +113,7 @@
                             <tr>
                                 @foreach (var column in Columns)
                                 {
-                                    <td class="@column.CssClass @(column.HideOnMobile ? "hide-mobile" : "")">
+                                    <td class="@CellClass(column)">
                                         @if (column.CellTemplate != null)
                                         {
                                             @column.CellTemplate(item)
@@ -204,7 +204,7 @@
 
                 case ColumnType.Categorical:
                     <div style="max-height: 200px; overflow-y: auto;">
-                        @foreach (var option in column.AvailableOptions)
+                        @foreach (var option in column.AvailableOptions.Where(o => !string.IsNullOrWhiteSpace(o)))
                         {
                             <div class="form-check">
                                 <input class="form-check-input" type="checkbox"
