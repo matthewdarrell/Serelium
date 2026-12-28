@@ -1,0 +1,108 @@
+<div class="plan-switcher">
+    <button class="plan-pill @(PlanContext.IsViewingPlan ? "is-plan" : null)" type="button" @onclick="TogglePlanDropdown" aria-expanded="@showPlanDropdown">
+        @if (PlanContext.IsViewingPlan)
+        {
+            <i class="bi bi-lightbulb" aria-hidden="true"></i>
+            <span>@PlanContext.ActivePlanName</span>
+        }
+        else
+        {
+            <i class="bi bi-wallet2" aria-hidden="true"></i>
+            <span>Real Budget</span>
+        }
+        <i class="bi bi-chevron-down plan-pill-caret" aria-hidden="true"></i>
+    </button>
+    @if (PlanContext.IsViewingPlan)
+    {
+        <button class="btn btn-sm btn-outline-secondary plan-return" type="button" @onclick="SwitchToRealBudget">
+            Real Budget
+        </button>
+    }
+    @if (showPlanDropdown)
+    {
+        <ul class="dropdown-menu show plan-menu">
+            <li>
+                <a class="dropdown-item @(!PlanContext.IsViewingPlan ? "active" : "")" href="#" @onclick="SwitchToRealBudget" @onclick:preventDefault>
+                    <i class="bi bi-wallet2"></i> Real Budget
+                </a>
+            </li>
+            @if (plans.Any())
+            {
+                <li><hr class="dropdown-divider" /></li>
+                @foreach (var plan in plans)
+                {
+                    <li>
+                        <a class="dropdown-item @(PlanContext.ActivePlanId == plan.Id ? "active" : "")" href="#" @onclick="() => SwitchToPlan(plan.Id, plan.Name)" @onclick:preventDefault>
+                            <i class="bi bi-lightbulb"></i> @plan.Name
+                        </a>
+                    </li>
+                }
+            }
+            <li><hr class="dropdown-divider" /></li>
+            <li>
+                <a class="dropdown-item" href="plans">
+                    <i class="bi bi-plus-circle"></i> Manage Plans...
+                </a>
+            </li>
+        </ul>
+    }
+</div>
+
+@code {
+    [Inject] private IPlanContextService PlanContext { get; set; } = default!;
+    [Inject] private IBudgetPlanService PlanService { get; set; } = default!;
+    [Inject] private PlanSelectionService PlanSelection { get; set; } = default!;
+
+    private List<BudgetPlan> plans = new();
+    private bool showPlanDropdown;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadPlans();
+        PlanContext.OnPlanChanged += OnPlanChanged;
+        PlanContext.OnPlansListChanged += OnPlansListChanged;
+    }
+
+    private async Task LoadPlans()
+    {
+        plans = (await PlanService.GetAllPlansAsync()).ToList();
+    }
+
+    private void OnPlanChanged()
+    {
+        showPlanDropdown = false;
+        StateHasChanged();
+    }
+
+    private async void OnPlansListChanged()
+    {
+        await LoadPlans();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void TogglePlanDropdown() => showPlanDropdown = !showPlanDropdown;
+
+    private async Task SwitchToRealBudget()
+    {
+        await PlanSelection.SelectAsync(null, null);
+        showPlanDropdown = false;
+    }
+
+    private async Task SwitchToPlan(int planId, string planName)
+    {
+        await PlanSelection.SelectAsync(planId, planName);
+        showPlanDropdown = false;
+    }
+
+    public void Dispose()
+    {
+        PlanContext.OnPlanChanged -= OnPlanChanged;
+        PlanContext.OnPlansListChanged -= OnPlansListChanged;
+    }
+}
+
+@using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Entities
+@using BudgetApp.Core.Interfaces
+@using BudgetApp.Web.Services
+@implements IDisposable

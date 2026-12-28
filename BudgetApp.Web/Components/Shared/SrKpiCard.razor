@@ -1,0 +1,31 @@
+<div class="sr-kpi-card @ToneClass">
+    <div class="sr-kpi-label">@Label</div>
+    <div class="sr-kpi-value sr-currency">@Value</div>
+    @if (!string.IsNullOrWhiteSpace(Detail))
+    {
+        <div class="sr-kpi-detail">@Detail</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired]
+    public string Value { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? Detail { get; set; }
+
+    /// <summary>Optional semantic tone: positive, warning, or danger. Leave empty for the calm neutral card.</summary>
+    [Parameter]
+    public string? Tone { get; set; }
+
+    private string? ToneClass => Tone?.ToLowerInvariant() switch
+    {
+        "positive" => "is-positive",
+        "warning" => "is-warning",
+        "danger" => "is-danger",
+        _ => null
+    };
+}

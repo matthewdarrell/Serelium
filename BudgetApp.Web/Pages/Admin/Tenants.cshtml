@@ -1,81 +1,111 @@
 @page "/admin/tenants"
 @model BudgetApp.Web.Pages.Admin.TenantsModel
+@using BudgetApp.Core.Common
 @{
-    Layout = null;
+    Layout = "_AppPageLayout";
+    ViewData["Title"] = "Tenants";
+    ViewData["Wide"] = true;
+    ViewData["BackHref"] = Url.Content("~/");
+    ViewData["BackLabel"] = "← Back to Dashboard";
 }
-<!DOCTYPE html>
-<html lang="en" data-bs-theme="dark">
-<head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <base href="@Url.Content("~/")" />
-    <title>Tenants — Budget Manager</title>
-    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
-    <link rel="stylesheet" href="~/app.css" />
-</head>
-<body>
-    <div class="container-fluid px-3" style="max-width: 72rem; padding-top: 2rem;">
-        <h1 class="mb-4"><i class="bi bi-building"></i> Tenants</h1>
-        @if (!string.IsNullOrEmpty(Model.Error))
-        {
-            <div class="alert alert-danger">@Model.Error</div>
-        }
-        <div class="table-responsive mb-4">
-            <table class="table table-sm align-middle">
-                <thead>
-                    <tr>
-                        <th>Workspace</th>
-                        <th>Owner</th>
-                        <th>Status</th>
-                        <th>Trial</th>
-                        <th>Grace</th>
-                        <th>Stripe</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var row in Model.Rows)
-                    {
-                        <tr>
-                            <td>@row.WorkspaceName <span class="text-secondary">#@row.WorkspaceId</span></td>
-                            <td>
-                                <div>@(string.IsNullOrEmpty(row.OwnerEmail) ? "—" : row.OwnerEmail)</div>
-                                <div class="text-secondary">@row.OwnerUserName</div>
-                            </td>
-                            <td>@row.Status <span class="text-secondary">(@row.PlanCode)</span></td>
-                            <td>@(row.TrialEndsAt?.ToUniversalTime().ToString("u") ?? "—")</td>
-                            <td>@(row.GraceUntil?.ToUniversalTime().ToString("u") ?? "—")</td>
-                            <td>
-                                <div>@(row.StripeCustomerId ?? "—")</div>
-                                <div class="text-secondary">@(row.StripeSubscriptionId ?? "—")</div>
-                            </td>
-                            <td>
-                                <form method="post" asp-page-handler="Extend" class="d-flex gap-1 mb-1">
-                                    <input type="hidden" name="WorkspaceId" value="@row.WorkspaceId" />
-                                    <input class="form-control form-control-sm" style="width: 5rem;" type="number" name="Days" min="1" max="366" value="14" aria-label="Days to extend the trial" />
-                                    <input class="form-control form-control-sm" name="Note" maxlength="200" placeholder="Note" aria-label="Note for the trial extension" />
-                                    <button type="submit" class="btn btn-sm btn-outline-light">Extend trial</button>
-                                </form>
-                                <form method="post" asp-page-handler="Comped" class="d-flex gap-1">
-                                    <input type="hidden" name="WorkspaceId" value="@row.WorkspaceId" />
-                                    <input class="form-control form-control-sm" name="Note" maxlength="200" placeholder="Comp note" aria-label="Note for the comp" />
-                                    <button type="submit" class="btn btn-sm btn-outline-warning">Mark comped</button>
-                                </form>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-        <h2 class="h5">Recent audit</h2>
-        <ul class="list-unstyled">
-            @foreach (var audit in Model.RecentAudit)
+<h1>Tenants</h1>
+<p class="sr-app-subtitle">Hosted workspaces, trial dates, and subscription status.</p>
+@if (!string.IsNullOrEmpty(Model.Error))
+{
+    <div class="alert alert-danger">@Model.Error</div>
+}
+<div class="table-responsive mb-4 card sr-card-lg">
+    <table class="table table-hover align-middle mb-0">
+        <thead>
+            <tr>
+                <th>Workspace</th>
+                <th>Owner</th>
+                <th>Status</th>
+                <th>Trial</th>
+                <th>Grace</th>
+                <th>Stripe</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var row in Model.Rows)
             {
-                <li class="mb-1"><span class="text-secondary">@audit.OccurredUtc.ToString("u")</span> @audit.EventType — @audit.Summary</li>
+                <tr>
+                    <td>@row.WorkspaceName <span class="text-secondary">#@row.WorkspaceId</span></td>
+                    <td>
+                        <div>@(string.IsNullOrEmpty(row.OwnerEmail) ? "—" : row.OwnerEmail)</div>
+                        <div class="text-secondary">@row.OwnerUserName</div>
+                    </td>
+                    <td>
+                        <span class="sr-badge @StatusTone(row.Status)" title="@row.Status">@StatusLabel(row.Status)</span>
+                        <div class="text-secondary" title="@row.PlanCode">@PlanLabel(row.PlanCode)</div>
+                    </td>
+                    <td title="@UtcTitle(row.TrialEndsAt)">@FormatDate(row.TrialEndsAt)</td>
+                    <td title="@UtcTitle(row.GraceUntil)">@FormatDate(row.GraceUntil)</td>
+                    <td>
+                        <div>@(row.StripeCustomerId ?? "—")</div>
+                        <div class="text-secondary">@(row.StripeSubscriptionId ?? "—")</div>
+                    </td>
+                    <td>
+                        <form method="post" asp-page-handler="Extend" class="d-flex flex-nowrap gap-1 mb-1">
+                            <input type="hidden" name="WorkspaceId" value="@row.WorkspaceId" />
+                            <input class="form-control form-control-sm" style="width: 4.5rem;" type="number" name="Days" min="1" max="366" value="14" aria-label="Days to extend the trial" />
+                            <input class="form-control form-control-sm" name="Note" maxlength="200" placeholder="Note" aria-label="Note for the trial extension" />
+                            <button type="submit" class="btn btn-sm btn-outline-secondary text-nowrap">Extend trial</button>
+                        </form>
+                        <form method="post" asp-page-handler="Comped" class="d-flex flex-nowrap gap-1">
+                            <input type="hidden" name="WorkspaceId" value="@row.WorkspaceId" />
+                            <input class="form-control form-control-sm" name="Note" maxlength="200" placeholder="Comp note" aria-label="Note for the comp" />
+                            <button type="submit" class="btn btn-sm btn-outline-secondary text-nowrap">Mark comped</button>
+                        </form>
+                    </td>
+                </tr>
             }
-        </ul>
-        <p class="mt-4"><a href="/">Back to the budget</a></p>
-    </div>
-</body>
-</html>
+        </tbody>
+    </table>
+</div>
+<h2 class="h5">Recent audit</h2>
+<ul class="list-unstyled">
+    @foreach (var audit in Model.RecentAudit)
+    {
+        <li class="mb-1">
+            <span class="text-secondary" title="@audit.OccurredUtc.ToUniversalTime().ToString("u")">@audit.OccurredUtc.ToUniversalTime().ToString("MMM d, yyyy HH:mm")</span>
+            @audit.EventType — @audit.Summary
+        </li>
+    }
+</ul>
+
+@functions {
+    private static string FormatDate(DateTime? value) =>
+        value?.ToUniversalTime().ToString("MMM d, yyyy") ?? "—";
+
+    private static string? UtcTitle(DateTime? value) =>
+        value?.ToUniversalTime().ToString("u");
+
+    private static string PlanLabel(string planCode) => planCode switch
+    {
+        SubscriptionStatuses.HouseholdPlan => "Household",
+        _ => string.IsNullOrWhiteSpace(planCode) ? "—" : planCode
+    };
+
+    private static string StatusLabel(string status) => status switch
+    {
+        SubscriptionStatuses.None => "No subscription",
+        SubscriptionStatuses.Trialing => "Trial",
+        SubscriptionStatuses.Active => "Active subscription",
+        SubscriptionStatuses.PastDue => "Payment past due",
+        SubscriptionStatuses.Canceled => "Canceled",
+        SubscriptionStatuses.Unpaid => "Unpaid",
+        SubscriptionStatuses.Incomplete => "Incomplete",
+        _ => string.IsNullOrWhiteSpace(status) ? "—" : status
+    };
+
+    private static string StatusTone(string status) => status switch
+    {
+        SubscriptionStatuses.Active => "sr-badge-positive",
+        SubscriptionStatuses.Trialing => "sr-badge-accent",
+        SubscriptionStatuses.PastDue => "sr-badge-warning",
+        SubscriptionStatuses.Unpaid or SubscriptionStatuses.Canceled or SubscriptionStatuses.Incomplete => "sr-badge-danger",
+        _ => "sr-badge-neutral"
+    };
+}

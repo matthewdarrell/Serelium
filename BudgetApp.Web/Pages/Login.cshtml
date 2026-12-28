@@ -1,86 +1,51 @@
 @page "/login"
 @model BudgetApp.Web.Pages.LoginModel
 @{
-    Layout = null;
+    Layout = "_AuthLayout";
+    ViewData["Title"] = "Sign in";
 }
-<!DOCTYPE html>
-<html lang="en" data-bs-theme="dark">
-<head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <base href="@Url.Content("~/")" />
-    <title>Sign in — Budget Manager</title>
-    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
-    <link rel="stylesheet" href="~/app.css" />
-</head>
-<body>
-    <div class="container px-3" style="max-width: 28rem; padding-top: 3rem;">
-        <h1 class="mb-4"><i class="bi bi-wallet2"></i> Budget Manager</h1>
-        <div class="card border-secondary">
-            <div class="card-body p-4">
-                <h2 class="h4 mb-3">Sign in</h2>
-                @if (!string.IsNullOrEmpty(Model.Error))
-                {
-                    <div class="alert alert-danger">@Model.Error</div>
-                }
-                <form method="post">
-                    <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
-                    <div class="mb-3">
-                        <label class="form-label" for="UserName">@(Model.SaasEnabled ? "Email or username" : "Username")</label>
-                        <input class="form-control" asp-for="UserName" autocomplete="username" autofocus />
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label" for="Password">Password</label>
-                        <div class="d-flex gap-2">
-                            <input class="form-control" asp-for="Password" type="password" autocomplete="current-password" />
-                            <button type="button"
-                                    class="btn btn-outline-secondary flex-shrink-0"
-                                    id="toggle-password"
-                                    title="Show password"
-                                    aria-label="Show password"
-                                    aria-pressed="false">
-                                <i class="bi bi-eye" aria-hidden="true"></i>
-                            </button>
-                        </div>
-                    </div>
-                    <div class="form-check mb-3">
-                        <input class="form-check-input" asp-for="RememberMe" />
-                        <label class="form-check-label" asp-for="RememberMe">Remember me</label>
-                    </div>
-                    <button type="submit" class="btn btn-primary w-100">Sign in</button>
-                </form>
-                @if (Model.SaasEnabled)
-                {
-                    <p class="mt-3 mb-0"><a href="/forgot-password">Forgot password</a></p>
-                    @if (Model.ShowResend)
-                    {
-                        <form method="post" action="@Url.Content("~/verify-email")" class="mt-3">
-                            @Html.AntiForgeryToken()
-                            <input type="hidden" name="Email" value="@Model.ResendEmail" />
-                            <p class="text-secondary">Verify your email before signing in.</p>
-                            <button type="submit" class="btn btn-outline-secondary w-100">Resend verification email</button>
-                        </form>
-                    }
-                }
-            </div>
+<h1>Sign in</h1>
+@if (!string.IsNullOrEmpty(Model.Error))
+{
+    <div class="alert alert-danger">@Model.Error</div>
+}
+<form method="post">
+    <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+    <div class="mb-3">
+        <label class="form-label" for="UserName">@(Model.SaasEnabled ? "Email or username" : "Username")</label>
+        <input class="form-control" asp-for="UserName" autocomplete="username" autofocus />
+    </div>
+    <div class="mb-3">
+        <label class="form-label" for="Password">Password</label>
+        <div class="sr-password-field">
+            <input class="form-control" asp-for="Password" type="password" autocomplete="current-password" />
+            <button type="button"
+                    class="btn btn-outline-secondary flex-shrink-0"
+                    data-toggle-password="Password"
+                    title="Show password"
+                    aria-label="Show password"
+                    aria-pressed="false">
+                <i class="bi bi-eye" aria-hidden="true"></i>
+            </button>
         </div>
     </div>
-    <script>
-        (function () {
-            var input = document.getElementById('Password');
-            var btn = document.getElementById('toggle-password');
-            if (!input || !btn) return;
-            btn.addEventListener('click', function () {
-                var show = input.type === 'password';
-                input.type = show ? 'text' : 'password';
-                var label = show ? 'Hide password' : 'Show password';
-                btn.title = label;
-                btn.setAttribute('aria-label', label);
-                btn.setAttribute('aria-pressed', show ? 'true' : 'false');
-                btn.querySelector('i').className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
-            });
-        })();
-    </script>
-</body>
-</html>
+    <div class="form-check mb-3">
+        <input class="form-check-input" asp-for="RememberMe" />
+        <label class="form-check-label" asp-for="RememberMe">Remember me</label>
+    </div>
+    <button type="submit" class="btn btn-primary w-100">Sign in</button>
+</form>
+@if (Model.SaasEnabled)
+{
+    <p class="sr-auth-links mb-0"><a href="@Url.Content("~/forgot-password")">Forgot password</a></p>
+    <p class="sr-auth-links">Don't have an account? <a href="@Url.Content("~/signup")">Create account</a></p>
+    @if (Model.ShowResend)
+    {
+        <form method="post" action="@Url.Content("~/verify-email")" class="mt-3">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="Email" value="@Model.ResendEmail" />
+            <p class="text-secondary">Verify your email before signing in.</p>
+            <button type="submit" class="btn btn-outline-secondary w-100">Resend verification email</button>
+        </form>
+    }
+}

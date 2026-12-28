@@ -1,0 +1,112 @@
+.sr-section-heading h2,
+.sr-card-title {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--sr-text-primary);
+}
+
+.sr-section-heading p {
+    margin: 0.25rem 0 0.85rem;
+    color: var(--sr-text-secondary);
+    font-size: 0.875rem;
+}
+
+.sr-callout {
+    border: 1px solid var(--sr-border);
+    border-radius: var(--sr-radius-md);
+    padding: 0.85rem 1rem;
+    margin-bottom: 0.6rem;
+    background: var(--sr-bg-surface);
+}
+
+.sr-callout-title {
+    font-weight: 600;
+}
+
+.sr-callout-copy {
+    margin-top: 0.2rem;
+    color: var(--sr-text-secondary);
+    font-size: 0.875rem;
+}
+
+.sr-callout-calm {
+    border-color: var(--sr-border);
+    background: var(--sr-bg-surface);
+}
+
+.sr-callout-danger {
+    border-color: rgba(229, 83, 83, 0.35);
+    background: var(--sr-danger-subtle);
+}
+
+.sr-callout-danger .sr-callout-title {
+    color: var(--sr-danger);
+}
+
+.sr-callout-warning {
+    border-color: rgba(229, 169, 59, 0.35);
+    background: var(--sr-warning-subtle);
+}
+
+.sr-callout-warning .sr-callout-title {
+    color: var(--sr-warning);
+}
+
+.sr-safety-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+}
+
+.sr-meta-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.65rem;
+    border-radius: 999px;
+    background: var(--sr-bg-elevated);
+    border: 1px solid var(--sr-border);
+    color: var(--sr-text-secondary);
+    font-size: 0.8125rem;
+    text-decoration: none;
+}
+
+a.sr-meta-chip:hover {
+    color: var(--sr-text-primary);
+    border-color: var(--sr-accent);
+}
+
+.sr-click-row {
+    cursor: pointer;
+}
+
+.sr-amount-sub {
+    color: var(--sr-text-muted);
+    font-size: 0.75rem;
+    font-weight: 400;
+}
+
+.sr-amount-in {
+    color: var(--sr-positive);
+}
+
+.sr-row-warning > * {
+    background: var(--sr-warning-subtle);
+}
+
+.sr-dashboard-footer {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 1.5rem;
+}
+
+.sr-quiet-action {
+    color: var(--sr-text-muted);
+    text-decoration: none;
+    padding: 0;
+}
+
+.sr-quiet-action:hover {
+    color: var(--sr-text-secondary);
+}

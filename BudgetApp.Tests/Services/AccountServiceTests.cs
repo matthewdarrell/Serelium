@@ -390,16 +390,84 @@ public class AccountServiceTests : IDisposable
     [Fact]
     public async Task UserGetsTotalBalance_AcrossAllAccounts_ShouldCalculateCorrectly()
     {
-        // Arrange - User has multiple accounts with different balances
+        // Arrange - bank cash, card debt on CurrentBalance, and loan principal.
+        // Card Balance is available credit and must not be treated as cash or as debt.
         await _accountService.CreateAccountAsync(new CheckingAccount { Name = "Checking", Balance = 2500m });
         await _accountService.CreateAccountAsync(new SavingsAccount { Name = "Savings", Balance = 10000m });
-        await _accountService.CreateAccountAsync(new CreditCardAccount { Name = "Credit Card", Balance = -1500m, CreditLimit = 5000m });
+        await _accountService.CreateAccountAsync(new CreditCardAccount
+        {
+            Name = "Credit Card",
+            Balance = 3500m,
+            CurrentBalance = 1500m,
+            CreditLimit = 5000m
+        });
+        await _accountService.CreateAccountAsync(new LoanAccount
+        {
+            Name = "Auto Loan",
+            Balance = -8000m,
+            LoanBalance = 8000m,
+            MonthlyPayment = 250m,
+            InterestRate = 4.5m,
+            PaymentDay = 12
+        });
 
         // Act - User views their total balance (net worth)
         var totalBalance = await _accountService.GetTotalBalanceAsync();
+        var totals = await _accountService.GetPortfolioTotalsAsync();
 
-        // Assert - Total should be 2500 + 10000 + (-1500) = 11000
-        Assert.Equal(11000m, totalBalance);
+        // Assert - 2500 + 10000 - 1500 - 8000 = 3000
+        Assert.Equal(3000m, totalBalance);
+        Assert.Equal(12500m, totals.Cash);
+        Assert.Equal(1500m, totals.CardDebt);
+        Assert.Equal(8000m, totals.LoanDebt);
+        Assert.Equal(3000m, totals.NetWorth);
+        Assert.Equal(1, totals.ActiveLoanCount);
+    }
+
+    [Fact]
+    public async Task UserGetsTotalBalance_WhenCardBalanceIsStale_ShouldUseCurrentBalance()
+    {
+        await _accountService.CreateAccountAsync(new CheckingAccount { Name = "Checking", Balance = 4000m });
+        await _accountService.CreateAccountAsync(new CreditCardAccount
+        {
+            Name = "Rewards Card",
+            Balance = 0m,
+            CurrentBalance = 1750m,
+            CreditLimit = 6000m
+        });
+        await _accountService.CreateAccountAsync(new LoanAccount
+        {
+            Name = "Student Loan",
+            Balance = 0m,
+            LoanBalance = 2200m,
+            MonthlyPayment = 90m,
+            InterestRate = 5m,
+            PaymentDay = 1
+        });
+
+        var totals = await _accountService.GetPortfolioTotalsAsync();
+
+        Assert.Equal(4000m, totals.Cash);
+        Assert.Equal(1750m, totals.CardDebt);
+        Assert.Equal(2200m, totals.LoanDebt);
+        Assert.Equal(50m, totals.NetWorth);
+        Assert.Equal(50m, await _accountService.GetTotalBalanceAsync());
+        Assert.Equal(50m, await _unitOfWork.Accounts.GetTotalBalanceAsync());
+    }
+
+    [Fact]
+    public async Task UserGetsTotalBalance_InactiveAccounts_AreExcluded()
+    {
+        var checking = await _accountService.CreateAccountAsync(new CheckingAccount { Name = "Open Checking", Balance = 1000m });
+        var closed = await _accountService.CreateAccountAsync(new SavingsAccount { Name = "Closed Savings", Balance = 9000m });
+        closed.IsActive = false;
+        await _accountService.UpdateAccountAsync(closed);
+
+        var totals = await _accountService.GetPortfolioTotalsAsync();
+
+        Assert.Equal(1000m, totals.Cash);
+        Assert.Equal(1000m, totals.NetWorth);
+        Assert.Equal(checking.Id, (await _accountService.GetActiveAccountsAsync()).Single().Id);
     }
 
     [Fact(Skip = "InMemory provider has issues with BeginTransactionAsync - test passes with real database")]

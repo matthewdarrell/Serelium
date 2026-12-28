@@ -1,0 +1,42 @@
+.sr-kpi-card {
+    background: var(--sr-bg-surface);
+    border: 1px solid var(--sr-border);
+    border-radius: var(--sr-radius-md);
+    padding: 1rem 1.1rem;
+    min-height: 6.25rem;
+}
+
+.sr-kpi-label {
+    color: var(--sr-text-muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin-bottom: 0.4rem;
+}
+
+.sr-kpi-value {
+    color: var(--sr-text-primary);
+    font-size: 1.45rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+}
+
+.sr-kpi-detail {
+    margin-top: 0.35rem;
+    color: var(--sr-text-secondary);
+    font-size: 0.8125rem;
+}
+
+.sr-kpi-card.is-positive .sr-kpi-value {
+    color: var(--sr-positive);
+}
+
+.sr-kpi-card.is-warning .sr-kpi-value {
+    color: var(--sr-warning);
+}
+
+.sr-kpi-card.is-danger .sr-kpi-value {
+    color: var(--sr-danger);
+}

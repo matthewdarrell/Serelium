@@ -344,6 +344,27 @@ public partial class DataTable<TItem>
         }
     }
 
+    private static bool IsAmountColumn(ColumnDefinition<TItem> column) =>
+        column.Type is ColumnType.Currency or ColumnType.Numeric;
+
+    private string HeaderClass(ColumnDefinition<TItem> column)
+    {
+        var classes = new List<string>();
+        if (column.HideOnMobile) classes.Add("hide-mobile");
+        if (IsAmountColumn(column)) classes.Add("sr-amount");
+        return string.Join(" ", classes);
+    }
+
+    private string CellClass(ColumnDefinition<TItem> column)
+    {
+        var classes = new List<string>();
+        if (!string.IsNullOrWhiteSpace(column.CssClass)) classes.Add(column.CssClass);
+        if (column.HideOnMobile) classes.Add("hide-mobile");
+        if (column.Type == ColumnType.Currency) classes.Add("sr-amount sr-currency");
+        else if (column.Type == ColumnType.Numeric) classes.Add("sr-amount sr-num");
+        return string.Join(" ", classes);
+    }
+
     // Formatting
     private string FormatValue(object? value, ColumnDefinition<TItem> column)
     {

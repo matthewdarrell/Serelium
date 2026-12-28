@@ -1,3 +1,4 @@
+using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
 
 namespace BudgetApp.Application.Interfaces;
@@ -33,6 +34,16 @@ public interface IAccountService
     Task<Account?> UpdateLoanFromPayoffAsync(int accountId, decimal payoffBalance, DateTime asOf);
 
     Task DeleteAccountAsync(int id);
+
+    /// <summary>
+    /// Net worth of active accounts in the current plan: cash minus card debt minus loan debt.
+    /// </summary>
     Task<decimal> GetTotalBalanceAsync();
+
+    /// <summary>
+    /// Cash, card debt, loan debt, and net worth from overlay-aware active accounts.
+    /// </summary>
+    Task<PortfolioTotals> GetPortfolioTotalsAsync();
+
     Task<bool> TransferFundsAsync(int fromAccountId, int toAccountId, decimal amount, string description);
 }

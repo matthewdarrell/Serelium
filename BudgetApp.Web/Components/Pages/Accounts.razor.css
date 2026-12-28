@@ -1,0 +1,150 @@
+.sr-account-group {
+    background: var(--sr-bg-surface);
+    border: 1px solid var(--sr-border);
+    border-radius: var(--sr-radius-md);
+    margin-bottom: 1rem;
+    overflow: hidden;
+}
+
+.sr-account-group-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    background: var(--sr-bg-surface);
+    border-bottom: 1px solid var(--sr-border-subtle);
+}
+
+.sr-account-group-header h2 {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--sr-text-primary);
+}
+
+.sr-account-group-body {
+    padding: 0;
+}
+
+.sr-account-group-body .show-mobile {
+    padding: 0.75rem;
+}
+
+.sr-account-name {
+    font-weight: 600;
+}
+
+.sr-account-sub {
+    color: var(--sr-text-muted);
+    font-size: 0.75rem;
+    margin-top: 0.15rem;
+    white-space: normal;
+}
+
+.sr-balance-cell {
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 0.35rem;
+}
+
+.sr-balance-edit {
+    padding: 0.1rem 0.35rem;
+    color: var(--sr-text-muted);
+    line-height: 1;
+}
+
+.sr-balance-edit:hover,
+.sr-balance-edit:focus {
+    color: var(--sr-accent-hover);
+}
+
+.sr-inline-edit {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.25rem;
+}
+
+.sr-inline-label {
+    color: var(--sr-text-muted);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.sr-inline-edit-actions {
+    display: flex;
+    gap: 0.35rem;
+}
+
+.sr-inline-edit .form-control {
+    width: 8.5rem;
+    text-align: end;
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+.sr-util {
+    margin-top: 0.35rem;
+    min-width: 7.5rem;
+}
+
+.sr-util-track {
+    height: 0.35rem;
+    border-radius: 999px;
+    background: var(--sr-bg-elevated);
+    overflow: hidden;
+}
+
+.sr-util-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--sr-accent);
+}
+
+.sr-util-fill.is-warning {
+    background: var(--sr-warning);
+}
+
+.sr-util-fill.is-danger {
+    background: var(--sr-danger);
+}
+
+.sr-util-label {
+    margin-top: 0.2rem;
+    color: var(--sr-text-muted);
+    font-size: 0.7rem;
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+.sr-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    justify-content: flex-end;
+}
+
+.sr-timeframe {
+    min-width: 8.5rem;
+}
+
+@media (max-width: 640.98px) {
+    .sr-timeframe {
+        width: 100%;
+    }
+
+    .sr-account-group-body .entity-card-amount {
+        flex: 0 0 auto;
+        max-width: 46%;
+    }
+
+    .sr-account-group-body .entity-card-main {
+        flex: 1 1 auto;
+    }
+
+    .sr-inline-edit .form-control {
+        width: 7rem;
+    }
+}
