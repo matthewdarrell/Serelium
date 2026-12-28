@@ -154,14 +154,14 @@
                             </td>
                             <td>
                                 <div class="sr-loan-actions">
-                                    <button class="btn btn-sm btn-outline-secondary" title="Schedule" @onclick="() => ShowAmortizationModal(loan)">
+                                    <button class="btn btn-sm btn-outline-secondary" title="Schedule" aria-label="Schedule" @onclick="() => ShowAmortizationModal(loan)">
                                         <i class="bi bi-table"></i><span class="action-label"> Schedule</span>
                                     </button>
                                     <WriteGate>
-                                        <button class="btn btn-sm btn-outline-secondary" title="Edit" @onclick="() => ShowEditLoanModal(loan)">
+                                        <button class="btn btn-sm btn-outline-secondary" title="Edit" aria-label="Edit" @onclick="() => ShowEditLoanModal(loan)">
                                             <i class="bi bi-pencil"></i><span class="action-label"> Edit</span>
                                         </button>
-                                        <button class="btn btn-sm btn-outline-danger" title="Delete" @onclick="() => ShowDeleteLoanModal(loan)">
+                                        <button class="btn btn-sm btn-outline-danger" title="Delete" aria-label="Delete" @onclick="() => ShowDeleteLoanModal(loan)">
                                             <i class="bi bi-trash"></i><span class="action-label"> Delete</span>
                                         </button>
                                     </WriteGate>
