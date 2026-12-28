@@ -27,7 +27,7 @@
                             <button type="button" class="btn btn-outline-secondary" @onclick="ToggleOverflowMenu"
                                     aria-haspopup="true" aria-expanded="@showOverflowMenu" title="More actions">
                                 <i class="bi bi-three-dots"></i>
-                                <span class="action-label">More</span>
+                                <span>More</span>
                             </button>
                             @if (showOverflowMenu)
                             {
@@ -75,11 +75,40 @@
                 {
                     <div class="card sr-table-card">
                         <div class="card-body">
-                            <DataTable TItem="BudgetApp.Core.Entities.Income"
-                                      Items="@filteredIncomes"
-                                      Columns="@GetIncomeColumns()"
-                                      GroupByColumnName="@currentGroupByColumn"
-                                      OnTableAction="@HandleTableAction" />
+                            <div class="hide-mobile">
+                                <DataTable TItem="BudgetApp.Core.Entities.Income"
+                                          Items="@filteredIncomes"
+                                          Columns="@GetIncomeColumns()"
+                                          GroupByColumnName="@currentGroupByColumn"
+                                          OnTableAction="@HandleTableAction" />
+                            </div>
+                            <div class="show-mobile sr-mobile-list">
+                                @foreach (var income in filteredIncomes)
+                                {
+                                    <div class="entity-card">
+                                        <div class="entity-card-main">
+                                            <div class="entity-card-title">@income.Name</div>
+                                            <div class="entity-card-meta">
+                                                @(income.NextDueDate == DateTime.MaxValue ? "No next date" : income.NextDueDate.ToString("MM/dd/yyyy"))
+                                            </div>
+                                            <div class="mt-1 d-flex flex-wrap gap-1">
+                                                <SrStatusBadge Text="@FrequencyDisplay.Describe(income.Frequency, income.FrequencyInterval)"
+                                                               Tone="@(string.IsNullOrEmpty(income.Frequency) ? "neutral" : "accent")" />
+                                                <SrStatusBadge Text="@(income.IsActive ? "Active" : "Paused")"
+                                                               Tone="@(income.IsActive ? "positive" : "neutral")" />
+                                            </div>
+                                            <WriteGate>
+                                                <div class="mt-2">
+                                                    <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => ShowEditIncomeModal(income)">Edit</button>
+                                                    <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => ShowDuplicateIncomeModal(income)">Duplicate</button>
+                                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => ShowDeleteIncomeModal(income)">Delete</button>
+                                                </div>
+                                            </WriteGate>
+                                        </div>
+                                        <div class="entity-card-amount sr-amount">@income.Amount.ToString("C")</div>
+                                    </div>
+                                }
+                            </div>
                         </div>
                     </div>
                 }
@@ -565,27 +594,6 @@
                 }
                 await UpdateDepositAccount(income.Id, accountId?.ToString() ?? "");
             })
-        });
-
-        // Start Date
-        columns.Add(new ColumnDefinition<BudgetApp.Core.Entities.Income>
-        {
-            Name = "StartDate",
-            DisplayName = "Start Date",
-            HideOnMobile = true,
-            ValueSelector = e => e.StartDate,
-            Type = ColumnType.Date
-        });
-
-        // End Date
-        columns.Add(new ColumnDefinition<BudgetApp.Core.Entities.Income>
-        {
-            Name = "EndDate",
-            DisplayName = "End Date",
-            HideOnMobile = true,
-            ValueSelector = e => e.EndDate ?? DateTime.MaxValue,
-            Type = ColumnType.Date,
-            CellTemplate = e => DataTableTemplates.NullableDisplay(e.EndDate, "Ongoing", "text-muted")
         });
 
         // Next Due

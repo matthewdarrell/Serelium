@@ -27,7 +27,7 @@
                             <button type="button" class="btn btn-outline-secondary" @onclick="ToggleOverflowMenu"
                                     aria-haspopup="true" aria-expanded="@showOverflowMenu" title="More actions">
                                 <i class="bi bi-three-dots"></i>
-                                <span class="action-label">More</span>
+                                <span>More</span>
                             </button>
                             @if (showOverflowMenu)
                             {
@@ -78,11 +78,40 @@
                 {
                     <div class="card sr-table-card">
                         <div class="card-body">
-                            <DataTable TItem="Expense"
-                                      Items="@filteredExpenses"
-                                      Columns="@GetExpenseColumns()"
-                                      GroupByColumnName="@currentGroupByColumn"
-                                      OnTableAction="@HandleTableAction" />
+                            <div class="hide-mobile">
+                                <DataTable TItem="Expense"
+                                          Items="@filteredExpenses"
+                                          Columns="@GetExpenseColumns()"
+                                          GroupByColumnName="@currentGroupByColumn"
+                                          OnTableAction="@HandleTableAction" />
+                            </div>
+                            <div class="show-mobile sr-mobile-list">
+                                @foreach (var expense in filteredExpenses)
+                                {
+                                    <div class="entity-card">
+                                        <div class="entity-card-main">
+                                            <div class="entity-card-title">@expense.Name</div>
+                                            <div class="entity-card-meta">
+                                                @(expense.NextDueDate == DateTime.MaxValue ? "No next date" : expense.NextDueDate.ToString("MM/dd/yyyy"))
+                                            </div>
+                                            <div class="mt-1 d-flex flex-wrap gap-1">
+                                                <SrStatusBadge Text="@FrequencyDisplay.Describe(expense.Frequency, expense.FrequencyInterval)"
+                                                               Tone="@(string.IsNullOrEmpty(expense.Frequency) ? "neutral" : "accent")" />
+                                                <SrStatusBadge Text="@(expense.IsActive ? "Active" : "Paused")"
+                                                               Tone="@(expense.IsActive ? "positive" : "neutral")" />
+                                            </div>
+                                            <WriteGate>
+                                                <div class="mt-2">
+                                                    <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => ShowEditExpenseModal(expense)">Edit</button>
+                                                    <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => ShowDuplicateExpenseModal(expense)">Duplicate</button>
+                                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => ShowDeleteExpenseModal(expense)">Delete</button>
+                                                </div>
+                                            </WriteGate>
+                                        </div>
+                                        <div class="entity-card-amount sr-amount">@expense.Amount.ToString("C")</div>
+                                    </div>
+                                }
+                            </div>
                         </div>
                     </div>
                 }
@@ -615,27 +644,6 @@
                 }
                 await UpdatePaymentAccount(expense.Id, accountId?.ToString() ?? "");
             })
-        });
-
-        // Start Date - auto-formatted
-        columns.Add(new ColumnDefinition<Expense>
-        {
-            Name = "StartDate",
-            DisplayName = "Start Date",
-            HideOnMobile = true,
-            ValueSelector = e => e.StartDate,
-            Type = ColumnType.Date
-        });
-
-        // End Date - custom template for "Ongoing"
-        columns.Add(new ColumnDefinition<Expense>
-        {
-            Name = "EndDate",
-            DisplayName = "End Date",
-            HideOnMobile = true,
-            ValueSelector = e => e.EndDate ?? DateTime.MaxValue,
-            Type = ColumnType.Date,
-            CellTemplate = e => DataTableTemplates.NullableDisplay(e.EndDate, "Ongoing", "text-muted")
         });
 
         // Next Due - custom template with badges

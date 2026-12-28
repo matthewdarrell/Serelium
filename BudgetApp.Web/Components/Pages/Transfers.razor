@@ -14,6 +14,7 @@
 
 <PageTitle>Transfers</PageTitle>
 
+<div class="sr-transfers-page">
 <div class="container-fluid">
     <div class="row">
         <div class="col-12">
@@ -30,7 +31,7 @@
                             <button type="button" class="btn btn-outline-secondary" @onclick="ToggleOverflowMenu"
                                     aria-haspopup="true" aria-expanded="@showOverflowMenu" title="More actions">
                                 <i class="bi bi-three-dots"></i>
-                                <span class="action-label">More</span>
+                                <span>More</span>
                             </button>
                             @if (showOverflowMenu)
                             {
@@ -224,6 +225,7 @@
         </div>
     </div>
 }
+</div>
 
 @code {
     private List<Transfer>? transfers;
@@ -304,9 +306,6 @@
                 "Name" => result.Where(t =>
                     t.Name.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) ||
                     (t.Description?.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) ?? false)),
-                "Flow" => result.Where(t =>
-                    $"{TransferPaymentDisplay.FromAccountName(t, accounts)} → {TransferPaymentDisplay.ToAccountName(t, accounts)}"
-                        .Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase)),
                 "Amount" => ApplyRangeFilter(result, filter, t => t.Amount),
                 "PaymentMode" => ApplyCategoricalFilter(result, filter, t => CardPaymentModeLabel(t)),
                 "FromAccount" => ApplyCategoricalFilter(result, filter, t =>
@@ -328,9 +327,6 @@
             result = sort.ColumnName switch
             {
                 "Name" => sort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.Name) : result.OrderByDescending(t => t.Name),
-                "Flow" => sort.Direction == SortDirection.Ascending
-                    ? result.OrderBy(t => TransferPaymentDisplay.FromAccountName(t, accounts)).ThenBy(t => TransferPaymentDisplay.ToAccountName(t, accounts))
-                    : result.OrderByDescending(t => TransferPaymentDisplay.FromAccountName(t, accounts)).ThenByDescending(t => TransferPaymentDisplay.ToAccountName(t, accounts)),
                 "Amount" => sort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.Amount) : result.OrderByDescending(t => t.Amount),
                 "PaymentMode" => sort.Direction == SortDirection.Ascending
                     ? result.OrderBy(t => CardPaymentModeLabel(t))
@@ -389,22 +385,6 @@
         return items;
     }
 
-    private List<string> AccountFilterOptions(bool cardsOnly, bool excludeCards = false)
-    {
-        var options = new List<string> { "" };
-        if (accounts != null)
-        {
-            var names = accounts
-                .Where(a => a.IsActive
-                    && (!cardsOnly || a is CreditCardAccount)
-                    && (!excludeCards || a is not CreditCardAccount))
-                .Select(a => a.Name)
-                .OrderBy(n => n);
-            options.AddRange(names);
-        }
-        return options;
-    }
-
     private List<ColumnDefinition<Transfer>> GetBankTransferColumns() =>
         BuildTransferColumns(cardPayments: false);
 
@@ -414,10 +394,6 @@
     private List<ColumnDefinition<Transfer>> BuildTransferColumns(bool cardPayments)
     {
         var columns = new List<ColumnDefinition<Transfer>>();
-        var fromAccounts = AccountFilterOptions(cardsOnly: false);
-        var toAccounts = cardPayments
-            ? AccountFilterOptions(cardsOnly: true)
-            : AccountFilterOptions(cardsOnly: false, excludeCards: true);
 
         columns.Add(new ColumnDefinition<Transfer>
         {
@@ -425,16 +401,7 @@
             DisplayName = "Name",
             ValueSelector = t => t.Name,
             Type = ColumnType.Text,
-            CellTemplate = t => DataTableTemplates.TextWithDescription(t.Name, t.Description)
-        });
-
-        columns.Add(new ColumnDefinition<Transfer>
-        {
-            Name = "Flow",
-            DisplayName = "From → To",
-            ValueSelector = t => $"{TransferPaymentDisplay.FromAccountName(t, accounts)} → {TransferPaymentDisplay.ToAccountName(t, accounts)}",
-            Type = ColumnType.Text,
-            CellTemplate = t => FlowTemplate(t, cardPayments)
+            CellTemplate = t => NameAndFlow(t, cardPayments)
         });
 
         if (cardPayments)
@@ -455,91 +422,7 @@
             DisplayName = "Amount",
             ValueSelector = t => t.Amount,
             Type = ColumnType.Currency,
-            CellTemplate = t => AmountTemplate(t, cardPayments)
-        });
-
-        columns.Add(new ColumnDefinition<Transfer>
-        {
-            Name = "FromAccount",
-            DisplayName = cardPayments ? "Paying Account" : "From Account",
-            HideOnMobile = true,
-            ValueSelector = t => TransferPaymentDisplay.FromAccountName(t, accounts) is var name && name != "—" ? name : "",
-            Type = ColumnType.Categorical,
-            IsGroupable = true,
-            IsEditable = true,
-            AvailableOptions = fromAccounts,
-            OnValueChanged = EventCallback.Factory.Create<(Transfer, object?)>(this, async args =>
-            {
-                var (transfer, newValue) = args;
-                var accountName = newValue?.ToString();
-                int? accountId = null;
-                if (!string.IsNullOrEmpty(accountName))
-                {
-                    accountId = accounts?.FirstOrDefault(a => a.Name == accountName)?.Id;
-                }
-                await UpdateFromAccount(transfer.Id, accountId?.ToString() ?? "");
-            })
-        });
-
-        columns.Add(new ColumnDefinition<Transfer>
-        {
-            Name = "ToAccount",
-            DisplayName = cardPayments ? "Credit Card" : "To Account",
-            HideOnMobile = !cardPayments,
-            ValueSelector = t => TransferPaymentDisplay.ToAccountName(t, accounts) is var name && name != "—" ? name : "",
-            Type = ColumnType.Categorical,
-            IsGroupable = true,
-            IsEditable = !cardPayments,
-            AvailableOptions = toAccounts,
-            CellTemplate = cardPayments
-                ? t => builder =>
-                {
-                    var name = TransferPaymentDisplay.ToAccountName(t, accounts);
-                    if (t.ToAccountId is int cardId)
-                    {
-                        builder.OpenElement(0, "a");
-                        builder.AddAttribute(1, "href", $"accounts/{cardId}");
-                        builder.AddContent(2, name);
-                        builder.CloseElement();
-                    }
-                    else
-                    {
-                        builder.AddContent(3, name);
-                    }
-                }
-                : null,
-            OnValueChanged = cardPayments
-                ? default
-                : EventCallback.Factory.Create<(Transfer, object?)>(this, async args =>
-                {
-                    var (transfer, newValue) = args;
-                    var accountName = newValue?.ToString();
-                    int? accountId = null;
-                    if (!string.IsNullOrEmpty(accountName))
-                    {
-                        accountId = accounts?.FirstOrDefault(a => a.Name == accountName)?.Id;
-                    }
-                    await UpdateToAccount(transfer.Id, accountId?.ToString() ?? "");
-                })
-        });
-
-        columns.Add(new ColumnDefinition<Transfer>
-        {
-            Name = "StartDate",
-            DisplayName = "Start Date",
-            HideOnMobile = true,
-            ValueSelector = t => t.StartDate,
-            Type = ColumnType.Date
-        });
-
-        columns.Add(new ColumnDefinition<Transfer>
-        {
-            Name = "EndDate",
-            DisplayName = "End Date",
-            HideOnMobile = true,
-            ValueSelector = t => t.EndDate ?? DateTime.MaxValue,
-            Type = ColumnType.Date,
-            CellTemplate = t => DataTableTemplates.NullableDisplay(t.EndDate, "Ongoing", "text-muted")
+            CellTemplate = t => AmountTemplate(t)
         });
 
         columns.Add(new ColumnDefinition<Transfer>
@@ -625,36 +508,48 @@
         return transfer.DynamicAmountType == "CurrentBalance" ? "Full Balance" : "Statement Balance";
     }
 
-    private RenderFragment FlowTemplate(Transfer transfer, bool cardPayment) => builder =>
+    private RenderFragment NameAndFlow(Transfer transfer, bool cardPayment) => builder =>
     {
-        builder.OpenElement(0, "span");
-        builder.AddAttribute(1, "class", "sr-flow");
-        builder.AddContent(2, TransferPaymentDisplay.FromAccountName(transfer, accounts));
-        builder.OpenElement(3, "span");
-        builder.AddAttribute(4, "class", "sr-flow-arrow");
-        builder.AddContent(5, "→");
+        builder.OpenElement(0, "div");
+        builder.OpenElement(1, "strong");
+        builder.AddContent(2, transfer.Name);
+        builder.CloseElement();
+        if (!string.IsNullOrWhiteSpace(transfer.Description))
+        {
+            builder.OpenElement(3, "div");
+            builder.AddAttribute(4, "class", "text-muted small");
+            builder.AddContent(5, transfer.Description);
+            builder.CloseElement();
+        }
+        builder.OpenElement(6, "div");
+        builder.AddAttribute(7, "class", "sr-flow");
+        builder.AddContent(8, TransferPaymentDisplay.FromAccountName(transfer, accounts));
+        builder.OpenElement(9, "span");
+        builder.AddAttribute(10, "class", "sr-flow-arrow");
+        builder.AddContent(11, "→");
         builder.CloseElement();
         var toName = TransferPaymentDisplay.ToAccountName(transfer, accounts);
         if (cardPayment && transfer.ToAccountId is int cardId)
         {
-            builder.OpenElement(6, "a");
-            builder.AddAttribute(7, "href", $"accounts/{cardId}");
-            builder.AddContent(8, toName);
+            builder.OpenElement(12, "a");
+            builder.AddAttribute(13, "href", $"accounts/{cardId}");
+            builder.AddContent(14, toName);
             builder.CloseElement();
         }
         else
         {
-            builder.AddContent(9, toName);
+            builder.AddContent(15, toName);
         }
+        builder.CloseElement();
         builder.CloseElement();
     };
 
-    private static RenderFragment AmountTemplate(Transfer transfer, bool cardPayments) => builder =>
+    private static RenderFragment AmountTemplate(Transfer transfer) => builder =>
     {
         builder.OpenElement(0, "span");
         builder.AddAttribute(1, "class", "sr-amount sr-currency");
         if (transfer.UseDynamicAmount)
-            builder.AddContent(2, cardPayments ? "Dynamic" : TransferPaymentDisplay.PaymentModeLabel(transfer));
+            builder.AddContent(2, "—");
         else
             builder.AddContent(3, transfer.Amount.ToString("C"));
         builder.CloseElement();
@@ -760,10 +655,7 @@
                     </div>
                 </WriteGate>
             </div>
-            @if (!transfer.UseDynamicAmount)
-            {
-                <div class="entity-card-amount sr-amount">@transfer.Amount.ToString("C")</div>
-            }
+            <div class="entity-card-amount sr-amount">@(transfer.UseDynamicAmount ? "—" : transfer.Amount.ToString("C"))</div>
         </div>
     };
 
@@ -947,55 +839,6 @@
         catch (Exception ex)
         {
             Console.WriteLine($"Error deleting transfer: {ex.Message}");
-        }
-    }
-
-    private async Task UpdateFromAccount(int transferId, string? accountIdString)
-    {
-        try
-        {
-            var transfer = transfers?.FirstOrDefault(t => t.Id == transferId);
-            if (transfer == null) return;
-
-            int? accountId = null;
-            if (!string.IsNullOrEmpty(accountIdString) && int.TryParse(accountIdString, out var parsedId))
-            {
-                accountId = parsedId;
-            }
-
-            transfer.FromAccountId = accountId;
-            await TransferService.UpdateTransferAsync(transfer);
-            await LoadData();
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Error updating from account: {ex.Message}");
-        }
-    }
-
-    private async Task UpdateToAccount(int transferId, string? accountIdString)
-    {
-        try
-        {
-            var transfer = transfers?.FirstOrDefault(t => t.Id == transferId);
-            if (transfer == null) return;
-
-            int? accountId = null;
-            if (!string.IsNullOrEmpty(accountIdString) && int.TryParse(accountIdString, out var parsedId))
-            {
-                accountId = parsedId;
-            }
-
-            pageErrorMessage = null;
-            transfer.ToAccountId = accountId;
-            await TransferService.UpdateTransferAsync(transfer);
-            await LoadData();
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Error updating to account: {ex.Message}");
-            pageErrorMessage = $"Could not change the To account: {ex.Message}";
-            await LoadData();
         }
     }
 

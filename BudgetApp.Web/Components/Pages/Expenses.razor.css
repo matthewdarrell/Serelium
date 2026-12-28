@@ -16,6 +16,24 @@
     padding: 0;
 }
 
+.sr-mobile-list {
+    padding: 0.75rem;
+}
+
+::deep .table > :not(caption) > * > * {
+    padding: 0.55rem 0.55rem;
+}
+
+::deep .form-select-sm {
+    min-width: 7.5rem;
+    max-width: 10rem;
+}
+
+::deep .btn-group .btn {
+    padding-left: 0.4rem;
+    padding-right: 0.4rem;
+}
+
 .sr-overflow {
     position: relative;
 }

@@ -69,15 +69,53 @@
 
 .sr-flow,
 ::deep .sr-flow {
-    display: inline-flex;
+    display: flex;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: 0.4rem;
+    gap: 0.35rem;
+    margin-top: 0.2rem;
+    color: var(--sr-text-secondary);
+    font-size: 0.8rem;
     min-width: 0;
+    white-space: nowrap;
 }
 
 .sr-flow-arrow,
 ::deep .sr-flow-arrow {
     color: var(--sr-text-muted);
+}
+
+::deep .sr-flow a {
+    color: var(--sr-accent-hover);
+    text-decoration: none;
+}
+
+::deep .sr-badge {
+    white-space: nowrap;
+}
+
+::deep .modal .card.bg-light {
+    background: var(--sr-bg-elevated) !important;
+    color: var(--sr-text-primary) !important;
+    border: 1px solid var(--sr-border);
+}
+
+::deep .modal .card.bg-light .form-check-label,
+::deep .modal .card.bg-light .form-label {
+    color: var(--sr-text-primary) !important;
+}
+
+::deep .modal .card.bg-light .form-text {
+    color: var(--sr-text-secondary) !important;
+}
+
+::deep .table > :not(caption) > * > * {
+    padding: 0.55rem 0.55rem;
+}
+
+::deep .form-select-sm {
+    min-width: 7.5rem;
+    max-width: 10rem;
 }
 
 .sr-overflow {
