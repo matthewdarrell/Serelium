@@ -138,7 +138,7 @@
 
                         <div class="mb-3">
                             <label class="form-label">Account Name</label>
-                            <InputText class="form-control" @bind-Value="editingAccountName" placeholder="Enter account name" />
+                            <input class="form-control" @bind="editingAccountName" @bind:event="oninput" placeholder="Enter account name" />
                         </div>
 
                         <div class="mb-3">

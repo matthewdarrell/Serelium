@@ -75,9 +75,6 @@
                         </th>
                         <th>Payment Account</th>
                         <th>Payoff Info</th>
-                        <th class="sr-sort" @onclick='() => SortBy("Status")'>
-                            Status <i class="bi @GetSortIcon("Status")"></i>
-                        </th>
                         <th></th>
                     </tr>
                 </thead>
@@ -86,15 +83,18 @@
                     {
                         <tr>
                             <td>
-                                <div class="sr-loan-name">@loan.Name</div>
+                                <div class="sr-loan-name">
+                                    @loan.Name
+                                    <SrStatusBadge Text="@(loan.IsActive ? "Active" : "Inactive")" Tone="@(loan.IsActive ? "positive" : "neutral")" />
+                                </div>
                                 @if (!string.IsNullOrEmpty(loan.Description))
                                 {
                                     <div class="sr-loan-sub">@loan.Description</div>
                                 }
+                                <div class="sr-loan-sub">@BalanceLine(loan)</div>
                             </td>
                             <td class="sr-amount">
                                 @loan.LoanBalance.ToString("C")
-                                <div class="sr-loan-sub sr-loan-balance-line">@BalanceLine(loan)</div>
                             </td>
                             <td class="sr-amount">@loan.MonthlyPayment.ToString("C")</td>
                             <td class="sr-amount">
@@ -151,9 +151,6 @@
                                 {
                                     <span class="text-muted">Calculating...</span>
                                 }
-                            </td>
-                            <td>
-                                <SrStatusBadge Text="@(loan.IsActive ? "Active" : "Inactive")" Tone="@(loan.IsActive ? "positive" : "neutral")" />
                             </td>
                             <td>
                                 <div class="sr-loan-actions">

@@ -30,26 +30,29 @@
     min-width: 7.5rem;
 }
 
-.sr-loan-table td.sr-amount .sr-loan-balance-line,
 .sr-loan-sub {
     white-space: normal;
-    max-width: 14rem;
+    max-width: 16rem;
 }
 
 .sr-loan-payoff {
     white-space: nowrap;
 }
 
-.sr-loan-table th:last-child,
-.sr-loan-table td:last-child {
-    position: sticky;
-    right: 0;
-    background: var(--sr-bg-surface);
-    box-shadow: -8px 0 8px -8px rgba(0, 0, 0, 0.45);
+.sr-loan-payoff {
+    min-width: 6.5rem;
 }
 
-.sr-loan-table tbody tr:hover td:last-child {
-    background: var(--sr-bg-elevated);
+@media (max-width: 1500px) {
+    .sr-loan-actions .action-label {
+        display: none;
+    }
+
+    .sr-loan-table th,
+    .sr-loan-table td {
+        padding-left: 0.55rem;
+        padding-right: 0.55rem;
+    }
 }
 
 .sr-sort {
@@ -58,7 +61,12 @@
 }
 
 .sr-loan-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
     font-weight: 600;
+    white-space: nowrap;
 }
 
 .sr-loan-sub {
