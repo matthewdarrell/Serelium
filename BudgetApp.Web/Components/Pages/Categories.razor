@@ -9,21 +9,21 @@
 
 <PageTitle>Categories</PageTitle>
 
-<div class="container-fluid">
-    <div class="page-header">
-        <h1>Categories</h1>
-        <div class="page-header-actions">
+<div class="container-fluid categories-page">
+    <SrPageHeader Title="Categories"
+                  Subtitle="Group expenses and income so analysis and recurring items stay organized.">
+        <Actions>
             <WriteGate>
                 <button class="btn btn-primary" @onclick="ShowAddCategoryModal">
-                    <i class="bi bi-plus-circle"></i> Add Category
+                    Add Category
                 </button>
             </WriteGate>
-        </div>
-    </div>
+        </Actions>
+    </SrPageHeader>
 
     @if (categories == null)
     {
-        <div class="text-center">
+        <div class="text-center py-5">
             <div class="spinner-border" role="status">
                 <span class="visually-hidden">Loading...</span>
             </div>
@@ -31,65 +31,110 @@
     }
     else
     {
-        <div class="row">
-            @foreach (var type in Enum.GetValues<CategoryType>())
+        <section class="category-group">
+            <div class="category-group-head">
+                <h2>Expense Categories</h2>
+                <span>@ExpenseCategories.Count</span>
+            </div>
+            @if (!ExpenseCategories.Any())
             {
-                var typeCategories = categories.Where(c => c.Type == type).ToList();
-
-                <div class="col-md-6 mb-4">
-                    <div class="card">
-                        <div class="card-header bg-primary text-white">
-                            <h5 class="mb-0">@type (@typeCategories.Count)</h5>
-                        </div>
-                        <div class="card-body">
-                            @if (!typeCategories.Any())
-                            {
-                                <p class="text-muted">No categories in this type</p>
-                            }
-                            else
-                            {
-                                <div class="list-group">
-                                    @foreach (var category in typeCategories.OrderBy(c => c.Name))
-                                    {
-                                        <div class="list-group-item d-flex justify-content-between align-items-center">
-                                            <div class="d-flex align-items-center flex-grow-1">
-                                                @if (!string.IsNullOrEmpty(category.Color))
-                                                {
-                                                    <span class="badge me-2" style="background-color: @category.Color; width: 20px; height: 20px;">&nbsp;</span>
-                                                }
-                                                <div>
-                                                    <strong>@category.Name</strong>
-                                                    @if (!string.IsNullOrEmpty(category.Description))
-                                                    {
-                                                        <br />
-                                                        <small class="text-muted">@category.Description</small>
-                                                    }
-                                                </div>
-                                            </div>
-                                            <div class="btn-group">
-                                                <button class="btn btn-sm btn-outline-primary" @onclick="() => ShowEditCategoryModal(category)">
-                                                    <i class="bi bi-pencil"></i>
-                                                </button>
-                                                <button class="btn btn-sm btn-outline-danger" @onclick="() => ShowDeleteModal(category)">
-                                                    <i class="bi bi-trash"></i>
-                                                </button>
-                                            </div>
-                                        </div>
-                                    }
+                <p class="category-empty">No expense categories yet.</p>
+            }
+            else
+            {
+                <div class="category-list">
+                    @foreach (var category in ExpenseCategories)
+                    {
+                        <div class="category-row">
+                            <div class="category-row-main">
+                                <span class="sr-color-dot" style="background-color: @DotColor(category);"></span>
+                                <div>
+                                    <div class="category-row-title">
+                                        <strong>@category.Name</strong>
+                                        @if (!category.IsActive)
+                                        {
+                                            <SrStatusBadge Text="Inactive" Tone="neutral" />
+                                        }
+                                    </div>
+                                    <div class="category-row-meta">
+                                        <span>@category.Type</span>
+                                        <span>@UsageLabel(category.Id)</span>
+                                        @if (!string.IsNullOrEmpty(category.Description))
+                                        {
+                                            <span>@category.Description</span>
+                                        }
+                                    </div>
                                 </div>
-                            }
+                            </div>
+                            <div class="category-row-actions">
+                                <button class="btn btn-sm btn-outline-secondary" title="Edit" @onclick="() => ShowEditCategoryModal(category)">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                                <button class="btn btn-sm sr-btn-danger-ghost" title="Delete" @onclick="() => ShowDeleteModal(category)">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </div>
                         </div>
-                    </div>
+                    }
                 </div>
             }
-        </div>
+        </section>
+
+        <section class="category-group">
+            <div class="category-group-head">
+                <h2>Income Categories</h2>
+                <span>@IncomeCategories.Count</span>
+            </div>
+            @if (!IncomeCategories.Any())
+            {
+                <p class="category-empty">No income categories yet.</p>
+            }
+            else
+            {
+                <div class="category-list">
+                    @foreach (var category in IncomeCategories)
+                    {
+                        <div class="category-row">
+                            <div class="category-row-main">
+                                <span class="sr-color-dot" style="background-color: @DotColor(category);"></span>
+                                <div>
+                                    <div class="category-row-title">
+                                        <strong>@category.Name</strong>
+                                        @if (!category.IsActive)
+                                        {
+                                            <SrStatusBadge Text="Inactive" Tone="neutral" />
+                                        }
+                                    </div>
+                                    <div class="category-row-meta">
+                                        <span>@category.Type</span>
+                                        <span>@UsageLabel(category.Id)</span>
+                                        @if (!string.IsNullOrEmpty(category.Description))
+                                        {
+                                            <span>@category.Description</span>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="category-row-actions">
+                                <button class="btn btn-sm btn-outline-secondary" title="Edit" @onclick="() => ShowEditCategoryModal(category)">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                                <button class="btn btn-sm sr-btn-danger-ghost" title="Delete" @onclick="() => ShowDeleteModal(category)">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </section>
     }
 </div>
 
 @* Add/Edit Category Modal *@
 @if (showCategoryModal && editingCategory != null)
 {
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+    <div class="modal fade show d-block" tabindex="-1">
         <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
@@ -149,7 +194,7 @@
 @* Delete Confirmation Modal *@
 @if (showDeleteModal && deletingCategory != null)
 {
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+    <div class="modal fade show d-block" tabindex="-1">
         <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
@@ -178,6 +223,7 @@
 
 @code {
     private List<Category>? categories;
+    private Dictionary<int, int> usageCounts = new();
 
     // Modal states
     private bool showCategoryModal = false;
@@ -188,6 +234,14 @@
     private Category? deletingCategory;
     private int categoryUsageCount = 0;
 
+    private List<Category> ExpenseCategories =>
+        categories?.Where(c => c.Type != CategoryType.Income).OrderBy(c => c.Type).ThenBy(c => c.Name).ToList()
+        ?? new List<Category>();
+
+    private List<Category> IncomeCategories =>
+        categories?.Where(c => c.Type == CategoryType.Income).OrderBy(c => c.Name).ToList()
+        ?? new List<Category>();
+
     protected override async Task OnInitializedAsync()
     {
         await LoadData();
@@ -196,7 +250,23 @@
     private async Task LoadData()
     {
         categories = (await CategoryService.GetAllCategoriesAsync()).ToList();
+        usageCounts = new Dictionary<int, int>();
+        foreach (var category in categories)
+        {
+            usageCounts[category.Id] = await CategoryService.GetUsageCountAsync(category.Id);
+        }
     }
+
+    private string UsageLabel(int categoryId)
+    {
+        if (!usageCounts.TryGetValue(categoryId, out var count))
+            return "Usage unknown";
+
+        return count == 1 ? "1 item" : $"{count} items";
+    }
+
+    private static string DotColor(Category category) =>
+        string.IsNullOrWhiteSpace(category.Color) ? "var(--sr-text-muted)" : category.Color;
 
     private void ShowAddCategoryModal()
     {

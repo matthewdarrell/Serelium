@@ -6,227 +6,172 @@
 @inject IBudgetAnalysisService BudgetAnalysisService
 @rendermode InteractiveServer
 
-<PageTitle>Budget Analysis</PageTitle>
+<PageTitle>Analysis</PageTitle>
 
-<div class="container-fluid">
-    <div class="row">
-        <div class="col-12">
-            <h1 class="mb-4">Budget Analysis</h1>
+<div class="container-fluid analysis-page">
+    <SrPageHeader Title="Analysis"
+                  Subtitle="Expected monthly amounts from active recurring items, including loan and debt obligations, normalized to a forward monthly cadence." />
 
-            <!-- Search Box -->
-            <div class="row mb-3">
-                <div class="col-md-6">
-                    <div class="input-group">
-                        <span class="input-group-text">
-                            <i class="bi bi-search"></i>
-                        </span>
-                        <input type="text"
-                               class="form-control"
-                               placeholder="Search by name or description..."
-                               @bind="searchText"
-                               @bind:event="oninput" />
-                        @if (!string.IsNullOrWhiteSpace(searchText))
-                        {
-                            <button class="btn btn-outline-secondary" type="button" @onclick="ClearSearch">
-                                <i class="bi bi-x"></i>
-                            </button>
-                        }
-                    </div>
-                </div>
-            </div>
-
-            @if (analysis == null)
+    <div class="analysis-search">
+        <div class="input-group">
+            <span class="input-group-text">
+                <i class="bi bi-search"></i>
+            </span>
+            <input type="text"
+                   class="form-control"
+                   placeholder="Search by name or description..."
+                   @bind="searchText"
+                   @bind:event="oninput" />
+            @if (!string.IsNullOrWhiteSpace(searchText))
             {
-                <div class="text-center">
-                    <div class="spinner-border" role="status">
-                        <span class="visually-hidden">Loading...</span>
-                    </div>
-                </div>
-            }
-            else
-            {
-                <!-- Total Monthly Income Card -->
-                <div class="row mb-4">
-                    <div class="col-md-4">
-                        <div class="card bg-success text-white">
-                            <div class="card-body">
-                                <h5 class="card-title">Total Monthly Income</h5>
-                                <h2 class="mb-0">@analysis.TotalMonthlyIncome.ToString("C")</h2>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="card bg-primary text-white">
-                            <div class="card-body">
-                                <h5 class="card-title">Total Allocated</h5>
-                                <h2 class="mb-0">@analysis.TotalMonthlyAllocated.ToString("C")</h2>
-                                <small>@analysis.TotalPercentageAllocated.ToString("F1")% of income</small>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="card @(analysis.RemainingIncome >= 0 ? "bg-info" : "bg-danger") text-white">
-                            <div class="card-body">
-                                <h5 class="card-title">Remaining</h5>
-                                <h2 class="mb-0">@analysis.RemainingIncome.ToString("C")</h2>
-                                <small>@((analysis.TotalMonthlyIncome > 0 ? (analysis.RemainingIncome / analysis.TotalMonthlyIncome * 100) : 0).ToString("F1"))% unallocated</small>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Category Type Sections -->
-                @foreach (var section in analysis.Sections)
-                {
-                    <div class="card mb-3">
-                        <div class="card-header @GetSectionHeaderClass(section.Type)"
-                             @onclick="() => ToggleSection(section.Type)"
-                             style="cursor: pointer;">
-                            <div class="d-flex justify-content-between align-items-center">
-                                <div>
-                                    <i class="bi @(expandedSections.Contains(section.Type) ? "bi-chevron-down" : "bi-chevron-right")"></i>
-                                    <strong>@(section.TypeName)</strong>
-                                </div>
-                                <div>
-                                    <span class="badge bg-secondary-subtle text-body me-2">@(section.SectionTotal.ToString("C"))/mo</span>
-                                    @if (section.PercentageOfIncome.HasValue)
-                                    {
-                                        <span class="badge bg-secondary-subtle text-body">@(section.PercentageOfIncome.Value.ToString("F1"))%</span>
-                                    }
-                                </div>
-                            </div>
-                        </div>
-
-                        @if (expandedSections.Contains(section.Type))
-                        {
-                            <div class="card-body">
-                                @if (!section.Categories.Any())
-                                {
-                                    <p class="text-muted mb-0">No items in this category type</p>
-                                }
-                                else
-                                {
-                                    @foreach (var category in section.Categories)
-                                    {
-                                        <!-- Category Subsection -->
-                                        <div class="mb-3">
-                                            <div class="d-flex justify-content-between align-items-center p-2 bg-light rounded"
-                                                 @onclick="() => ToggleCategory(category.CategoryId)"
-                                                 style="cursor: pointer;">
-                                                <div class="d-flex align-items-center">
-                                                    <i class="bi @(expandedCategories.Contains(category.CategoryId) ? "bi-chevron-down" : "bi-chevron-right") me-2"></i>
-                                                    @if (!string.IsNullOrEmpty(category.CategoryColor))
-                                                    {
-                                                        <span class="badge me-2" style="background-color: @category.CategoryColor; width: 15px; height: 15px;">&nbsp;</span>
-                                                    }
-                                                    <strong>@category.CategoryName</strong>
-                                                    <span class="text-muted ms-2">(@category.Items.Count items)</span>
-                                                </div>
-                                                <div>
-                                                    <span class="badge bg-secondary me-2">@category.CategoryTotal.ToString("C")/mo</span>
-                                                    @if (category.PercentageOfIncome.HasValue)
-                                                    {
-                                                        <span class="badge bg-secondary-subtle text-body">@category.PercentageOfIncome.Value.ToString("F1")%</span>
-                                                    }
-                                                </div>
-                                            </div>
-
-                                            @if (expandedCategories.Contains(category.CategoryId))
-                                            {
-                                                <!-- Individual Items -->
-                                                <div class="mt-2 ms-4">
-                                                    @foreach (var item in GetFilteredItems(category.Items))
-                                                    {
-                                                        <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
-                                                            <div>
-                                                                <div>@item.Name</div>
-                                                                @if (!string.IsNullOrEmpty(item.Description))
-                                                                {
-                                                                    <small class="text-muted">@item.Description</small>
-                                                                }
-                                                            </div>
-                                                            <div class="text-end">
-                                                                <div>
-                                                                    <strong>@item.MonthlyAmount.ToString("C")/mo</strong>
-                                                                    @if (item.PercentageOfIncome.HasValue)
-                                                                    {
-                                                                        <span class="badge bg-secondary-subtle text-body ms-2">@item.PercentageOfIncome.Value.ToString("F1")%</span>
-                                                                    }
-                                                                </div>
-                                                                @if (!string.IsNullOrEmpty(item.OriginalFrequency) &&
-                                                                     (item.OriginalFrequency.ToLower() != "monthly" || (item.FrequencyInterval ?? 1) > 1))
-                                                                {
-                                                                    <small class="text-muted">
-                                                                        (@item.OriginalAmount.ToString("C") · @FrequencyDisplay.Describe(item.OriginalFrequency, item.FrequencyInterval))
-                                                                    </small>
-                                                                }
-                                                            </div>
-                                                        </div>
-                                                    }
-                                                </div>
-                                            }
-                                        </div>
-                                    }
-                                }
-                            </div>
-                        }
-                    </div>
-                }
-
-                <!-- Summary Card -->
-                <div class="card border-primary">
-                    <div class="card-header bg-primary text-white">
-                        <h5 class="mb-0">Summary</h5>
-                    </div>
-                    <div class="card-body">
-                        <div class="row">
-                            <div class="col-md-6">
-                                <table class="table table-sm">
-                                    <tbody>
-                                        <tr>
-                                            <td><strong>Total Monthly Income:</strong></td>
-                                            <td class="text-end text-success">@analysis.TotalMonthlyIncome.ToString("C")</td>
-                                        </tr>
-                                        <tr>
-                                            <td><strong>Total Allocated:</strong></td>
-                                            <td class="text-end text-primary">@analysis.TotalMonthlyAllocated.ToString("C")</td>
-                                        </tr>
-                                        <tr class="@(analysis.RemainingIncome >= 0 ? "" : "table-danger")">
-                                            <td><strong>Remaining:</strong></td>
-                                            <td class="text-end"><strong>@analysis.RemainingIncome.ToString("C")</strong></td>
-                                        </tr>
-                                    </tbody>
-                                </table>
-                            </div>
-                            <div class="col-md-6">
-                                @if (analysis.RemainingIncome < 0)
-                                {
-                                    <div class="alert alert-danger mb-0">
-                                        <i class="bi bi-exclamation-triangle"></i>
-                                        <strong>Over Budget!</strong> You are allocating more than your income.
-                                    </div>
-                                }
-                                else if (analysis.RemainingIncome > analysis.TotalMonthlyIncome * 0.2m)
-                                {
-                                    <div class="alert alert-warning mb-0">
-                                        <i class="bi bi-info-circle"></i>
-                                        You have significant unallocated income. Consider allocating to savings or investing.
-                                    </div>
-                                }
-                                else
-                                {
-                                    <div class="alert alert-success mb-0">
-                                        <i class="bi bi-check-circle"></i>
-                                        Your budget looks balanced!
-                                    </div>
-                                }
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                <button class="btn btn-outline-secondary" type="button" @onclick="ClearSearch">
+                    <i class="bi bi-x"></i>
+                </button>
             }
         </div>
     </div>
+
+    @if (analysis == null)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="sr-kpi-strip">
+            <SrKpiCard Label="Monthly Income"
+                       Value="@analysis.TotalMonthlyIncome.ToString("C")"
+                       Detail="Active income, normalized monthly" />
+            <SrKpiCard Label="Fixed & Debt Obligations"
+                       Value="@FixedAndDebtTotal.ToString("C")"
+                       Detail="@PercentDetail(FixedAndDebtTotal)" />
+            <SrKpiCard Label="Flexible Spend"
+                       Value="@FlexibleTotal.ToString("C")"
+                       Detail="@PercentDetail(FlexibleTotal)" />
+            <SrKpiCard Label="@(analysis.RemainingIncome < 0 ? "Net Monthly" : "Unallocated")"
+                       Value="@analysis.RemainingIncome.ToString("C")"
+                       Detail="@UnallocatedDetail"
+                       Tone="@(analysis.RemainingIncome < 0 ? "danger" : analysis.RemainingIncome > 0 ? "positive" : null)" />
+        </div>
+
+        <section class="analysis-allocation card">
+            <div class="card-body">
+                <div class="analysis-allocation-head">
+                    <h2>Income allocation</h2>
+                    <span class="sr-num">@analysis.TotalPercentageAllocated.ToString("F1")% allocated</span>
+                </div>
+                <div class="analysis-bar" role="img" aria-label="How monthly income is allocated">
+                    @foreach (var segment in AllocationSegments)
+                    {
+                        <div class="analysis-bar-segment"
+                             style="width: @segment.WidthCss; background-color: @segment.Color;"
+                             title="@segment.Label: @segment.Amount.ToString("C")"></div>
+                    }
+                </div>
+                <ul class="analysis-legend">
+                    @foreach (var segment in AllocationSegments)
+                    {
+                        <li>
+                            <span class="sr-color-dot" style="background-color: @segment.Color;"></span>
+                            <span>@segment.Label</span>
+                            <span class="sr-num">@segment.Amount.ToString("C")</span>
+                        </li>
+                    }
+                </ul>
+            </div>
+        </section>
+
+        <section class="analysis-breakdown card">
+            <div class="card-body p-0">
+                <div class="analysis-breakdown-head">
+                    <h2>Category breakdown</h2>
+                </div>
+                <div class="table-responsive">
+                    <table class="table analysis-table">
+                        <thead>
+                            <tr>
+                                <th>Category</th>
+                                <th class="sr-amount">Monthly</th>
+                                <th class="sr-amount hide-mobile">% of income</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var typeSection in analysis.Sections)
+                            {
+                                var sectionOpen = expandedSections.Contains(typeSection.Type);
+                                <tr class="analysis-section-row" @onclick="() => ToggleSection(typeSection.Type)">
+                                    <td>
+                                        <i class="bi @(sectionOpen ? "bi-chevron-down" : "bi-chevron-right")"></i>
+                                        <span class="sr-color-dot" style="background-color: @SectionColor(typeSection.Type);"></span>
+                                        <strong>@typeSection.TypeName</strong>
+                                    </td>
+                                    <td class="sr-amount">@typeSection.SectionTotal.ToString("C")</td>
+                                    <td class="sr-amount hide-mobile">@FormatPercent(typeSection.PercentageOfIncome)</td>
+                                </tr>
+
+                                @if (sectionOpen)
+                                {
+                                    @if (!typeSection.Categories.Any())
+                                    {
+                                        <tr class="analysis-empty-row">
+                                            <td colspan="3">No items in this category type</td>
+                                        </tr>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var category in VisibleCategories(typeSection))
+                                        {
+                                            var categoryOpen = IsCategoryExpanded(category);
+                                            <tr class="analysis-category-row" @onclick="() => ToggleCategory(category.CategoryId)">
+                                                <td>
+                                                    <span class="analysis-indent">
+                                                        <i class="bi @(categoryOpen ? "bi-chevron-down" : "bi-chevron-right")"></i>
+                                                        <span class="sr-color-dot" style="background-color: @CategoryDotColor(category);"></span>
+                                                        <span>@category.CategoryName</span>
+                                                        <span class="analysis-meta">@ItemCountLabel(category.Items.Count)</span>
+                                                    </span>
+                                                </td>
+                                                <td class="sr-amount">@category.CategoryTotal.ToString("C")</td>
+                                                <td class="sr-amount hide-mobile">@FormatPercent(category.PercentageOfIncome)</td>
+                                            </tr>
+
+                                            @if (categoryOpen)
+                                            {
+                                                @foreach (var item in GetFilteredItems(category.Items))
+                                                {
+                                                    <tr class="analysis-item-row">
+                                                        <td>
+                                                            <div class="analysis-item">
+                                                                <div>@item.Name</div>
+                                                                @if (!string.IsNullOrEmpty(item.Description))
+                                                                {
+                                                                    <small>@item.Description</small>
+                                                                }
+                                                                @if (!string.IsNullOrEmpty(item.OriginalFrequency) &&
+                                                                     (item.OriginalFrequency.ToLower() != "monthly" || (item.FrequencyInterval ?? 1) > 1))
+                                                                {
+                                                                    <small>@item.OriginalAmount.ToString("C") · @FrequencyDisplay.Describe(item.OriginalFrequency, item.FrequencyInterval)</small>
+                                                                }
+                                                            </div>
+                                                        </td>
+                                                        <td class="sr-amount">@item.MonthlyAmount.ToString("C")</td>
+                                                        <td class="sr-amount hide-mobile">@FormatPercent(item.PercentageOfIncome)</td>
+                                                    </tr>
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    }
 </div>
 
 @code {
@@ -234,6 +179,56 @@
     private HashSet<CategoryType> expandedSections = new();
     private HashSet<int> expandedCategories = new();
     private string searchText = string.Empty;
+
+    private decimal FixedAndDebtTotal => SectionTotal(CategoryType.Fixed);
+    private decimal FlexibleTotal => SectionTotal(CategoryType.Flexible);
+
+    private string UnallocatedDetail
+    {
+        get
+        {
+            if (analysis == null || analysis.TotalMonthlyIncome <= 0)
+                return "After fixed, flexible, savings, and investing";
+
+            var pct = analysis.RemainingIncome / analysis.TotalMonthlyIncome * 100;
+            return $"{pct:F1}% of income after all allocations";
+        }
+    }
+
+    private IReadOnlyList<AllocationSegment> AllocationSegments
+    {
+        get
+        {
+            if (analysis == null)
+                return Array.Empty<AllocationSegment>();
+
+            var segments = new List<AllocationSegment>();
+            foreach (var section in analysis.Sections.Where(s => s.Type != CategoryType.Income && s.SectionTotal > 0))
+            {
+                segments.Add(new AllocationSegment(section.TypeName, section.SectionTotal, SectionColor(section.Type)));
+            }
+
+            if (analysis.RemainingIncome > 0)
+            {
+                segments.Add(new AllocationSegment("Unallocated", analysis.RemainingIncome, "var(--sr-positive)"));
+            }
+
+            var allocated = segments.Sum(s => s.Amount);
+            var basis = analysis.RemainingIncome < 0 || analysis.TotalMonthlyIncome <= 0
+                ? allocated
+                : analysis.TotalMonthlyIncome;
+
+            if (basis <= 0)
+                return segments;
+
+            foreach (var segment in segments)
+            {
+                segment.WidthPercent = Math.Max(0, segment.Amount / basis * 100);
+            }
+
+            return segments;
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -279,6 +274,24 @@
             .OrderBy(i => i.Name);
     }
 
+    private IEnumerable<CategoryGroupDto> VisibleCategories(CategoryTypeSectionDto section)
+    {
+        if (string.IsNullOrWhiteSpace(searchText))
+            return section.Categories;
+
+        return section.Categories.Where(c =>
+            (c.CategoryName?.Contains(searchText.Trim(), StringComparison.OrdinalIgnoreCase) ?? false) ||
+            GetFilteredItems(c.Items).Any());
+    }
+
+    private bool IsCategoryExpanded(CategoryGroupDto category)
+    {
+        if (expandedCategories.Contains(category.CategoryId))
+            return true;
+
+        return !string.IsNullOrWhiteSpace(searchText) && GetFilteredItems(category.Items).Any();
+    }
+
     private void ToggleSection(CategoryType type)
     {
         if (expandedSections.Contains(type))
@@ -295,17 +308,50 @@
             expandedCategories.Add(categoryId);
     }
 
-    private string GetSectionHeaderClass(CategoryType type)
+    private decimal SectionTotal(CategoryType type) =>
+        analysis?.Sections.FirstOrDefault(s => s.Type == type)?.SectionTotal ?? 0m;
+
+    private string PercentDetail(decimal amount)
     {
-        return type switch
+        if (analysis == null || analysis.TotalMonthlyIncome <= 0)
+            return "Share of monthly income";
+
+        return $"{(amount / analysis.TotalMonthlyIncome * 100):F1}% of income";
+    }
+
+    private static string FormatPercent(decimal? value) =>
+        value.HasValue ? $"{value.Value:F1}%" : "—";
+
+    private static string ItemCountLabel(int count) =>
+        count == 1 ? "1 item" : $"{count} items";
+
+    private static string CategoryDotColor(CategoryGroupDto category) =>
+        string.IsNullOrWhiteSpace(category.CategoryColor) ? "var(--sr-text-muted)" : category.CategoryColor;
+
+    private static string SectionColor(CategoryType type) => type switch
+    {
+        CategoryType.Income => "var(--sr-positive)",
+        CategoryType.Fixed => "rgba(229, 83, 83, 0.78)",
+        CategoryType.Flexible => "rgba(229, 169, 59, 0.78)",
+        CategoryType.Savings => "rgba(79, 163, 227, 0.78)",
+        CategoryType.Investing => "rgba(94, 114, 235, 0.78)",
+        CategoryType.Exempt => "rgba(160, 169, 189, 0.55)",
+        _ => "var(--sr-text-muted)"
+    };
+
+    private sealed class AllocationSegment
+    {
+        public AllocationSegment(string label, decimal amount, string color)
         {
-            CategoryType.Income => "bg-success text-white",
-            CategoryType.Fixed => "bg-danger text-white",
-            CategoryType.Flexible => "bg-warning",
-            CategoryType.Savings => "bg-info text-white",
-            CategoryType.Investing => "bg-primary text-white",
-            CategoryType.Exempt => "bg-secondary text-white",
-            _ => "bg-light"
-        };
+            Label = label;
+            Amount = amount;
+            Color = color;
+        }
+
+        public string Label { get; }
+        public decimal Amount { get; }
+        public string Color { get; }
+        public decimal WidthPercent { get; set; }
+        public string WidthCss => WidthPercent.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "%";
     }
 }
