@@ -1,204 +1,238 @@
 @page "/"
 @using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Common
 @using BudgetApp.Core.Entities
 @using Microsoft.JSInterop
 @inject IAccountService AccountService
+@inject IProjectionService ProjectionService
+@inject ITransactionMatchService MatchService
 @inject IImportExportService ImportExportService
 @inject IJSRuntime JSRuntime
 @inject NavigationManager Navigation
 @rendermode InteractiveServer
 
-<PageTitle>Budget Dashboard</PageTitle>
+<PageTitle>Dashboard</PageTitle>
 
 <div class="container-fluid">
-    <div class="row">
-        <div class="col-12">
-            <div class="page-header">
-                <h1>Dashboard</h1>
-                <div class="page-header-actions">
-                    <WriteGate>
-                        <button class="btn btn-outline-primary" @onclick="ShowImportModal">
-                            <i class="bi bi-upload"></i> Import
-                        </button>
-                    </WriteGate>
-                    <button class="btn btn-primary" @onclick="ExportData">
-                        <i class="bi bi-download"></i> Export
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
+    <SrPageHeader Title="Dashboard" Subtitle="Cash-flow safety, balances, and the next week of activity.">
+        <Actions>
+            <a class="btn btn-outline-secondary" href="accounts">Accounts</a>
+            <a class="btn btn-outline-secondary" href="all-projections">Projections</a>
+            <button class="btn btn-primary" @onclick="ExportData">
+                <i class="bi bi-download"></i> Export
+            </button>
+        </Actions>
+    </SrPageHeader>
 
-    <div class="row mb-4">
-        <div class="col-md-6">
-            <div class="card bg-primary text-white">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between">
-                        <div>
-                            <h4 class="card-title">Total Balance</h4>
-                            <h2 class="mb-0">@totalBalance.ToString("C")</h2>
-                        </div>
-                        <div class="align-self-center">
-                            <i class="bi bi-wallet2 fs-1"></i>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6">
-            <div class="card bg-success text-white">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between">
-                        <div>
-                            <h4 class="card-title">Active Accounts</h4>
-                            <h2 class="mb-0">@accounts.Count()</h2>
-                        </div>
-                        <div class="align-self-center">
-                            <i class="bi bi-bank fs-1"></i>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Credit Card Summary -->
-    @if (creditCards.Any())
+    @if (isLoading)
     {
-        <div class="row mb-4">
-            <div class="col-12">
-                <h4 class="mb-3">Credit Card Summary</h4>
-            </div>
-            <div class="col-md-3">
-                <div class="card bg-warning">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between">
-                            <div>
-                                <h6 class="card-subtitle mb-2">Total Available Credit</h6>
-                                <h3 class="mb-0">@totalAvailableCredit.ToString("C")</h3>
-                            </div>
-                            <div class="align-self-center">
-                                <i class="bi bi-credit-card fs-1"></i>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-3">
-                <div class="card bg-danger text-white">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between">
-                            <div>
-                                <h6 class="card-subtitle mb-2">Total Balance (Debt)</h6>
-                                <h3 class="mb-0">@totalCreditCardDebt.ToString("C")</h3>
-                            </div>
-                            <div class="align-self-center">
-                                <i class="bi bi-exclamation-triangle fs-1"></i>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-3">
-                <div class="card @(paymentsDueSoon > 0 ? "bg-danger" : "bg-secondary") text-white">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between">
-                            <div>
-                                <h6 class="card-subtitle mb-2">Payments Due Soon</h6>
-                                <h3 class="mb-0">@paymentsDueSoon</h3>
-                                <small>Within 7 days</small>
-                            </div>
-                            <div class="align-self-center">
-                                <i class="bi bi-calendar-check fs-1"></i>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-3">
-                <div class="card bg-info text-white">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between">
-                            <div>
-                                <h6 class="card-subtitle mb-2">Active Credit Cards</h6>
-                                <h3 class="mb-0">@creditCards.Count()</h3>
-                            </div>
-                            <div class="align-self-center">
-                                <i class="bi bi-credit-card-2-front fs-1"></i>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+        <div class="text-center py-5">
+            <div class="spinner-border" role="status">
+                <span class="visually-hidden">Loading dashboard...</span>
             </div>
         </div>
     }
+    else
+    {
+        <section class="sr-safety mb-4">
+            <div class="sr-section-heading">
+                <h2>30-day cash-flow safety</h2>
+                <p>Projected overdrafts, card limits, unmatched charges, and bills due this week.</p>
+            </div>
 
-    <div class="row">
-        <div class="col-12">
-            <div class="card">
-                <div class="card-header">
-                    <h3 class="card-title mb-0">Accounts Overview</h3>
-                </div>
-                <div class="card-body">
-                    @if (accounts.Any())
+            @if (overdrafts.Count == 0 && overLimitCards.Count == 0)
+            {
+                <div class="sr-callout sr-callout-calm">
+                    <div class="sr-callout-title">All accounts stay positive over the next 30 days</div>
+                    @if (lowestCash is not null)
                     {
-                        <div class="hide-mobile table-responsive">
-                            <table class="table">
-                                <thead>
-                                    <tr>
-                                        <th>Account Name</th>
-                                        <th>Type</th>
-                                        <th>Balance</th>
-                                        <th>Status</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var account in accounts)
-                                    {
-                                        <tr>
-                                            <td>@account.Name</td>
-                                            <td>@GetAccountTypeName(account)</td>
-                                            <td class="@(account.Balance < 0 ? "text-danger" : "text-success")">
-                                                @account.Balance.ToString("C")
-                                            </td>
-                                            <td>
-                                                <span class="badge @(account.IsActive ? "bg-success" : "bg-secondary")">
-                                                    @(account.IsActive ? "Active" : "Inactive")
-                                                </span>
-                                            </td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
-                        </div>
-                        <div class="show-mobile">
-                            @foreach (var account in accounts)
-                            {
-                                <div class="entity-card" @onclick="() => OpenAccount(account.Id)">
-                                    <div class="entity-card-main">
-                                        <div class="entity-card-title">@account.Name</div>
-                                        <div class="entity-card-meta">@GetAccountTypeName(account)</div>
-                                    </div>
-                                    <div class="entity-card-amount @(account.Balance < 0 ? "text-danger" : "text-success")">
-                                        @account.Balance.ToString("C")
-                                    </div>
-                                </div>
-                            }
+                        <div class="sr-callout-copy">
+                            Lowest projected cash is @lowestCash.Amount.ToString("C")
+                            on @lowestCash.AccountName
+                            (@lowestCash.Date.ToString("MMM d")).
                         </div>
                     }
                     else
                     {
-                        <div class="text-center py-4">
-                            <p class="text-muted">No accounts found. Create your first account to get started.</p>
-                        </div>
+                        <div class="sr-callout-copy">No cash accounts are open to project.</div>
                     }
                 </div>
+            }
+            else
+            {
+                @foreach (var risk in overdrafts)
+                {
+                    <div class="sr-callout sr-callout-danger">
+                        <div class="sr-callout-title">@risk.AccountName overdrafts on @risk.Date.ToString("MMM d")</div>
+                        <div class="sr-callout-copy">Projected balance @risk.Amount.ToString("C")</div>
+                    </div>
+                }
+                @foreach (var risk in overLimitCards)
+                {
+                    <div class="sr-callout @(risk.IsOverLimitNow ? "sr-callout-danger" : "sr-callout-warning")">
+                        <div class="sr-callout-title">@risk.AccountName goes over limit on @risk.Date.ToString("MMM d")</div>
+                        <div class="sr-callout-copy">
+                            Projected available credit @risk.Amount.ToString("C")
+                            @if (risk.CreditLimit is decimal limit)
+                            {
+                                <span> vs @limit.ToString("C") limit</span>
+                            }
+                        </div>
+                    </div>
+                }
+            }
+
+            <div class="sr-safety-meta">
+                @if (pendingMatchCount > 0)
+                {
+                    <a class="sr-meta-chip" href="all-projections">
+                        @pendingMatchCount pending match@(pendingMatchCount == 1 ? "" : "es") to confirm
+                    </a>
+                }
+                <span class="sr-meta-chip">
+                    @upcomingWeek.Count item@(upcomingWeek.Count == 1 ? "" : "s") due in the next 7 days
+                </span>
             </div>
+        </section>
+
+        <SrPortfolioKpiStrip Totals="portfolio" />
+
+        <section class="card mb-4">
+            <div class="card-header">
+                <h2 class="sr-card-title">Accounts overview</h2>
+            </div>
+            <div class="card-body p-0">
+                @if (accounts.Any())
+                {
+                    <div class="hide-mobile table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Account</th>
+                                    <th>Type</th>
+                                    <th class="sr-amount">Balance / Debt</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var account in accounts)
+                                {
+                                    <tr class="sr-click-row" @onclick="() => OpenAccount(account.Id)">
+                                        <td>
+                                            <a href="@($"accounts/{account.Id}")" @onclick:stopPropagation="true">@account.Name</a>
+                                        </td>
+                                        <td>
+                                            <SrStatusBadge Text="@GetAccountTypeName(account)" Tone="@TypeTone(account)" />
+                                        </td>
+                                        <td class="sr-amount">
+                                            <div class="@AmountClass(account)">@FormatDisplayAmount(account)</div>
+                                            @if (AccountSubtext(account) is string sub)
+                                            {
+                                                <div class="sr-amount-sub">@sub</div>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="show-mobile p-3">
+                        @foreach (var account in accounts)
+                        {
+                            <div class="entity-card" @onclick="() => OpenAccount(account.Id)">
+                                <div class="entity-card-main">
+                                    <div class="entity-card-title">@account.Name</div>
+                                    <div class="entity-card-meta">
+                                        <SrStatusBadge Text="@GetAccountTypeName(account)" Tone="@TypeTone(account)" />
+                                        @if (AccountSubtext(account) is string sub)
+                                        {
+                                            <span class="ms-1">@sub</span>
+                                        }
+                                    </div>
+                                </div>
+                                <div class="entity-card-amount @AmountClass(account)">
+                                    @FormatDisplayAmount(account)
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="p-3">
+                        <SrEmptyState Title="No accounts yet"
+                                      Explanation="Add a checking, savings, credit card, or loan account to start projecting balances.">
+                            <Actions>
+                                <a class="btn btn-primary" href="accounts">Go to Accounts</a>
+                            </Actions>
+                        </SrEmptyState>
+                    </div>
+                }
+            </div>
+        </section>
+
+        <section class="card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
+                <h2 class="sr-card-title mb-0">Next 7 days</h2>
+                <a href="all-projections">View full projection</a>
+            </div>
+            <div class="card-body p-0">
+                @if (upcomingWeek.Count > 0)
+                {
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Description</th>
+                                    <th class="hide-mobile">Account</th>
+                                    <th class="sr-amount">Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in upcomingWeek)
+                                {
+                                    <tr class="@(item.IsPastDue ? "sr-row-warning" : null)">
+                                        <td>
+                                            @item.Date.ToString("MMM d")
+                                            @if (item.IsPastDue)
+                                            {
+                                                <SrStatusBadge Text="Past due" Tone="warning" />
+                                            }
+                                        </td>
+                                        <td>
+                                            @item.Description
+                                            <div class="sr-amount-sub show-mobile">@item.AccountName</div>
+                                        </td>
+                                        <td class="hide-mobile">@item.AccountName</td>
+                                        <td class="sr-amount @(item.Amount < 0 ? "text-danger" : item.Amount > 0 ? "sr-amount-in" : "")">
+                                            @item.Amount.ToString("C")
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                else
+                {
+                    <div class="p-3">
+                        <SrEmptyState Title="Nothing scheduled this week"
+                                      Explanation="Recurring expenses, income, transfers, and loan payments in the next 7 days will show up here." />
+                    </div>
+                }
+            </div>
+        </section>
+
+        <div class="sr-dashboard-footer">
+            <WriteGate>
+                <button type="button" class="btn btn-link sr-quiet-action" @onclick="ShowImportModal">
+                    Import backup
+                </button>
+            </WriteGate>
         </div>
-    </div>
+    }
 </div>
 
-<!-- Import Modal -->
 @if (showImportModal)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
@@ -227,7 +261,6 @@
 
                     @if (!importInProgress && string.IsNullOrEmpty(importSuccessMessage))
                     {
-                        <!-- File Upload / Drag & Drop Zone -->
                         <div class="mb-4">
                             <div class="border border-2 border-dashed rounded p-5 text-center @(isDragging ? "bg-light border-primary" : "")"
                                  @ondrop="HandleFileDrop"
@@ -251,7 +284,6 @@
                             </div>
                         </div>
 
-                        <!-- Data Preview -->
                         @if (importPreviewData != null)
                         {
                             <div class="alert alert-info">
@@ -268,14 +300,12 @@
                             </div>
                         }
 
-                        <!-- Warning Message -->
                         <div class="alert alert-warning">
                             <i class="bi bi-exclamation-triangle-fill"></i>
                             <strong>Warning:</strong> Importing data will replace all existing budget data.
                             This action cannot be undone.
                         </div>
 
-                        <!-- Confirmation Checkbox -->
                         <div class="form-check mb-3">
                             <input class="form-check-input" type="checkbox" id="confirmImport" @bind="importConfirmed" />
                             <label class="form-check-label" for="confirmImport">
@@ -307,13 +337,14 @@
 
 @code {
     private IEnumerable<Account> accounts = new List<Account>();
-    private IEnumerable<CreditCardAccount> creditCards = new List<CreditCardAccount>();
-    private decimal totalBalance = 0;
-    private decimal totalAvailableCredit = 0;
-    private decimal totalCreditCardDebt = 0;
-    private int paymentsDueSoon = 0;
+    private PortfolioTotals portfolio = new();
+    private List<RiskItem> overdrafts = [];
+    private List<RiskItem> overLimitCards = [];
+    private LowestCashPoint? lowestCash;
+    private List<ProjectionItem> upcomingWeek = [];
+    private int pendingMatchCount;
+    private bool isLoading = true;
 
-    // Import/Export state
     private bool showImportModal = false;
     private bool isDragging = false;
     private bool importConfirmed = false;
@@ -331,52 +362,141 @@
 
     private async Task LoadData()
     {
-        accounts = await AccountService.GetActiveAccountsAsync();
-        totalBalance = await AccountService.GetTotalBalanceAsync();
+        isLoading = true;
+        accounts = (await AccountService.GetActiveAccountsAsync()).ToList();
+        portfolio = PortfolioBalanceRules.FromAccounts(accounts);
 
-        // Get credit cards and calculate summary metrics
-        creditCards = accounts.OfType<CreditCardAccount>().ToList();
+        var today = DateTime.UtcNow.Date;
+        var weekEnd = today.AddDays(7);
 
-        if (creditCards.Any())
+        Dictionary<int, AccountProjectionSummary> summaries;
+        List<ProjectionItem> projectionRows;
+        try
         {
-            // Calculate total available credit (sum of all available credit across cards)
-            totalAvailableCredit = creditCards
-                .Where(cc => cc.AvailableCredit.HasValue)
-                .Sum(cc => cc.AvailableCredit!.Value);
-
-            // Calculate total debt (sum of current balances)
-            totalCreditCardDebt = creditCards.Sum(cc => cc.CurrentBalance);
-
-            // Count payments due within 7 days
-            paymentsDueSoon = creditCards.Count(cc => cc.DaysUntilPayment <= 7);
+            summaries = await ProjectionService.GetAllAccountProjectionSummariesAsync(30);
+            projectionRows = (await ProjectionService.GetAllAccountsProjectionAsync(30)).ToList();
+        }
+        catch
+        {
+            summaries = new Dictionary<int, AccountProjectionSummary>();
+            projectionRows = [];
         }
 
+        overdrafts = [];
+        overLimitCards = [];
+        foreach (var account in accounts)
+        {
+            if (!summaries.TryGetValue(account.Id, out var summary) || !summary.WillOverdraft)
+                continue;
+            if (summary.FirstOverdraftDate is not DateTime date || summary.FirstOverdraftAmount is not decimal amount)
+                continue;
+
+            if (account is CreditCardAccount card)
+            {
+                overLimitCards.Add(new RiskItem(
+                    account.Name,
+                    date,
+                    amount,
+                    card.CreditLimit,
+                    card.CreditLimit.HasValue && card.CurrentBalance > card.CreditLimit.Value));
+            }
+            else if (account is not LoanAccount)
+            {
+                overdrafts.Add(new RiskItem(account.Name, date, amount, null, false));
+            }
+        }
+
+        overdrafts = overdrafts.OrderBy(r => r.Date).ThenBy(r => r.AccountName).ToList();
+        overLimitCards = overLimitCards.OrderBy(r => r.Date).ThenBy(r => r.AccountName).ToList();
+
+        lowestCash = FindLowestCash(accounts, projectionRows);
+
+        upcomingWeek = projectionRows
+            .Where(r => r.Type is not "Initial" and not "StatementClose")
+            .Where(r => r.EffectiveDate.Date >= today && r.EffectiveDate.Date <= weekEnd)
+            .OrderBy(r => r.EffectiveDate)
+            .ThenBy(r => r.AccountName)
+            .ThenBy(r => r.Description)
+            .ToList();
+
+        pendingMatchCount = 0;
+        try
+        {
+            var proposed = await MatchService.ListAsync("Proposed", null, null);
+            pendingMatchCount = proposed.Count;
+        }
+        catch
+        {
+            pendingMatchCount = 0;
+        }
+
+        isLoading = false;
         StateHasChanged();
+    }
+
+    private static LowestCashPoint? FindLowestCash(IEnumerable<Account> accounts, IReadOnlyList<ProjectionItem> rows)
+    {
+        var cashNames = accounts
+            .Where(PortfolioBalanceRules.IsCashAccount)
+            .Select(a => a.Name)
+            .ToHashSet(StringComparer.Ordinal);
+
+        LowestCashPoint? lowest = null;
+        foreach (var row in rows.Where(r => r.AccountName != null && cashNames.Contains(r.AccountName)))
+        {
+            if (lowest is null || row.RunningBalance < lowest.Amount)
+                lowest = new LowestCashPoint(row.AccountName!, row.EffectiveDate, row.RunningBalance);
+        }
+
+        return lowest;
     }
 
     private void OpenAccount(int accountId) => Navigation.NavigateTo($"accounts/{accountId}");
 
-    private string GetAccountTypeName(Account account)
+    private static string GetAccountTypeName(Account account) => account switch
     {
-        return account switch
-        {
-            CreditCardAccount => "Credit Card",
-            SavingsAccount => "Savings",
-            LoanAccount => "Loan",
-            CheckingAccount => "Checking",
-            _ => "Unknown"
-        };
-    }
+        CreditCardAccount => "Credit Card",
+        SavingsAccount => "Savings",
+        LoanAccount => "Loan",
+        CheckingAccount => "Checking",
+        _ => "Unknown"
+    };
 
-    // Export functionality
+    private static string TypeTone(Account account) => account switch
+    {
+        CreditCardAccount => "warning",
+        LoanAccount => "accent",
+        SavingsAccount => "positive",
+        _ => "neutral"
+    };
+
+    private static string FormatDisplayAmount(Account account) =>
+        PortfolioBalanceRules.DisplayAmount(account).ToString("C");
+
+    private static string AmountClass(Account account) => account switch
+    {
+        CreditCardAccount card when card.CreditLimit is decimal limit && card.CurrentBalance > limit => "text-danger",
+        CreditCardAccount => "",
+        LoanAccount => "",
+        _ when account.Balance < 0 => "text-danger",
+        _ => ""
+    };
+
+    private static string? AccountSubtext(Account account) => account switch
+    {
+        CreditCardAccount card when card.CreditLimit is decimal limit && limit > 0 =>
+            $"{Math.Round(card.CurrentBalance / limit * 100m, 0):0}% of {limit.ToString("C")} · {(card.AvailableCredit ?? 0m).ToString("C")} available",
+        CreditCardAccount => "No credit limit",
+        LoanAccount => "Remaining principal",
+        _ => null
+    };
+
     private async Task ExportData()
     {
         try
         {
             var jsonData = await ImportExportService.ExportAllDataAsync();
             var fileName = $"budget-backup-{DateTime.Now:yyyy-MM-dd-HHmmss}.json";
-
-            // Use JS interop to trigger download
             await JSRuntime.InvokeVoidAsync("downloadFile", fileName, jsonData);
         }
         catch (Exception ex)
@@ -385,7 +505,6 @@
         }
     }
 
-    // Import functionality
     private void ShowImportModal()
     {
         showImportModal = true;
@@ -421,17 +540,14 @@
         }
     }
 
-    private async Task HandleFileDrop(DragEventArgs e)
+    private void HandleFileDrop(DragEventArgs e)
     {
         isDragging = false;
-        // Note: File drop handling in Blazor requires additional JS interop
-        // For now, users will use the file input
         StateHasChanged();
     }
 
     private void HandleDragOver(DragEventArgs e)
     {
-        // Prevent default to allow drop
     }
 
     private async Task ProcessFile(IBrowserFile file)
@@ -441,12 +557,10 @@
             selectedFileName = file.Name;
             importErrorMessage = string.Empty;
 
-            // Read file content
-            using var stream = file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024); // 10MB max
+            using var stream = file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024);
             using var reader = new StreamReader(stream);
             importFileContent = await reader.ReadToEndAsync();
 
-            // Parse and preview the data
             var options = new System.Text.Json.JsonSerializerOptions
             {
                 PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
@@ -460,7 +574,6 @@
             };
 
             importPreviewData = System.Text.Json.JsonSerializer.Deserialize<BudgetApp.Application.DTOs.BudgetDataExport>(importFileContent, options);
-
             StateHasChanged();
         }
         catch (Exception ex)
@@ -487,10 +600,7 @@
 
             importSuccessMessage = $"Import successful! {transactionsCreated} transactions generated from imported data.";
             importInProgress = false;
-
-            // Reload dashboard data
             await LoadData();
-
             StateHasChanged();
         }
         catch (Exception ex)
@@ -500,4 +610,7 @@
             StateHasChanged();
         }
     }
+
+    private sealed record RiskItem(string AccountName, DateTime Date, decimal Amount, decimal? CreditLimit, bool IsOverLimitNow);
+    private sealed record LowestCashPoint(string AccountName, DateTime Date, decimal Amount);
 }

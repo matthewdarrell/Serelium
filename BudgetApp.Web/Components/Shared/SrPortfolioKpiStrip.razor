@@ -1,0 +1,52 @@
+@using BudgetApp.Core.Common
+
+<div class="sr-kpi-strip">
+    <SrKpiCard Label="Cash"
+               Value="@Totals.Cash.ToString("C")"
+               Detail="@CashDetail" />
+    <SrKpiCard Label="Card Debt"
+               Value="@Totals.CardDebt.ToString("C")"
+               Detail="@CardDetail" />
+    <SrKpiCard Label="Loan Debt"
+               Value="@Totals.LoanDebt.ToString("C")"
+               Detail="@LoanDetail" />
+    <SrKpiCard Label="Net Worth"
+               Value="@Totals.NetWorth.ToString("C")"
+               Detail="Cash − card debt − loan debt"
+               Tone="@NetWorthTone" />
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public PortfolioTotals Totals { get; set; } = new();
+
+    private string CashDetail => Totals.CashAccountCount == 1
+        ? "1 cash account"
+        : $"{Totals.CashAccountCount} cash accounts";
+
+    private string CardDetail
+    {
+        get
+        {
+            if (Totals.CardCount == 0)
+                return "No credit cards";
+            if (Totals.CardsWithLimitCount == 0)
+                return Totals.CardCount == 1 ? "1 card · no credit limit" : $"{Totals.CardCount} cards · no credit limit";
+
+            var utilization = Totals.UtilizationPercent is decimal pct
+                ? $"{pct:0.#}% used"
+                : "utilization n/a";
+            return $"Limit {Totals.TotalCreditLimit.ToString("C")} · {utilization} · {Totals.AvailableCredit.ToString("C")} available";
+        }
+    }
+
+    private string LoanDetail => Totals.ActiveLoanCount == 1
+        ? "1 active loan"
+        : $"{Totals.ActiveLoanCount} active loans";
+
+    private string? NetWorthTone => Totals.NetWorth > 0m
+        ? "positive"
+        : Totals.NetWorth < 0m
+            ? "danger"
+            : null;
+}

@@ -1,32 +1,58 @@
 @page "/all-projections"
 @rendermode InteractiveServer
 @using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Common
 @using BudgetApp.Core.Entities
 @inject IProjectionService ProjectionService
-@inject NavigationManager Navigation
+@inject IAccountService AccountService
 
-<PageTitle>All Accounts Projection</PageTitle>
+<PageTitle>Projections</PageTitle>
 
-<div class="container-fluid mt-4">
-    <div class="page-header">
-        <h1>All Accounts Projection</h1>
+<div class="container-fluid">
+    <SrPageHeader Title="Projections" Subtitle="Every account, calculated together, with ending cash or card debt on each row.">
+        <Actions>
+            <a class="btn btn-outline-secondary" href="">Dashboard</a>
+        </Actions>
+    </SrPageHeader>
 
-        <div class="page-header-actions">
-        <div class="btn-group w-100 flex-wrap" role="group">
-            <input type="radio" class="btn-check" name="timeframe" id="timeframe180" autocomplete="off"
-                   checked="@(selectedDaysAhead == 180)" @onchange="() => ChangeTimeframe(180)">
-            <label class="btn btn-outline-primary" for="timeframe180">6 Months</label>
-
-            <input type="radio" class="btn-check" name="timeframe" id="timeframe365" autocomplete="off"
-                   checked="@(selectedDaysAhead == 365)" @onchange="() => ChangeTimeframe(365)">
-            <label class="btn btn-outline-primary" for="timeframe365">1 Year</label>
-
-            <input type="radio" class="btn-check" name="timeframe" id="timeframe1095" autocomplete="off"
-                   checked="@(selectedDaysAhead == 1095)" @onchange="() => ChangeTimeframe(1095)">
-            <label class="btn btn-outline-primary" for="timeframe1095">3 Years</label>
+    <div class="sr-filter-bar">
+        <div class="sr-filter-field">
+            <label class="form-label" for="accountFilter">Account</label>
+            <select id="accountFilter" class="form-select" @bind="selectedAccountName" @bind:after="ApplyFilters">
+                <option value="">All accounts</option>
+                @foreach (var account in accounts)
+                {
+                    <option value="@account.Name">@account.Name</option>
+                }
+            </select>
         </div>
+        <div class="sr-filter-field">
+            <label class="form-label" for="timeframe">Timeframe</label>
+            <select id="timeframe" class="form-select" @bind="selectedDaysAhead" @bind:after="OnTimeframeChanged">
+                <option value="180">6 Months</option>
+                <option value="365">1 Year</option>
+                <option value="1095">3 Years</option>
+            </select>
         </div>
+        <div class="sr-filter-toggle">
+            <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" id="riskOnly" @bind="riskAndPastDueOnly" @bind:after="ApplyFilters" />
+                <label class="form-check-label" for="riskOnly">Risk &amp; Past Due only</label>
+            </div>
+        </div>
+        <button type="button" class="btn btn-outline-secondary sr-legend-toggle" @onclick="() => showLegend = !showLegend">
+            @(showLegend ? "Hide column guide" : "Column guide")
+        </button>
     </div>
+
+    @if (showLegend)
+    {
+        <div class="sr-legend">
+            <p><strong>Change</strong> is the signed amount of that occurrence.</p>
+            <p><strong>Ending Balance / Debt</strong> is cash after the row, remaining loan principal as a negative stored balance, or card debt. Card rows add available credit or statement balance when those figures exist.</p>
+            <p>Past-due rows are amber. Negative cash and over-limit cards are red.</p>
+        </div>
+    }
 
     @if (!string.IsNullOrEmpty(errorMessage))
     {
@@ -37,169 +63,139 @@
     }
     else if (isLoading)
     {
-        <div class="text-center">
+        <div class="text-center py-5">
             <div class="spinner-border" role="status">
                 <span class="visually-hidden">Loading...</span>
             </div>
             <p class="mt-2">Loading projections for all accounts...</p>
         </div>
     }
-    else if (projectionItems != null && projectionItems.Any())
-    {
-        <div class="alert alert-info">
-            <i class="bi bi-info-circle"></i>
-            This view shows projections for all accounts calculated together.
-            Each row shows the ending balances for that account after the transaction.
-            Dynamic transfers are calculated consistently across all accounts.
-        </div>
-
-        <div class="table-responsive">
-            <table class="table table-sm table-hover">
-                <thead class="sticky-top">
-                    <tr>
-                        <th>Date</th>
-                        <th>Account</th>
-                        <th>Description</th>
-                        <th class="hide-mobile">Type</th>
-                        <th class="text-end">Amount</th>
-                        <th class="text-end">Balance</th>
-                        <th class="hide-mobile text-end">Debt</th>
-                        <th class="hide-mobile text-end">Statement</th>
-                        <th class="hide-mobile text-end">Available</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var item in projectionItems)
-                    {
-                        var rowClass = item.Type switch
-                        {
-                            "Initial" => "table-secondary",
-                            "StatementClose" => "table-warning",
-                            "Expense" => "",
-                            "Income" => "table-success",
-                            "Transfer" => "table-info",
-                            "Interest" => item.Amount >= 0 ? "table-success" : "table-danger",
-                            _ => ""
-                        };
-
-                        <tr class="@rowClass">
-                            <td>
-                                @item.Date.ToString("MMM dd, yyyy")
-                                @if (item.IsPastDue)
-                                {
-                                    <span class="badge bg-warning text-dark ms-1" title="@PastDueTitle(item)">Past due</span>
-                                }
-                            </td>
-                            <td>
-                                <strong>@item.AccountName</strong>
-                            </td>
-                            <td>
-                                @item.Description
-                                @if (item.IsStatementClosingDay)
-                                {
-                                    <span class="badge bg-warning ms-1">
-                                        <i class="bi bi-calendar-check"></i> Statement Close
-                                    </span>
-                                }
-                            </td>
-                            <td class="hide-mobile">
-                                <span class="badge bg-@GetTypeBadgeColor(item.Type)">
-                                    @item.Type
-                                </span>
-                            </td>
-                            <td class="text-end">
-                                @if (item.Amount != 0)
-                                {
-                                    <span class="@(item.Amount < 0 ? "text-danger" : "text-success")">
-                                        @item.Amount.ToString("C2")
-                                    </span>
-                                }
-                                else
-                                {
-                                    <span class="text-muted">—</span>
-                                }
-                            </td>
-                            <td class="text-end">
-                                @if (item.CurrentDebt.HasValue)
-                                {
-                                    <span class="text-muted">—</span>
-                                }
-                                else
-                                {
-                                    <strong class="@(item.RunningBalance < 0 ? "text-danger" : "")">
-                                        @item.RunningBalance.ToString("C2")
-                                    </strong>
-                                }
-                            </td>
-                            <td class="hide-mobile text-end">
-                                @if (item.CurrentDebt.HasValue)
-                                {
-                                    <strong class="@(item.CurrentDebt.Value > 0 ? "text-danger" : "text-success")">
-                                        @item.CurrentDebt.Value.ToString("C2")
-                                    </strong>
-                                }
-                                else
-                                {
-                                    <span class="text-muted">—</span>
-                                }
-                            </td>
-                            <td class="hide-mobile text-end">
-                                @if (item.StatementBalance.HasValue)
-                                {
-                                    @item.StatementBalance.Value.ToString("C2")
-                                }
-                                else
-                                {
-                                    <span class="text-muted">—</span>
-                                }
-                            </td>
-                            <td class="hide-mobile text-end">
-                                @if (item.AvailableCredit.HasValue)
-                                {
-                                    <strong class="@(item.AvailableCredit.Value < 0 ? "text-danger" : "")">
-                                        @item.AvailableCredit.Value.ToString("C2")
-                                    </strong>
-                                }
-                                else
-                                {
-                                    <span class="text-muted">—</span>
-                                }
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-
-        <div class="mt-3 text-muted small">
-            <p><strong>Column Guide:</strong></p>
-            <ul>
-                <li><strong>Balance:</strong> For checking/savings accounts - running balance</li>
-                <li><strong>Current Debt:</strong> For credit cards - current balance (debt)</li>
-                <li><strong>Statement:</strong> For credit cards - statement balance</li>
-                <li><strong>Available:</strong> For credit cards - available credit (limit - debt)</li>
-            </ul>
-        </div>
-    }
     else
     {
-        <div class="alert alert-warning">
-            No projection data available. Please add some recurring items (expenses, incomes, or transfers).
+        <div class="sr-summary-strip">
+            <SrKpiCard Label="Lowest Projected Cash"
+                       Value="@(lowestCash is null ? "—" : lowestCash.Amount.ToString("C"))"
+                       Detail="@(lowestCash is null ? "No cash accounts in view" : $"{lowestCash.AccountName} · {lowestCash.Date:MMM d, yyyy}")"
+                       Tone="@(lowestCash is { Amount: < 0 } ? "danger" : null)" />
+            <SrKpiCard Label="First Overdraft / Over-Limit"
+                       Value="@(firstRiskDate is DateTime riskDate ? riskDate.ToString("MMM d, yyyy") : "None in range")"
+                       Detail="@(firstRiskDetail ?? "No cash overdraft or card over-limit in this window")"
+                       Tone="@(firstRiskDate is null ? null : "danger")" />
+            <SrKpiCard Label="Past Due / Unmatched"
+                       Value="@pastDueCount.ToString()"
+                       Detail="@(pastDueCount == 0 ? "Nothing waiting from the look-back week" : "Look-back occurrences still counting against today")"
+                       Tone="@(pastDueCount > 0 ? "warning" : null)" />
         </div>
+
+        @if (visibleItems.Count > 0)
+        {
+            <div class="table-responsive sr-projection-table">
+                <table class="table table-sm table-hover">
+                    <thead class="sticky-top">
+                        <tr>
+                            <th>Date</th>
+                            <th>Account</th>
+                            <th>Description / Type</th>
+                            <th class="sr-amount">Change</th>
+                            <th class="sr-amount">Ending Balance / Debt</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in visibleItems)
+                        {
+                            <tr class="@RowClass(item)">
+                                <td>
+                                    @item.Date.ToString("MMM dd, yyyy")
+                                    @if (item.IsPastDue)
+                                    {
+                                        <span class="ms-1"><SrStatusBadge Text="Past due" Tone="warning" /></span>
+                                    }
+                                    @if (item.OriginalDate is DateTime scheduled)
+                                    {
+                                        <span class="ms-1"><SrStatusBadge Text="@($"moved from {scheduled:MM/dd}")" Tone="neutral" /></span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (AccountIdFor(item.AccountName) is int accountId)
+                                    {
+                                        <a href="@($"accounts/{accountId}")">@item.AccountName</a>
+                                    }
+                                    else
+                                    {
+                                        @item.AccountName
+                                    }
+                                </td>
+                                <td>
+                                    <div>@item.Description</div>
+                                    <div class="sr-type-line">
+                                        <SrStatusBadge Text="@item.Type" Tone="@TypeTone(item.Type)" />
+                                        @if (item.IsStatementClosingDay)
+                                        {
+                                            <SrStatusBadge Text="Statement close" Tone="warning" />
+                                        }
+                                        @if (item.IsLocked)
+                                        {
+                                            <SrStatusBadge Text="Locked" Tone="accent" />
+                                        }
+                                    </div>
+                                </td>
+                                <td class="sr-amount">
+                                    @if (item.Amount != 0)
+                                    {
+                                        <span class="@(item.Amount < 0 ? "text-danger" : "sr-amount-in")">@item.Amount.ToString("C2")</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">—</span>
+                                    }
+                                </td>
+                                <td class="sr-amount">
+                                    <div class="@EndingClass(item)">@FormatEnding(item)</div>
+                                    @if (EndingSubtext(item) is string sub)
+                                    {
+                                        <div class="sr-amount-sub">@sub</div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else if (projectionItems.Count == 0)
+        {
+            <SrEmptyState Title="No projection data"
+                          Explanation="Add recurring expenses, income, transfers, or loan payments to see the combined projection." />
+        }
+        else
+        {
+            <SrEmptyState Title="No matching rows"
+                          Explanation="Nothing in this window is past due, overdrawn, or over a card limit. Turn off the risk filter to see every row." />
+        }
     }
 </div>
 
 @code {
-    private IEnumerable<ProjectionItem>? projectionItems;
+    private List<Account> accounts = [];
+    private Dictionary<string, Account> accountsByName = new(StringComparer.Ordinal);
+    private List<ProjectionItem> projectionItems = [];
+    private List<ProjectionItem> visibleItems = [];
+    private Dictionary<int, AccountProjectionSummary> summaries = new();
     private int selectedDaysAhead = 180;
+    private string selectedAccountName = string.Empty;
+    private bool riskAndPastDueOnly;
+    private bool showLegend;
     private bool isLoading = true;
+    private string? errorMessage;
+    private LowestCashPoint? lowestCash;
+    private DateTime? firstRiskDate;
+    private string? firstRiskDetail;
+    private int pastDueCount;
 
     protected override async Task OnInitializedAsync()
     {
         await LoadProjections();
     }
-
-    private string? errorMessage;
 
     private async Task LoadProjections()
     {
@@ -207,7 +203,13 @@
         errorMessage = null;
         try
         {
-            projectionItems = await ProjectionService.GetAllAccountsProjectionAsync(selectedDaysAhead);
+            accounts = (await AccountService.GetActiveAccountsAsync()).OrderBy(a => a.Name).ToList();
+            accountsByName = accounts
+                .GroupBy(a => a.Name, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            projectionItems = (await ProjectionService.GetAllAccountsProjectionAsync(selectedDaysAhead)).ToList();
+            summaries = await ProjectionService.GetAllAccountProjectionSummariesAsync(selectedDaysAhead);
+            ApplyFilters();
         }
         catch (Exception ex)
         {
@@ -219,26 +221,140 @@
         }
     }
 
-    private async Task ChangeTimeframe(int days)
+    private async Task OnTimeframeChanged()
     {
-        selectedDaysAhead = days;
         await LoadProjections();
     }
 
-    private string GetTypeBadgeColor(string type)
+    private void ApplyFilters()
     {
-        return type switch
+        IEnumerable<ProjectionItem> rows = projectionItems;
+        IEnumerable<Account> scopedAccounts = accounts;
+
+        if (!string.IsNullOrEmpty(selectedAccountName))
         {
-            "Initial" => "secondary",
-            "StatementClose" => "warning",
-            "Expense" => "danger",
-            "Income" => "success",
-            "Transfer" => "info",
-            "Interest" => "primary",
-            _ => "secondary"
-        };
+            rows = rows.Where(r => string.Equals(r.AccountName, selectedAccountName, StringComparison.Ordinal));
+            scopedAccounts = accounts.Where(a => string.Equals(a.Name, selectedAccountName, StringComparison.Ordinal));
+        }
+
+        var scopedRows = rows.ToList();
+        pastDueCount = scopedRows.Count(r => r.IsPastDue);
+        lowestCash = FindLowestCash(scopedAccounts, scopedRows);
+        SetFirstRisk(scopedAccounts);
+
+        if (riskAndPastDueOnly)
+            scopedRows = scopedRows.Where(IsRiskOrPastDue).ToList();
+
+        visibleItems = scopedRows;
     }
 
-    private static string PastDueTitle(ProjectionItem item) =>
-        $"Scheduled {item.Date:MMM dd, yyyy} and not skipped or matched to a bank charge yet, so it still counts against today's balance.";
+    private void SetFirstRisk(IEnumerable<Account> scopedAccounts)
+    {
+        firstRiskDate = null;
+        firstRiskDetail = null;
+
+        foreach (var account in scopedAccounts)
+        {
+            if (account is LoanAccount)
+                continue;
+            if (!summaries.TryGetValue(account.Id, out var summary) || summary.FirstOverdraftDate is not DateTime date)
+                continue;
+            if (firstRiskDate is DateTime existing && date >= existing)
+                continue;
+
+            firstRiskDate = date;
+            var kind = account is CreditCardAccount ? "Over-limit" : "Overdraft";
+            var amount = summary.FirstOverdraftAmount is decimal value ? $" · {value.ToString("C")}" : "";
+            firstRiskDetail = $"{kind} · {account.Name}{amount}";
+        }
+    }
+
+    private LowestCashPoint? FindLowestCash(IEnumerable<Account> scopedAccounts, IReadOnlyList<ProjectionItem> rows)
+    {
+        var cashNames = scopedAccounts
+            .Where(PortfolioBalanceRules.IsCashAccount)
+            .Select(a => a.Name)
+            .ToHashSet(StringComparer.Ordinal);
+
+        LowestCashPoint? lowest = null;
+        foreach (var row in rows.Where(r => r.AccountName != null && cashNames.Contains(r.AccountName)))
+        {
+            if (lowest is null || row.RunningBalance < lowest.Amount)
+                lowest = new LowestCashPoint(row.AccountName!, row.EffectiveDate, row.RunningBalance);
+        }
+
+        return lowest;
+    }
+
+    private bool IsRiskOrPastDue(ProjectionItem item)
+    {
+        if (item.IsPastDue)
+            return true;
+        var account = AccountFor(item.AccountName);
+        if (account is null || account is LoanAccount)
+            return false;
+        return item.RunningBalance < 0;
+    }
+
+    private string? RowClass(ProjectionItem item)
+    {
+        var account = AccountFor(item.AccountName);
+        var negativeRisk = account is not null and not LoanAccount && item.RunningBalance < 0;
+        if (negativeRisk)
+            return "sr-row-danger";
+        if (item.IsPastDue)
+            return "sr-row-warning";
+        return null;
+    }
+
+    private Account? AccountFor(string? name) =>
+        name != null && accountsByName.TryGetValue(name, out var account) ? account : null;
+
+    private int? AccountIdFor(string? name) => AccountFor(name)?.Id;
+
+    private string FormatEnding(ProjectionItem item)
+    {
+        var account = AccountFor(item.AccountName);
+        if (account is CreditCardAccount)
+            return (item.CurrentDebt ?? 0m).ToString("C2");
+        if (account is LoanAccount)
+            return (-item.RunningBalance).ToString("C2");
+        return item.RunningBalance.ToString("C2");
+    }
+
+    private string? EndingSubtext(ProjectionItem item)
+    {
+        if (AccountFor(item.AccountName) is LoanAccount)
+            return "Principal";
+        if (AccountFor(item.AccountName) is not CreditCardAccount)
+            return null;
+
+        var parts = new List<string>();
+        if (item.AvailableCredit is decimal available)
+            parts.Add($"Avail {available.ToString("C")}");
+        if (item.StatementBalance is decimal statement)
+            parts.Add($"Stmt {statement.ToString("C")}");
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
+
+    private string EndingClass(ProjectionItem item)
+    {
+        var account = AccountFor(item.AccountName);
+        if (account is LoanAccount)
+            return "";
+        if (item.RunningBalance < 0)
+            return "text-danger";
+        return "";
+    }
+
+    private static string TypeTone(string type) => type switch
+    {
+        "Income" => "positive",
+        "Expense" => "danger",
+        "Interest" => "accent",
+        "StatementClose" => "warning",
+        _ => "neutral"
+    };
+
+    private sealed record LowestCashPoint(string AccountName, DateTime Date, decimal Amount);
 }
