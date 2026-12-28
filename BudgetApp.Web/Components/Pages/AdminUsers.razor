@@ -2,20 +2,18 @@
 @using BudgetApp.Core.Interfaces
 @inject IUserAdministrationService Users
 @inject IWorkspaceContext Workspace
-@inject NavigationManager Nav
 @rendermode InteractiveServer
 
 <PageTitle>Admin — Users</PageTitle>
 
 @if (!Workspace.IsSystemAdmin)
 {
-    <p>System admin only.</p>
+    <SrEmptyState Title="Users" Explanation="System admin only." />
 }
 else
 {
     <div class="container-fluid">
-        <h1>Users</h1>
-        <p class="text-secondary">Create a user with a new empty budget, or add someone to an existing workspace.</p>
+        <SrPageHeader Title="Users" Subtitle="Create a user with a new empty budget, or add someone to an existing workspace." />
 
         @if (!string.IsNullOrEmpty(error))
         {
@@ -62,44 +60,73 @@ else
             </div>
         </div>
 
-        <table class="table table-hover">
-            <thead>
-                <tr>
-                    <th>Username</th>
-                    <th>Workspace</th>
-                    <th>Owner</th>
-                    <th>Admin</th>
-                    <th>Locked</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var user in users)
-                {
+        <div class="row g-2 mb-3">
+            <div class="col-md-4">
+                <label class="form-label" for="admin-user-filter">Filter</label>
+                <input id="admin-user-filter" class="form-control" placeholder="Username or workspace" @bind="filter" @bind:event="oninput" />
+            </div>
+        </div>
+
+        <div class="table-responsive card sr-card-lg">
+            <table class="table table-hover mb-0">
+                <thead>
                     <tr>
-                        <td>@user.UserName</td>
-                        <td>@user.WorkspaceName</td>
-                        <td>@(user.IsOwner ? "yes" : "")</td>
-                        <td>@(user.IsSystemAdmin ? "yes" : "")</td>
-                        <td>@(user.IsLockedOut ? "yes" : "")</td>
-                        <td>
-                            @if (!user.IsSystemAdmin)
-                            {
-                                <button class="btn btn-sm btn-outline-warning me-1" @onclick="() => ToggleLockAsync(user)">
-                                    @(user.IsLockedOut ? "Unlock" : "Lock")
-                                </button>
-                            }
-                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => ShowReset(user)">Reset password</button>
-                        </td>
+                        <th>Username</th>
+                        <th>Workspace</th>
+                        <th>Role</th>
+                        <th>Status</th>
+                        <th></th>
                     </tr>
-                }
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    @foreach (var user in FilteredUsers)
+                    {
+                        <tr>
+                            <td>@user.UserName</td>
+                            <td>@user.WorkspaceName</td>
+                            <td class="d-flex flex-wrap gap-1">
+                                @if (user.IsOwner)
+                                {
+                                    <SrStatusBadge Text="Owner" Tone="accent" />
+                                }
+                                @if (user.IsSystemAdmin)
+                                {
+                                    <SrStatusBadge Text="Admin" Tone="warning" />
+                                }
+                                @if (!user.IsOwner && !user.IsSystemAdmin)
+                                {
+                                    <SrStatusBadge Text="Member" Tone="neutral" />
+                                }
+                            </td>
+                            <td>
+                                @if (user.IsLockedOut)
+                                {
+                                    <SrStatusBadge Text="Locked" Tone="danger" />
+                                }
+                                else
+                                {
+                                    <SrStatusBadge Text="Active" Tone="positive" />
+                                }
+                            </td>
+                            <td class="text-end">
+                                @if (!user.IsSystemAdmin)
+                                {
+                                    <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => ToggleLockAsync(user)">
+                                        @(user.IsLockedOut ? "Unlock" : "Lock")
+                                    </button>
+                                }
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => ShowReset(user)">Reset password</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     </div>
 
     @if (resetUser != null)
     {
-        <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,.5);">
+        <div class="modal fade show d-block" tabindex="-1">
             <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
                 <div class="modal-content">
                     <div class="modal-header">
@@ -126,10 +153,18 @@ else
     private string newPassword = "";
     private string newWorkspaceName = "";
     private string createMode = "new";
+    private string filter = "";
     private string? error;
     private string? success;
     private UserListItem? resetUser;
     private string resetPassword = "";
+
+    private IEnumerable<UserListItem> FilteredUsers =>
+        string.IsNullOrWhiteSpace(filter)
+            ? users
+            : users.Where(user =>
+                (user.UserName?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (user.WorkspaceName?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false));
 
     protected override async Task OnInitializedAsync()
     {
