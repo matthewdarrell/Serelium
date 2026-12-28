@@ -12,13 +12,12 @@
 
 @if (!Workspace.IsSystemAdmin)
 {
-    <p>System admin only.</p>
+    <SrEmptyState Title="Feedback" Explanation="System admin only." />
 }
 else
 {
     <div class="container-fluid">
-        <h1>Feedback</h1>
-        <p class="text-secondary">Submissions from every workspace. Status and the admin note are changed here. The API cannot change them.</p>
+        <SrPageHeader Title="Feedback" Subtitle="Submissions from every workspace. Status and the admin note are changed here. The API cannot change them." />
 
         @if (!string.IsNullOrEmpty(error))
         {
@@ -37,7 +36,12 @@ else
                         <h2 class="h5">@selected.Title</h2>
                         <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Close">Close</button>
                     </div>
-                    <p class="mb-1"><strong>@selected.WorkspaceName</strong> · @selected.Type · @selected.Source · @(selected.Severity ?? "no severity")</p>
+                    <p class="mb-2 d-flex flex-wrap gap-1 align-items-center">
+                        <strong>@selected.WorkspaceName</strong>
+                        <SrStatusBadge Text="@TypeLabel(selected.Type)" Tone="@TypeTone(selected.Type)" />
+                        <SrStatusBadge Text="@selected.Source" Tone="@SourceTone(selected.Source)" />
+                        <span class="text-secondary">@(selected.Severity ?? "no severity")</span>
+                    </p>
                     <p class="mb-1">@selected.Description</p>
                     <p class="mb-1"><strong>Context:</strong> @(string.IsNullOrWhiteSpace(selected.Context) ? "—" : selected.Context)</p>
                     <p class="mb-3"><strong>Agent:</strong> @(string.IsNullOrWhiteSpace(selected.AgentName) ? "—" : selected.AgentName)</p>
@@ -63,43 +67,68 @@ else
             </div>
         }
 
-        <table class="table table-hover">
-            <thead>
-                <tr>
-                    <th>Workspace</th>
-                    <th>Type</th>
-                    <th>Source</th>
-                    <th>Severity</th>
-                    <th>Title</th>
-                    <th>Status</th>
-                    <th>Created (UTC)</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                @if (items.Count == 0)
-                {
+        <div class="row g-2 mb-3">
+            <div class="col-md-3">
+                <label class="form-label" for="feedback-status-filter">Status</label>
+                <select id="feedback-status-filter" class="form-select" @bind="statusFilter">
+                    <option value="">All statuses</option>
+                    @foreach (var status in FeedbackKinds.Statuses)
+                    {
+                        <option value="@status">@status</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label" for="feedback-type-filter">Type</label>
+                <select id="feedback-type-filter" class="form-select" @bind="typeFilter">
+                    <option value="">All types</option>
+                    @foreach (var type in FeedbackKinds.Types)
+                    {
+                        <option value="@type">@TypeLabel(type)</option>
+                    }
+                </select>
+            </div>
+        </div>
+
+        <div class="table-responsive card sr-card-lg">
+            <table class="table table-hover mb-0">
+                <thead>
                     <tr>
-                        <td colspan="8" class="text-secondary">No feedback yet.</td>
+                        <th>Workspace</th>
+                        <th>Type</th>
+                        <th>Source</th>
+                        <th>Severity</th>
+                        <th>Title</th>
+                        <th>Status</th>
+                        <th>Created</th>
+                        <th></th>
                     </tr>
-                }
-                @foreach (var item in items)
-                {
-                    <tr>
-                        <td>@item.WorkspaceName</td>
-                        <td>@item.Type</td>
-                        <td>@item.Source</td>
-                        <td>@(item.Severity ?? "")</td>
-                        <td>@item.Title</td>
-                        <td>@item.Status</td>
-                        <td>@item.CreatedUtc.ToString("yyyy-MM-dd HH:mm")</td>
-                        <td>
-                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => Open(item)">View</button>
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    @if (!FilteredItems.Any())
+                    {
+                        <tr>
+                            <td colspan="8" class="text-secondary">No feedback yet.</td>
+                        </tr>
+                    }
+                    @foreach (var item in FilteredItems)
+                    {
+                        <tr>
+                            <td>@item.WorkspaceName</td>
+                            <td><SrStatusBadge Text="@TypeLabel(item.Type)" Tone="@TypeTone(item.Type)" /></td>
+                            <td><SrStatusBadge Text="@item.Source" Tone="@SourceTone(item.Source)" /></td>
+                            <td>@(item.Severity ?? "")</td>
+                            <td>@item.Title</td>
+                            <td><SrStatusBadge Text="@item.Status" Tone="@StatusTone(item.Status)" /></td>
+                            <td title="@item.CreatedUtc.ToUniversalTime().ToString("u")">@item.CreatedUtc.ToUniversalTime().ToString("MMM d, yyyy HH:mm")</td>
+                            <td>
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => Open(item)">View</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     </div>
 }
 
@@ -108,8 +137,14 @@ else
     private FeedbackAdminItem? selected;
     private string editStatus = FeedbackKinds.New;
     private string editNote = "";
+    private string statusFilter = "";
+    private string typeFilter = "";
     private string? error;
     private string? success;
+
+    private IEnumerable<FeedbackAdminItem> FilteredItems => items.Where(item =>
+        (string.IsNullOrEmpty(statusFilter) || item.Status == statusFilter)
+        && (string.IsNullOrEmpty(typeFilter) || item.Type == typeFilter));
 
     protected override async Task OnInitializedAsync()
     {
@@ -161,4 +196,37 @@ else
             error = ex.Message;
         }
     }
+
+    private static string TypeLabel(string type) => type switch
+    {
+        FeedbackKinds.FeatureRequest => "Feature",
+        FeedbackKinds.Bug => "Bug",
+        FeedbackKinds.Complaint => "Complaint",
+        FeedbackKinds.Other => "Other",
+        _ => type
+    };
+
+    private static string TypeTone(string type) => type switch
+    {
+        FeedbackKinds.Bug => "danger",
+        FeedbackKinds.FeatureRequest => "accent",
+        FeedbackKinds.Complaint => "warning",
+        _ => "neutral"
+    };
+
+    private static string SourceTone(string source) => source switch
+    {
+        "Agent" => "accent",
+        "User" => "neutral",
+        _ => "neutral"
+    };
+
+    private static string StatusTone(string status) => status switch
+    {
+        FeedbackKinds.Done => "positive",
+        FeedbackKinds.Planned => "accent",
+        FeedbackKinds.Triaged => "warning",
+        FeedbackKinds.WontFix => "neutral",
+        _ => "neutral"
+    };
 }

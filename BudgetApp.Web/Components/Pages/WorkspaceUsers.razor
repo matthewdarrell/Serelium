@@ -4,17 +4,21 @@
 @inject IWorkspaceContext Workspace
 @rendermode InteractiveServer
 
-<PageTitle>Workspace users</PageTitle>
+<PageTitle>Workspace Members</PageTitle>
 
 @if (!Workspace.IsWorkspaceOwner && !Workspace.IsSystemAdmin)
 {
-    <p>Only the workspace owner can manage users on this budget.</p>
+    <SrEmptyState Title="Workspace Members" Explanation="Only the workspace owner can manage users on this budget." />
 }
 else
 {
     <div class="container-fluid">
-        <h1>Users on this budget</h1>
-        <p class="text-secondary">Everyone listed here sees the same Real Budget and the same plans.</p>
+        <SrPageHeader Title="Workspace Members" Subtitle="Everyone listed here sees the same Real Budget and the same plans.">
+            <Actions>
+                <button type="button" class="btn btn-primary" @onclick="OpenAdd">Add Member</button>
+            </Actions>
+        </SrPageHeader>
+        <p class="text-secondary">The owner can add members. Members can view and edit this budget. Only a system admin can lock accounts or manage other workspaces.</p>
 
         @if (!string.IsNullOrEmpty(error))
         {
@@ -25,45 +29,73 @@ else
             <div class="alert alert-success">@success</div>
         }
 
-        <div class="card mb-4">
-            <div class="card-body">
-                <h2 class="h5">Add user</h2>
-                <div class="row g-2 align-items-end">
-                    <div class="col-md-4">
-                        <label class="form-label">Username</label>
-                        <input class="form-control" @bind="newUserName" />
+        <div class="table-responsive card sr-card-lg">
+            <table class="table table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th>Username</th>
+                        <th>Role</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (users.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="2" class="text-secondary">No members yet.</td>
+                        </tr>
+                    }
+                    @foreach (var user in users)
+                    {
+                        <tr>
+                            <td>@user.UserName</td>
+                            <td class="d-flex flex-wrap gap-1">
+                                @if (user.IsOwner)
+                                {
+                                    <SrStatusBadge Text="Owner" Tone="accent" />
+                                }
+                                @if (user.IsSystemAdmin)
+                                {
+                                    <SrStatusBadge Text="Admin" Tone="warning" />
+                                }
+                                @if (!user.IsOwner && !user.IsSystemAdmin)
+                                {
+                                    <SrStatusBadge Text="Member" Tone="neutral" />
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    @if (showAdd)
+    {
+        <div class="modal fade show d-block" tabindex="-1">
+            <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Add Member</h5>
+                        <button type="button" class="btn-close" @onclick="CloseAdd"></button>
                     </div>
-                    <div class="col-md-4">
-                        <label class="form-label">Password</label>
-                        <PasswordInput @bind-Value="newPassword" Autocomplete="new-password" />
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label">Username</label>
+                            <input class="form-control" @bind="newUserName" />
+                        </div>
+                        <div>
+                            <label class="form-label">Password</label>
+                            <PasswordInput @bind-Value="newPassword" Autocomplete="new-password" />
+                        </div>
                     </div>
-                    <div class="col-12 col-md-auto">
-                        <button class="btn btn-primary w-100" @onclick="AddAsync">Add</button>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" @onclick="CloseAdd">Cancel</button>
+                        <button class="btn btn-primary" @onclick="AddAsync">Add Member</button>
                     </div>
                 </div>
             </div>
         </div>
-
-        <table class="table table-hover">
-            <thead>
-                <tr>
-                    <th>Username</th>
-                    <th>Owner</th>
-                    <th>Admin</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var user in users)
-                {
-                    <tr>
-                        <td>@user.UserName</td>
-                        <td>@(user.IsOwner ? "yes" : "")</td>
-                        <td>@(user.IsSystemAdmin ? "yes" : "")</td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-    </div>
+    }
 }
 
 @code {
@@ -72,6 +104,7 @@ else
     private string newPassword = "";
     private string? error;
     private string? success;
+    private bool showAdd;
 
     protected override async Task OnInitializedAsync()
     {
@@ -85,6 +118,17 @@ else
         users = (await Users.ListWorkspaceUsersAsync()).ToList();
     }
 
+    private void OpenAdd()
+    {
+        error = success = null;
+        showAdd = true;
+    }
+
+    private void CloseAdd()
+    {
+        showAdd = false;
+    }
+
     private async Task AddAsync()
     {
         error = success = null;
@@ -95,6 +139,7 @@ else
             await Users.AddUserToWorkspaceAsync(newUserName, newPassword, workspaceId);
             success = $"Added {newUserName}.";
             newUserName = newPassword = "";
+            showAdd = false;
             await ReloadAsync();
         }
         catch (Exception ex)

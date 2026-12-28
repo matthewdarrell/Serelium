@@ -1,0 +1,224 @@
+.sr-account-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-bottom: 0.65rem;
+    color: var(--sr-text-secondary);
+    text-decoration: none;
+    font-size: 0.875rem;
+}
+
+.sr-account-back:hover {
+    color: var(--sr-text-primary);
+}
+
+.sr-account-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.sr-account-title h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+}
+
+.sr-account-kpi-strip {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+    margin-bottom: 1.25rem;
+}
+
+@media (min-width: 641px) {
+    .sr-account-kpi-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 1100px) {
+    .sr-account-kpi-strip {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+.sr-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    margin-bottom: 1rem;
+    background: var(--sr-bg-surface);
+    border: 1px solid var(--sr-border);
+    border-radius: var(--sr-radius-md);
+}
+
+.sr-tab {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--sr-text-secondary);
+    padding: 0.45rem 0.85rem;
+    border-radius: var(--sr-radius-sm);
+    font-weight: 500;
+    font-size: 0.875rem;
+}
+
+.sr-tab:hover {
+    color: var(--sr-text-primary);
+    background: var(--sr-bg-elevated);
+}
+
+.sr-tab.is-active {
+    color: var(--sr-text-primary);
+    background: var(--sr-accent-subtle);
+}
+
+.sr-panel {
+    background: var(--sr-bg-surface);
+    border: 1px solid var(--sr-border);
+    border-radius: var(--sr-radius-md);
+    padding: 1rem 1.1rem;
+    margin-bottom: 1rem;
+}
+
+.sr-panel h2 {
+    margin: 0 0 0.85rem;
+    font-size: 1.05rem;
+    font-weight: 600;
+}
+
+.sr-detail-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.85rem 1.25rem;
+}
+
+@media (min-width: 768px) {
+    .sr-detail-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 1100px) {
+    .sr-detail-grid.is-four {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+.sr-detail-label {
+    color: var(--sr-text-muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin-bottom: 0.25rem;
+}
+
+.sr-detail-value {
+    font-weight: 600;
+}
+
+.sr-linked-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.sr-linked-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.55rem 0;
+    border-bottom: 1px solid var(--sr-border-subtle);
+}
+
+.sr-linked-row:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+}
+
+.sr-projection-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: flex-end;
+    justify-content: space-between;
+    margin-bottom: 0.85rem;
+}
+
+.sr-projection-table {
+    background: var(--sr-bg-surface);
+    border: 1px solid var(--sr-border);
+    border-radius: var(--sr-radius-md);
+}
+
+.sr-amount-sub {
+    color: var(--sr-text-muted);
+    font-size: 0.75rem;
+    font-weight: 400;
+}
+
+.sr-amount-in {
+    color: var(--sr-positive);
+}
+
+.sr-row-warning > * {
+    background: var(--sr-warning-subtle);
+    box-shadow: inset 3px 0 0 var(--sr-warning);
+}
+
+.sr-row-danger > * {
+    background: var(--sr-danger-subtle);
+    box-shadow: inset 3px 0 0 var(--sr-danger);
+}
+
+.sr-amort-next > * {
+    background: var(--sr-accent-subtle);
+}
+
+.sr-amort-paid {
+    color: var(--sr-text-muted);
+}
+
+.sr-stat-card {
+    border: 1px solid var(--sr-border);
+    border-radius: var(--sr-radius-md);
+    background: var(--sr-bg-elevated);
+    padding: 0.85rem 1rem;
+    height: 100%;
+}
+
+.sr-stat-card .sr-stat-value {
+    font-size: 1.25rem;
+    font-weight: 600;
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+.sr-callout-danger,
+.sr-callout-warning,
+.sr-callout-calm {
+    border: 1px solid var(--sr-border);
+    border-radius: var(--sr-radius-md);
+    padding: 0.85rem 1rem;
+    margin-bottom: 1rem;
+}
+
+.sr-callout-danger {
+    border-color: rgba(229, 83, 83, 0.35);
+    background: var(--sr-danger-subtle);
+    color: var(--sr-danger);
+}
+
+.sr-callout-warning {
+    border-color: rgba(229, 169, 59, 0.35);
+    background: var(--sr-warning-subtle);
+}
+
+.sr-callout-calm {
+    background: var(--sr-bg-elevated);
+    color: var(--sr-text-secondary);
+}

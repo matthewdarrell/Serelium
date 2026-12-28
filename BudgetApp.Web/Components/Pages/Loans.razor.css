@@ -1,0 +1,132 @@
+.sr-loan-kpi-strip {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+    margin-bottom: 1.25rem;
+}
+
+@media (min-width: 900px) {
+    .sr-loan-kpi-strip {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+.sr-loan-table {
+    background: var(--sr-bg-surface);
+    border: 1px solid var(--sr-border);
+    border-radius: var(--sr-radius-md);
+}
+
+.sr-loan-table .table {
+    min-width: 0;
+}
+
+.sr-loan-table th,
+.sr-loan-table td {
+    vertical-align: middle;
+}
+
+.sr-loan-table .form-select-sm {
+    min-width: 7.5rem;
+}
+
+.sr-loan-sub {
+    white-space: normal;
+    max-width: 16rem;
+}
+
+.sr-loan-payoff {
+    white-space: nowrap;
+}
+
+.sr-loan-payoff {
+    min-width: 6.5rem;
+}
+
+@media (max-width: 1500px) {
+    .sr-loan-actions .action-label {
+        display: none;
+    }
+
+    .sr-loan-table th,
+    .sr-loan-table td {
+        padding-left: 0.55rem;
+        padding-right: 0.55rem;
+    }
+}
+
+.sr-sort {
+    cursor: pointer;
+    user-select: none;
+}
+
+.sr-loan-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.sr-loan-sub {
+    color: var(--sr-text-muted);
+    font-size: 0.75rem;
+    margin-top: 0.15rem;
+}
+
+.sr-loan-actions {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 0.35rem;
+    justify-content: flex-end;
+}
+
+.sr-amort-paid {
+    color: var(--sr-text-muted);
+}
+
+.sr-amort-next > * {
+    background: var(--sr-accent-subtle);
+}
+
+.sr-stat-card {
+    border: 1px solid var(--sr-border);
+    border-radius: var(--sr-radius-md);
+    background: var(--sr-bg-elevated);
+    padding: 0.85rem 1rem;
+    height: 100%;
+}
+
+.sr-stat-value {
+    font-size: 1.25rem;
+    font-weight: 600;
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+.sr-detail-label {
+    color: var(--sr-text-muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin-bottom: 0.25rem;
+}
+
+.sr-callout-warning,
+.sr-callout-calm {
+    border: 1px solid var(--sr-border);
+    border-radius: var(--sr-radius-md);
+    padding: 0.85rem 1rem;
+    margin-bottom: 1rem;
+}
+
+.sr-callout-warning {
+    border-color: rgba(229, 169, 59, 0.35);
+    background: var(--sr-warning-subtle);
+}
+
+.sr-callout-calm {
+    background: var(--sr-bg-elevated);
+    color: var(--sr-text-secondary);
+}

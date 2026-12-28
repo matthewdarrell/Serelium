@@ -6,14 +6,15 @@
 @inject IApiKeyService KeyService
 @inject IUserAdministrationService Users
 @inject IWorkspaceContext Workspace
+@inject NavigationManager Nav
+@inject IJSRuntime JS
 @rendermode InteractiveServer
 
 <PageTitle>@ApiKeyPageCopy.PageTitle</PageTitle>
 
 <div class="container-fluid">
-    <div class="page-header">
-        <h1>@ApiKeyPageCopy.PageTitle</h1>
-    </div>
+    <SrPageHeader Title="@ApiKeyPageCopy.PageTitle" Subtitle="Create a workspace key so your AI agent can read and update this budget." />
+
     <p class="text-secondary">
         A key is confined to one workspace. It acts as that workspace's current owner and cannot
         administer other workspaces. Send it as <code>X-Api-Key</code> or
@@ -35,11 +36,31 @@
 
     @if (!string.IsNullOrEmpty(createdKey))
     {
-        <div class="alert alert-warning">
-            <strong>@ApiKeyPageCopy.CopyNow</strong> @ApiKeyPageCopy.ShownOnce
+        <div class="sr-key-reveal mb-4">
+            <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+                <div>
+                    <strong>@ApiKeyPageCopy.CopyNow</strong> @ApiKeyPageCopy.ShownOnce
+                </div>
+                <button type="button" class="btn btn-sm btn-primary" @onclick="CopyCreatedKeyAsync">
+                    @(copied ? "Copied" : "Copy to clipboard")
+                </button>
+            </div>
             <input class="form-control mt-2 font-monospace" readonly value="@createdKey" />
         </div>
     }
+
+    <div class="card mb-4 sr-card-lg">
+        <div class="card-body">
+            <h2 class="h5 mb-2">Connect your AI agent</h2>
+            <p class="text-secondary mb-3">Point the agent at this API and send the key on every request.</p>
+            <dl class="row mb-0 sr-agent-dl">
+                <dt class="col-sm-3">API base URL</dt>
+                <dd class="col-sm-9"><code>@ApiBaseUrl</code></dd>
+                <dt class="col-sm-3">Header</dt>
+                <dd class="col-sm-9"><code>X-Api-Key: bgt_…</code></dd>
+            </dl>
+        </div>
+    </div>
 
     @if (CanManage)
     {
@@ -73,8 +94,8 @@
         </WriteGate>
     }
 
-    <div class="table-responsive">
-        <table class="table table-hover">
+    <div class="table-responsive card sr-card-lg">
+        <table class="table table-hover mb-0">
             <thead>
                 <tr>
                     @if (Workspace.IsSystemAdmin)
@@ -110,16 +131,16 @@
                         <td>@key.Name</td>
                         <td><code>@key.KeyPrefix…</code></td>
                         <td>@(string.IsNullOrEmpty(key.CreatedByUserName) ? key.CreatedByUserId : key.CreatedByUserName)</td>
-                        <td>@key.CreatedDate.ToLocalTime().ToString("g")</td>
-                        <td>@(key.LastUsedAt?.ToLocalTime().ToString("g") ?? "Never")</td>
+                        <td>@key.CreatedDate.ToLocalTime().ToString("MMM d, yyyy")</td>
+                        <td>@(key.LastUsedAt?.ToLocalTime().ToString("MMM d, yyyy") ?? "Never")</td>
                         <td>
                             @if (key.RevokedAt != null)
                             {
-                                <span class="badge bg-secondary">Revoked</span>
+                                <SrStatusBadge Text="Revoked" Tone="neutral" />
                             }
                             else
                             {
-                                <span class="badge bg-success">Active</span>
+                                <SrStatusBadge Text="Active" Tone="positive" />
                             }
                         </td>
                         @if (CanManage)
@@ -146,8 +167,11 @@
     private string? createdKey;
     private string? error;
     private bool busy;
+    private bool copied;
 
     private bool CanManage => Workspace.IsSystemAdmin || Workspace.IsWorkspaceOwner;
+
+    private string ApiBaseUrl => Nav.BaseUri.TrimEnd('/') + "/api/v1";
 
     private int ColumnCount
     {
@@ -188,6 +212,7 @@
     {
         error = null;
         createdKey = null;
+        copied = false;
         if (!CanManage)
         {
             error = "Only a system admin, or the owner of a workspace, can create API keys.";
@@ -228,6 +253,22 @@
         finally
         {
             busy = false;
+        }
+    }
+
+    private async Task CopyCreatedKeyAsync()
+    {
+        if (string.IsNullOrEmpty(createdKey))
+            return;
+
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", createdKey);
+            copied = true;
+        }
+        catch (Exception)
+        {
+            error = "Could not copy the key. Select it and copy it yourself.";
         }
     }
 

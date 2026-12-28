@@ -7,26 +7,138 @@
 @inject IBudgetPlanService PlanService
 @inject IPlanContextService PlanContext
 @inject PlanSelectionService PlanSelection
-@inject NavigationManager Navigation
+@implements IDisposable
 
-<PageTitle>Budget Plans</PageTitle>
+<PageTitle>What-If Plans</PageTitle>
 
-<div class="container-fluid">
-    <div class="row mb-3">
-        <div class="col-md-12">
-            <h3>Budget Plans</h3>
-            <p class="text-muted">Create and manage what-if scenarios for your budget</p>
+<div class="container-fluid plans-page">
+    <SrPageHeader Title="What-If Plans"
+                  Subtitle="Create a copy of the budget, try changes, then apply the plan when it looks right.">
+        <Actions>
+            <WriteGate>
+                <button class="btn btn-primary" type="button" @onclick="ShowCreateModal">
+                    + New Plan
+                </button>
+            </WriteGate>
+        </Actions>
+    </SrPageHeader>
+
+    @if (!string.IsNullOrWhiteSpace(createMessage) && !showCreateModal)
+    {
+        <div class="alert @(createSuccess ? "alert-success" : "alert-danger")">
+            @createMessage
         </div>
-    </div>
+    }
 
-    <!-- Create New Plan Section -->
-    <div class="row mb-4">
-        <div class="col-md-6">
-            <div class="card">
-                <div class="card-header bg-primary text-white">
-                    <h5 class="mb-0">Create New Plan</h5>
+    @if (plans == null)
+    {
+        <p class="text-center py-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading plans...</p>
+    }
+    else if (!plans.Any())
+    {
+        <SrEmptyState Title="No what-if plans yet"
+                      Explanation="Create a plan to try a raise, a new bill, or a different savings rate without changing the real budget.">
+            <Actions>
+                <WriteGate>
+                    <button class="btn btn-primary" type="button" @onclick="ShowCreateModal">+ New Plan</button>
+                </WriteGate>
+            </Actions>
+        </SrEmptyState>
+    }
+    else
+    {
+        <div class="plan-list">
+            @foreach (var plan in plans)
+            {
+                var isActive = PlanContext.ActivePlanId == plan.Id;
+                <article class="plan-row @(isActive ? "is-active" : null)">
+                    <div class="plan-row-main">
+                        @if (editingPlanId == plan.Id)
+                        {
+                            <input type="text" class="form-control form-control-sm plan-rename" @bind="editPlanName" />
+                        }
+                        else
+                        {
+                            <div class="plan-row-title">
+                                <strong>@plan.Name</strong>
+                                @if (isActive)
+                                {
+                                    <SrStatusBadge Text="Active Plan" Tone="accent" />
+                                }
+                            </div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(plan.Description) && editingPlanId != plan.Id)
+                        {
+                            <p class="plan-row-copy">@plan.Description</p>
+                        }
+                        <div class="plan-row-meta">Created @plan.CreatedDate.ToLocalTime().ToString("yyyy-MM-dd")</div>
+                    </div>
+                    <div class="plan-row-actions">
+                        @if (editingPlanId == plan.Id)
+                        {
+                            <button class="btn btn-sm btn-primary" type="button" @onclick="() => SaveRename(plan.Id)">Save</button>
+                            <button class="btn btn-sm btn-outline-secondary" type="button" @onclick="CancelRename">Cancel</button>
+                        }
+                        else
+                        {
+                            @if (isActive)
+                            {
+                                <button class="btn btn-sm btn-primary" type="button" @onclick="ReturnToRealBudget">
+                                    Return to Real Budget
+                                </button>
+                            }
+                            else
+                            {
+                                <button class="btn btn-sm btn-primary" type="button" @onclick="() => ViewPlan(plan.Id, plan.Name)">
+                                    Switch to Plan
+                                </button>
+                            }
+                            <div class="plan-overflow">
+                                <button class="btn btn-sm btn-outline-secondary"
+                                        type="button"
+                                        aria-label="More actions for @plan.Name"
+                                        aria-expanded="@(openMenuPlanId == plan.Id)"
+                                        @onclick="() => ToggleMenu(plan.Id)"
+                                        @onclick:stopPropagation="true">
+                                    <i class="bi bi-three-dots"></i>
+                                </button>
+                                @if (openMenuPlanId == plan.Id)
+                                {
+                                    <ul class="dropdown-menu dropdown-menu-end show" @onclick:stopPropagation="true">
+                                        <li>
+                                            <button class="dropdown-item" type="button" @onclick="() => StartRename(plan.Id, plan.Name)">Rename</button>
+                                        </li>
+                                        <li>
+                                            <button class="dropdown-item" type="button" @onclick="() => ShowCloneModal(plan.Id, plan.Name)">Clone</button>
+                                        </li>
+                                        <li>
+                                            <button class="dropdown-item" type="button" @onclick="() => ShowApplyConfirmation(plan.Id, plan.Name)">Apply to Real Budget</button>
+                                        </li>
+                                        <li><hr class="dropdown-divider" /></li>
+                                        <li>
+                                            <button class="dropdown-item text-danger" type="button" @onclick="() => ShowDeleteConfirmation(plan.Id, plan.Name)">Delete</button>
+                                        </li>
+                                    </ul>
+                                }
+                            </div>
+                        }
+                    </div>
+                </article>
+            }
+        </div>
+    }
+</div>
+
+@if (showCreateModal)
+{
+    <div class="modal show d-block" tabindex="-1">
+        <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">New Plan</h5>
+                    <button type="button" class="btn-close" @onclick="HideCreateModal"></button>
                 </div>
-                <div class="card-body">
+                <div class="modal-body">
                     <div class="mb-3">
                         <label class="form-label">Plan Name</label>
                         <input type="text" class="form-control" @bind="newPlanName" @bind:event="oninput" placeholder="e.g., After Raise, Retirement Budget" />
@@ -35,115 +147,32 @@
                         <label class="form-label">Description (optional)</label>
                         <textarea class="form-control" @bind="newPlanDescription" rows="2" placeholder="What scenario does this plan represent?"></textarea>
                     </div>
+                    @if (!string.IsNullOrWhiteSpace(createMessage) && !createSuccess)
+                    {
+                        <div class="alert alert-danger mb-0">@createMessage</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="HideCreateModal">Cancel</button>
                     <WriteGate>
-                    <button class="btn btn-primary" @onclick="CreatePlan" disabled="@(string.IsNullOrWhiteSpace(newPlanName) || isCreating)">
-                        @if (isCreating)
-                        {
-                            <span class="spinner-border spinner-border-sm me-2"></span>
-                        }
-                        Create Plan
-                    </button>
+                        <button class="btn btn-primary" type="button" @onclick="CreatePlan" disabled="@(string.IsNullOrWhiteSpace(newPlanName) || isCreating)">
+                            @if (isCreating)
+                            {
+                                <span class="spinner-border spinner-border-sm me-2"></span>
+                            }
+                            Create Plan
+                        </button>
                     </WriteGate>
-                    @if (!string.IsNullOrWhiteSpace(createMessage))
-                    {
-                        <div class="alert @(createSuccess ? "alert-success" : "alert-danger") mt-2 mb-0">
-                            @createMessage
-                        </div>
-                    }
                 </div>
             </div>
         </div>
     </div>
-
-    <!-- Plans List -->
-    <div class="row">
-        <div class="col-md-12">
-            <div class="card">
-                <div class="card-header">
-                    <h5 class="mb-0">My Plans</h5>
-                </div>
-                <div class="card-body">
-                    @if (plans == null)
-                    {
-                        <p class="text-center"><span class="spinner-border spinner-border-sm me-2"></span>Loading plans...</p>
-                    }
-                    else if (!plans.Any())
-                    {
-                        <p class="text-muted text-center">No plans yet. Create your first plan above!</p>
-                    }
-                    else
-                    {
-                        <div class="table-responsive">
-                            <table class="table table-hover">
-                                <thead>
-                                    <tr>
-                                        <th>Name</th>
-                                        <th>Description</th>
-                                        <th>Created</th>
-                                        <th class="text-end">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var plan in plans)
-                                    {
-                                        <tr>
-                                            <td>
-                                                @if (editingPlanId == plan.Id)
-                                                {
-                                                    <input type="text" class="form-control form-control-sm" @bind="editPlanName" />
-                                                }
-                                                else
-                                                {
-                                                    <strong>@plan.Name</strong>
-                                                }
-                                            </td>
-                                            <td>@plan.Description</td>
-                                            <td>@plan.CreatedDate.ToLocalTime().ToString("yyyy-MM-dd")</td>
-                                            <td class="text-end">
-                                                @if (editingPlanId == plan.Id)
-                                                {
-                                                    <button class="btn btn-sm btn-success me-1" @onclick="() => SaveRename(plan.Id)">
-                                                        <i class="bi bi-check"></i> Save
-                                                    </button>
-                                                    <button class="btn btn-sm btn-secondary" @onclick="CancelRename">
-                                                        <i class="bi bi-x"></i> Cancel
-                                                    </button>
-                                                }
-                                                else
-                                                {
-                                                    <button class="btn btn-sm btn-info me-1" @onclick="() => ViewPlan(plan.Id, plan.Name)">
-                                                        <i class="bi bi-eye"></i> View
-                                                    </button>
-                                                    <button class="btn btn-sm btn-warning me-1" @onclick="() => StartRename(plan.Id, plan.Name)">
-                                                        <i class="bi bi-pencil"></i> Rename
-                                                    </button>
-                                                    <button class="btn btn-sm btn-secondary me-1" @onclick="() => ShowCloneModal(plan.Id, plan.Name)">
-                                                        <i class="bi bi-copy"></i> Clone
-                                                    </button>
-                                                    <button class="btn btn-sm btn-success me-1" @onclick="() => ShowApplyConfirmation(plan.Id, plan.Name)">
-                                                        <i class="bi bi-check2-circle"></i> Apply
-                                                    </button>
-                                                    <button class="btn btn-sm btn-danger" @onclick="() => ShowDeleteConfirmation(plan.Id, plan.Name)">
-                                                        <i class="bi bi-trash"></i> Delete
-                                                    </button>
-                                                }
-                                            </td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
-                        </div>
-                    }
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
+}
 
 <!-- Delete Confirmation Modal -->
 @if (showDeleteModal)
 {
-    <div class="modal show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+    <div class="modal show d-block" tabindex="-1">
         <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
@@ -166,7 +195,7 @@
 <!-- Apply Confirmation Modal -->
 @if (showApplyModal)
 {
-    <div class="modal show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+    <div class="modal show d-block" tabindex="-1">
         <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
@@ -185,7 +214,7 @@
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" @onclick="HideApplyConfirmation">Cancel</button>
-                    <button type="button" class="btn btn-success" @onclick="ConfirmApply">Apply Plan</button>
+                    <button type="button" class="btn btn-primary" @onclick="ConfirmApply">Apply Plan</button>
                 </div>
             </div>
         </div>
@@ -195,7 +224,7 @@
 <!-- Clone Plan Modal -->
 @if (showCloneModal)
 {
-    <div class="modal show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+    <div class="modal show d-block" tabindex="-1">
         <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content">
                 <div class="modal-header">
@@ -233,12 +262,14 @@
 }
 
 @code {
-    private List<BudgetPlan> plans = new();
+    private List<BudgetPlan>? plans;
     private string newPlanName = string.Empty;
     private string newPlanDescription = string.Empty;
     private bool isCreating = false;
     private string createMessage = string.Empty;
     private bool createSuccess = false;
+    private bool showCreateModal = false;
+    private int? openMenuPlanId;
 
     private int? editingPlanId;
     private string editPlanName = string.Empty;
@@ -261,12 +292,31 @@
 
     protected override async Task OnInitializedAsync()
     {
+        PlanContext.OnPlanChanged += OnPlanChanged;
         await LoadPlans();
+    }
+
+    private void OnPlanChanged()
+    {
+        openMenuPlanId = null;
+        StateHasChanged();
     }
 
     private async Task LoadPlans()
     {
         plans = (await PlanService.GetAllPlansAsync()).ToList();
+    }
+
+    private void ShowCreateModal()
+    {
+        createMessage = string.Empty;
+        createSuccess = false;
+        showCreateModal = true;
+    }
+
+    private void HideCreateModal()
+    {
+        showCreateModal = false;
     }
 
     private async Task CreatePlan()
@@ -282,6 +332,7 @@
             createSuccess = true;
             newPlanName = string.Empty;
             newPlanDescription = string.Empty;
+            showCreateModal = false;
             await LoadPlans();
             PlanContext.NotifyPlansChanged();
         }
@@ -300,11 +351,21 @@
     private async Task ViewPlan(int planId, string planName)
     {
         await PlanSelection.SelectAsync(planId, planName);
-        Navigation.NavigateTo("");
+    }
+
+    private async Task ReturnToRealBudget()
+    {
+        await PlanSelection.SelectAsync(null, null);
+    }
+
+    private void ToggleMenu(int planId)
+    {
+        openMenuPlanId = openMenuPlanId == planId ? null : planId;
     }
 
     private void StartRename(int planId, string currentName)
     {
+        openMenuPlanId = null;
         editingPlanId = planId;
         editPlanName = currentName;
     }
@@ -339,6 +400,7 @@
 
     private void ShowDeleteConfirmation(int planId, string planName)
     {
+        openMenuPlanId = null;
         deletePlanId = planId;
         deletePlanName = planName;
         showDeleteModal = true;
@@ -369,6 +431,7 @@
 
     private void ShowApplyConfirmation(int planId, string planName)
     {
+        openMenuPlanId = null;
         applyPlanId = planId;
         applyPlanName = planName;
         showApplyModal = true;
@@ -402,6 +465,7 @@
 
     private void ShowCloneModal(int planId, string planName)
     {
+        openMenuPlanId = null;
         cloneSourcePlanId = planId;
         cloneSourcePlanName = planName;
         clonePlanName = $"Copy of {planName}";
@@ -444,5 +508,10 @@
             isCloning = false;
             StateHasChanged();
         }
+    }
+
+    public void Dispose()
+    {
+        PlanContext.OnPlanChanged -= OnPlanChanged;
     }
 }

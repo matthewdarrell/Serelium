@@ -9,164 +9,170 @@
 <PageTitle>Loans</PageTitle>
 
 <div class="container-fluid">
-    <div class="row">
-        <div class="col-12">
-            <div class="page-header">
-                <h1>Loans</h1>
-                <div class="page-header-actions">
-                    <WriteGate>
-                        <button class="btn btn-primary" @onclick="ShowAddLoanModal">
-                            <i class="bi bi-plus-circle"></i> Add Loan
-                        </button>
-                    </WriteGate>
-                </div>
-            </div>
+    <SrPageHeader Title="Loans" Subtitle="Principal remaining, monthly obligation, and payoff schedules.">
+        <Actions>
+            <WriteGate>
+                <button class="btn btn-primary" @onclick="ShowAddLoanModal">
+                    <i class="bi bi-plus-circle"></i> Add Loan
+                </button>
+            </WriteGate>
+        </Actions>
+    </SrPageHeader>
 
-            @if (loans == null)
-            {
-                <div class="text-center">
-                    <div class="spinner-border" role="status">
-                        <span class="visually-hidden">Loading...</span>
-                    </div>
-                </div>
-            }
-            else if (!loans.Any())
-            {
-                <div class="alert alert-info">
-                    <i class="bi bi-info-circle"></i> No loans found. Add your first loan to get started.
-                </div>
-            }
-            else
-            {
-                <div class="row">
-                    <div class="col-12">
-                        <div class="card">
-                            <div class="card-body">
-                                <div class="table-responsive">
-                                    <table class="table table-hover">
-                                        <thead>
-                                            <tr>
-                                                <th @onclick='() => SortBy("Name")' style="cursor: pointer;">
-                                                    Name <i class="bi @GetSortIcon("Name")"></i>
-                                                </th>
-                                                <th @onclick='() => SortBy("LoanBalance")' style="cursor: pointer;">
-                                                    Balance <i class="bi @GetSortIcon("LoanBalance")"></i>
-                                                </th>
-                                                <th @onclick='() => SortBy("MonthlyPayment")' style="cursor: pointer;">
-                                                    Monthly Payment <i class="bi @GetSortIcon("MonthlyPayment")"></i>
-                                                </th>
-                                                <th @onclick='() => SortBy("InterestRate")' style="cursor: pointer;">
-                                                    Interest Rate <i class="bi @GetSortIcon("InterestRate")"></i>
-                                                </th>
-                                                <th @onclick='() => SortBy("PaymentDay")' style="cursor: pointer;">
-                                                    Payment Day <i class="bi @GetSortIcon("PaymentDay")"></i>
-                                                </th>
-                                                <th>Payment Account</th>
-                                                <th>Payoff Info</th>
-                                                <th @onclick='() => SortBy("Status")' style="cursor: pointer;">
-                                                    Status <i class="bi @GetSortIcon("Status")"></i>
-                                                </th>
-                                                <th>Actions</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            @foreach (var loan in GetSortedLoans())
-                                            {
-                                                <tr>
-                                                    <td>
-                                                        <strong>@loan.Name</strong>
-                                                        @if (!string.IsNullOrEmpty(loan.Description))
-                                                        {
-                                                            <br><small class="text-muted">@loan.Description</small>
-                                                        }
-                                                    </td>
-                                                    <td>
-                                                        <strong>@loan.LoanBalance.ToString("C")</strong>
-                                                        <div class="small text-muted">@BalanceLine(loan)</div>
-                                                    </td>
-                                                    <td>@loan.MonthlyPayment.ToString("C")</td>
-                                                    <td>
-                                                        <span class="badge bg-info">@loan.InterestRate.ToString("F2")% APR</span>
-                                                        @if (loan.InterestRate == 0)
-                                                        {
-                                                            <div class="small text-warning mt-1">@LoanAmortizationCalculator.InterestRateMissingMessage</div>
-                                                        }
-                                                    </td>
-                                                    <td>
-                                                        Day @loan.PaymentDay
-                                                        @if (loan.DaysUntilPayment <= 7)
-                                                        {
-                                                            <br><span class="badge bg-warning">@loan.DaysUntilPayment days</span>
-                                                        }
-                                                    </td>
-                                                    <td>
-                                                        <select class="form-select form-select-sm"
-                                                                value="@(loan.PaymentAccountId?.ToString() ?? "")"
-                                                                @onchange="@(e => UpdatePaymentAccount(loan.Id, e.Value?.ToString()))">
-                                                            <option value="">Not set</option>
-                                                            @if (accounts != null)
-                                                            {
-                                                                @foreach (var account in accounts.Where(a => a.IsActive && !(a is LoanAccount)))
-                                                                {
-                                                                    <option value="@account.Id">@account.Name</option>
-                                                                }
-                                                            }
-                                                        </select>
-                                                    </td>
-                                                    <td>
-                                                        @if (loanInfo.ContainsKey(loan.Id))
-                                                        {
-                                                            var info = loanInfo[loan.Id];
-                                                            @if (info.PayoffDate.HasValue)
-                                                            {
-                                                                <div><small class="text-muted">Payoff:</small> @info.PayoffDate.Value.ToString("MM/dd/yyyy")</div>
-                                                                <div><small class="text-muted">Payments:</small> @info.PaymentsLeft</div>
-                                                                <div><small class="text-muted">Interest left:</small> @info.TotalInterestLeft?.ToString("C")</div>
-                                                            }
-                                                            else
-                                                            {
-                                                                <span class="text-warning">Does not pay off</span>
-                                                            }
-                                                            @if (info.PercentPaidOff is decimal percentPaid)
-                                                            {
-                                                                <div><small class="text-muted">Paid off:</small> @percentPaid.ToString("0.0")%</div>
-                                                            }
-                                                        }
-                                                        else
-                                                        {
-                                                            <span class="text-muted">Calculating...</span>
-                                                        }
-                                                    </td>
-                                                    <td>
-                                                        <span class="badge @(loan.IsActive ? "bg-success" : "bg-secondary")">
-                                                            @(loan.IsActive ? "Active" : "Inactive")
-                                                        </span>
-                                                    </td>
-                                                    <td>
-                                                        <div class="btn-group" role="group">
-                                                            <button class="btn btn-sm btn-outline-info" @onclick="() => ShowAmortizationModal(loan)">
-                                                                <i class="bi bi-table"></i> Schedule
-                                                            </button>
-                                                            <button class="btn btn-sm btn-outline-primary" @onclick="() => ShowEditLoanModal(loan)">
-                                                                <i class="bi bi-pencil"></i> Edit
-                                                            </button>
-                                                            <button class="btn btn-sm btn-outline-danger" @onclick="() => ShowDeleteLoanModal(loan)">
-                                                                <i class="bi bi-trash"></i> Delete
-                                                            </button>
-                                                        </div>
-                                                    </td>
-                                                </tr>
-                                            }
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            }
+    @if (loans == null)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
         </div>
-    </div>
+    }
+    else if (!loans.Any())
+    {
+        <SrEmptyState Title="No loans yet"
+                      Explanation="Add a loan to track principal, payment day, and the amortization schedule.">
+            <Actions>
+                <WriteGate>
+                    <button class="btn btn-primary" @onclick="ShowAddLoanModal">
+                        <i class="bi bi-plus-circle"></i> Add Loan
+                    </button>
+                </WriteGate>
+            </Actions>
+        </SrEmptyState>
+    }
+    else
+    {
+        <div class="sr-loan-kpi-strip">
+            <SrKpiCard Label="Total Principal Remaining"
+                       Value="@TotalPrincipalRemaining.ToString("C")"
+                       Detail="@ActiveLoanCountLabel" />
+            <SrKpiCard Label="Monthly Loan Obligation"
+                       Value="@MonthlyLoanObligation.ToString("C")"
+                       Detail="Active loans only" />
+            <SrKpiCard Label="Weighted Avg APR"
+                       Value="@(WeightedAverageApr is decimal apr ? $"{apr:0.00}%" : "—")"
+                       Detail="Weighted by remaining principal" />
+        </div>
+
+        <div class="table-responsive sr-loan-table">
+            <table class="table table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th class="sr-sort" @onclick='() => SortBy("Name")'>
+                            Name <i class="bi @GetSortIcon("Name")"></i>
+                        </th>
+                        <th class="sr-sort sr-amount" @onclick='() => SortBy("LoanBalance")'>
+                            Balance <i class="bi @GetSortIcon("LoanBalance")"></i>
+                        </th>
+                        <th class="sr-sort sr-amount" @onclick='() => SortBy("MonthlyPayment")'>
+                            Monthly Payment <i class="bi @GetSortIcon("MonthlyPayment")"></i>
+                        </th>
+                        <th class="sr-sort sr-amount" @onclick='() => SortBy("InterestRate")'>
+                            APR <i class="bi @GetSortIcon("InterestRate")"></i>
+                        </th>
+                        <th class="sr-sort" @onclick='() => SortBy("PaymentDay")'>
+                            Payment Day <i class="bi @GetSortIcon("PaymentDay")"></i>
+                        </th>
+                        <th>Payment Account</th>
+                        <th>Payoff Info</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var loan in GetSortedLoans())
+                    {
+                        <tr>
+                            <td>
+                                <div class="sr-loan-name">
+                                    @loan.Name
+                                    <SrStatusBadge Text="@(loan.IsActive ? "Active" : "Inactive")" Tone="@(loan.IsActive ? "positive" : "neutral")" />
+                                </div>
+                                @if (!string.IsNullOrEmpty(loan.Description))
+                                {
+                                    <div class="sr-loan-sub">@loan.Description</div>
+                                }
+                                <div class="sr-loan-sub">@BalanceLine(loan)</div>
+                            </td>
+                            <td class="sr-amount">
+                                @loan.LoanBalance.ToString("C")
+                            </td>
+                            <td class="sr-amount">@loan.MonthlyPayment.ToString("C")</td>
+                            <td class="sr-amount">
+                                @loan.InterestRate.ToString("F2")%
+                                @if (loan.InterestRate == 0)
+                                {
+                                    <div class="sr-loan-sub text-warning">@LoanAmortizationCalculator.InterestRateMissingMessage</div>
+                                }
+                            </td>
+                            <td>
+                                Day @loan.PaymentDay
+                                @if (loan.DaysUntilPayment <= 0)
+                                {
+                                    <div class="mt-1"><SrStatusBadge Text="Due today" Tone="danger" /></div>
+                                }
+                                else if (loan.DaysUntilPayment <= 7)
+                                {
+                                    <div class="mt-1"><SrStatusBadge Text="@($"{loan.DaysUntilPayment} days")" Tone="warning" /></div>
+                                }
+                            </td>
+                            <td>
+                                <select class="form-select form-select-sm"
+                                        value="@(loan.PaymentAccountId?.ToString() ?? "")"
+                                        @onchange="@(e => UpdatePaymentAccount(loan.Id, e.Value?.ToString()))">
+                                    <option value="">Not set</option>
+                                    @if (accounts != null)
+                                    {
+                                        @foreach (var account in accounts.Where(a => a.IsActive && !(a is LoanAccount)))
+                                        {
+                                            <option value="@account.Id">@account.Name</option>
+                                        }
+                                    }
+                                </select>
+                            </td>
+                            <td>
+                                @if (loanInfo.ContainsKey(loan.Id))
+                                {
+                                    var info = loanInfo[loan.Id];
+                                    @if (info.PayoffDate.HasValue)
+                                    {
+                                        <div class="sr-loan-payoff">@info.PayoffDate.Value.ToString("MM/dd/yyyy")</div>
+                                        <div class="sr-loan-sub">@info.PaymentsLeft payments · @info.TotalInterestLeft?.ToString("C") interest</div>
+                                    }
+                                    else
+                                    {
+                                        <SrStatusBadge Text="Does not pay off" Tone="warning" />
+                                    }
+                                    @if (info.PercentPaidOff is decimal percentPaid)
+                                    {
+                                        <div><span class="text-muted">Paid off:</span> @percentPaid.ToString("0.0")%</div>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="text-muted">Calculating...</span>
+                                }
+                            </td>
+                            <td>
+                                <div class="sr-loan-actions">
+                                    <button class="btn btn-sm btn-outline-secondary" title="Schedule" aria-label="Schedule" @onclick="() => ShowAmortizationModal(loan)">
+                                        <i class="bi bi-table"></i><span class="action-label"> Schedule</span>
+                                    </button>
+                                    <WriteGate>
+                                        <button class="btn btn-sm btn-outline-secondary" title="Edit" aria-label="Edit" @onclick="() => ShowEditLoanModal(loan)">
+                                            <i class="bi bi-pencil"></i><span class="action-label"> Edit</span>
+                                        </button>
+                                        <button class="btn btn-sm btn-outline-danger" title="Delete" aria-label="Delete" @onclick="() => ShowDeleteLoanModal(loan)">
+                                            <i class="bi bi-trash"></i><span class="action-label"> Delete</span>
+                                        </button>
+                                    </WriteGate>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
 </div>
 
 <!-- Add/Edit Loan Modal -->
@@ -362,7 +368,7 @@
                     {
                         @if (loanSummary.Warnings.Count > 0)
                         {
-                            <div class="alert alert-warning">
+                            <div class="sr-callout-warning">
                                 @foreach (var warning in loanSummary.Warnings)
                                 {
                                     <div>@warning.Message</div>
@@ -370,37 +376,37 @@
                             </div>
                         }
                         <div class="row mb-3">
-                            <div class="col-12 mb-2">@BalanceLine(loanSummary)</div>
-                            <div class="col-md-3"><small class="text-muted">Principal</small><div>@loanSummary.Principal.ToString("C")</div></div>
-                            <div class="col-md-3"><small class="text-muted">APR</small><div>@loanSummary.InterestRate.ToString("F2")%</div></div>
-                            <div class="col-md-3"><small class="text-muted">Payment</small><div>@loanSummary.MonthlyPayment.ToString("C") on day @loanSummary.PaymentDay</div></div>
-                            <div class="col-md-3"><small class="text-muted">Paying account</small><div>@(loanSummary.PaymentAccountName ?? "None")</div></div>
+                            <div class="col-12 mb-2 sr-loan-sub">@BalanceLine(loanSummary)</div>
+                            <div class="col-md-3"><div class="sr-detail-label">Principal</div><div class="sr-currency">@loanSummary.Principal.ToString("C")</div></div>
+                            <div class="col-md-3"><div class="sr-detail-label">APR</div><div class="sr-currency">@loanSummary.InterestRate.ToString("F2")%</div></div>
+                            <div class="col-md-3"><div class="sr-detail-label">Payment</div><div class="sr-currency">@loanSummary.MonthlyPayment.ToString("C") on day @loanSummary.PaymentDay</div></div>
+                            <div class="col-md-3"><div class="sr-detail-label">Paying account</div><div>@(loanSummary.PaymentAccountName ?? "None")</div></div>
                         </div>
                         @if (loanSummary.FinalPayment is { } finalPayment)
                         {
-                            <div class="alert alert-success">Final payment @finalPayment.Amount.ToString("C") on @finalPayment.Date.ToString("MMMM d, yyyy")</div>
+                            <div class="sr-callout-calm">Final payment @finalPayment.Amount.ToString("C") on @finalPayment.Date.ToString("MMMM d, yyyy")</div>
                         }
                         <div class="row mb-3">
-                            <div class="col-md-3"><small class="text-muted">Next payment</small><div>@(loanSummary.NextPaymentDate?.ToString("MM/dd/yyyy") ?? "—")</div></div>
-                            <div class="col-md-3"><small class="text-muted">Payoff</small><div>@(loanSummary.PayoffDate?.ToString("MM/dd/yyyy") ?? "Does not pay off")</div></div>
-                            <div class="col-md-3"><small class="text-muted">Payments left</small><div>@(loanSummary.PaymentsLeft?.ToString() ?? "—")</div></div>
-                            <div class="col-md-3"><small class="text-muted">Left to pay</small><div>@(loanSummary.TotalLeftToPay?.ToString("C") ?? "—")</div></div>
+                            <div class="col-md-3"><div class="sr-detail-label">Next payment</div><div>@(loanSummary.NextPaymentDate?.ToString("MM/dd/yyyy") ?? "—")</div></div>
+                            <div class="col-md-3"><div class="sr-detail-label">Payoff</div><div>@(loanSummary.PayoffDate?.ToString("MM/dd/yyyy") ?? "Does not pay off")</div></div>
+                            <div class="col-md-3"><div class="sr-detail-label">Payments left</div><div>@(loanSummary.PaymentsLeft?.ToString() ?? "—")</div></div>
+                            <div class="col-md-3"><div class="sr-detail-label">Left to pay</div><div class="sr-amount">@(loanSummary.TotalLeftToPay?.ToString("C") ?? "—")</div></div>
                         </div>
                         <div class="row mb-3">
                             <div class="col-md-6 mb-3 mb-md-0">
-                                <div class="border rounded p-3 h-100">
-                                    <div class="text-muted">Interest left</div>
-                                    <div class="fs-4 fw-semibold">@(loanSummary.TotalInterestLeft?.ToString("C") ?? "—")</div>
-                                    <div class="small text-muted">Remaining schedule</div>
+                                <div class="sr-stat-card">
+                                    <div class="sr-detail-label">Interest left</div>
+                                    <div class="sr-stat-value">@(loanSummary.TotalInterestLeft?.ToString("C") ?? "—")</div>
+                                    <div class="sr-loan-sub">Remaining schedule</div>
                                 </div>
                             </div>
                             <div class="col-md-6">
-                                <div class="border rounded p-3 h-100">
-                                    <div class="text-muted">Total lifetime interest</div>
-                                    <div class="fs-4 fw-semibold">@(loanSummary.TotalLifetimeInterest?.ToString("C") ?? "—")</div>
+                                <div class="sr-stat-card">
+                                    <div class="sr-detail-label">Total lifetime interest</div>
+                                    <div class="sr-stat-value">@(loanSummary.TotalLifetimeInterest?.ToString("C") ?? "—")</div>
                                     @if (!string.IsNullOrWhiteSpace(loanSummary.TotalLifetimeInterestNote))
                                     {
-                                        <div class="small text-muted">@loanSummary.TotalLifetimeInterestNote</div>
+                                        <div class="sr-loan-sub">@loanSummary.TotalLifetimeInterestNote</div>
                                     }
                                 </div>
                             </div>
@@ -425,9 +431,8 @@
                                 <span class="text-muted"> — @loanSchedule.LifetimeInterestPaidNote</span>
                             }
                         </p>
-                        <div class="card mb-3">
-                            <div class="card-body">
-                                <h6 class="card-title">Extra payment</h6>
+                        <div class="sr-stat-card mb-3">
+                                <h6>Extra payment</h6>
                                 <div class="row">
                                     <div class="col-md-4">
                                         <label class="form-label">Extra per month</label>
@@ -450,44 +455,43 @@
                                         Months saved: @(whatIf.PaymentsSaved?.ToString() ?? "—")
                                     </div>
                                 }
-                            </div>
                         </div>
                         @if (loanSchedule.PastPayments.Count == 0 && !string.IsNullOrEmpty(loanSchedule.Note))
                         {
-                            <div class="alert alert-info">@loanSchedule.Note</div>
+                            <div class="sr-callout-calm">@loanSchedule.Note</div>
                         }
                         @if (loanSchedule.PastPayments.Count == 0 && loanSchedule.Remaining.Payments.Count == 0)
                         {
-                            <div class="alert alert-info">No remaining payments.</div>
+                            <p class="text-muted">No remaining payments.</p>
                         }
                         else
                         {
                             <div class="table-responsive">
-                                <table class="table table-sm">
+                                <table class="table table-sm mb-0">
                                     <thead>
                                         <tr>
-                                            <th>#</th>
+                                            <th>Payment #</th>
                                             <th>Date</th>
-                                            <th>Payment</th>
-                                            <th>Principal</th>
-                                            <th>Interest</th>
-                                            <th>Balance after</th>
+                                            <th class="sr-amount">Payment</th>
+                                            <th class="sr-amount">Principal</th>
+                                            <th class="sr-amount">Interest</th>
+                                            <th class="sr-amount">Remaining Balance</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         @foreach (var payment in loanSchedule.PastPayments)
                                         {
-                                            <tr class="text-muted">
-                                                <td>@payment.PaymentNumber <span class="badge bg-secondary">Paid (est.)</span></td>
+                                            <tr class="sr-amort-paid">
+                                                <td>@payment.PaymentNumber <SrStatusBadge Text="Paid (est.)" Tone="neutral" /></td>
                                                 <td>@payment.PaymentDate.ToString("MM/dd/yyyy")</td>
-                                                <td>@payment.PaymentAmount.ToString("C")</td>
-                                                <td>@payment.PrincipalPortion.ToString("C")</td>
-                                                <td>@payment.InterestPortion.ToString("C")</td>
-                                                <td>
+                                                <td class="sr-amount">@payment.PaymentAmount.ToString("C")</td>
+                                                <td class="sr-amount">@payment.PrincipalPortion.ToString("C")</td>
+                                                <td class="sr-amount">@payment.InterestPortion.ToString("C")</td>
+                                                <td class="sr-amount">
                                                     @payment.RemainingBalance.ToString("C")
                                                     @if (payment.BalanceAdjustment is decimal adjustment)
                                                     {
-                                                        <div class="small">Adjustment @adjustment.ToString("C")</div>
+                                                        <div class="sr-loan-sub">Adjustment @adjustment.ToString("C")</div>
                                                     }
                                                 </td>
                                             </tr>
@@ -495,24 +499,24 @@
                                         @if (loanSchedule.PastPayments.Count > 0)
                                         {
                                             <tr>
-                                                <td colspan="6"><div class="alert alert-info mb-0">@loanSchedule.Note</div></td>
+                                                <td colspan="6"><div class="sr-callout-calm mb-0">@loanSchedule.Note</div></td>
                                             </tr>
                                         }
                                         @foreach (var payment in loanSchedule.Remaining.Payments)
                                         {
-                                            <tr class="@(payment.IsNext ? "table-primary" : payment.RemainingBalance == 0 ? "table-success" : "")">
+                                            <tr class="@(payment.IsNext ? "sr-amort-next" : null)">
                                                 <td>
                                                     @payment.PaymentNumber
                                                     @if (payment.IsNext)
                                                     {
-                                                        <span class="badge bg-primary">Next</span>
+                                                        <span class="ms-1"><SrStatusBadge Text="Next" Tone="accent" /></span>
                                                     }
                                                 </td>
                                                 <td>@payment.PaymentDate.ToString("MM/dd/yyyy")</td>
-                                                <td>@payment.PaymentAmount.ToString("C")</td>
-                                                <td class="text-success">@payment.PrincipalPortion.ToString("C")</td>
-                                                <td class="text-danger">@payment.InterestPortion.ToString("C")</td>
-                                                <td><strong>@payment.RemainingBalance.ToString("C")</strong></td>
+                                                <td class="sr-amount">@payment.PaymentAmount.ToString("C")</td>
+                                                <td class="sr-amount">@payment.PrincipalPortion.ToString("C")</td>
+                                                <td class="sr-amount">@payment.InterestPortion.ToString("C")</td>
+                                                <td class="sr-amount">@payment.RemainingBalance.ToString("C")</td>
                                             </tr>
                                         }
                                     </tbody>
@@ -577,6 +581,33 @@
     // Sorting
     private string sortColumn = "Name";
     private bool sortAscending = true;
+
+    private IEnumerable<LoanAccount> ActiveLoans =>
+        loans?.Where(l => l.IsActive) ?? Enumerable.Empty<LoanAccount>();
+
+    private decimal TotalPrincipalRemaining => ActiveLoans.Sum(l => l.LoanBalance);
+
+    private decimal MonthlyLoanObligation => ActiveLoans.Sum(l => l.MonthlyPayment);
+
+    private decimal? WeightedAverageApr
+    {
+        get
+        {
+            var principal = TotalPrincipalRemaining;
+            if (principal <= 0m)
+                return null;
+            return ActiveLoans.Sum(l => l.LoanBalance * l.InterestRate) / principal;
+        }
+    }
+
+    private string ActiveLoanCountLabel
+    {
+        get
+        {
+            var count = ActiveLoans.Count();
+            return count == 1 ? "1 active loan" : $"{count} active loans";
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
