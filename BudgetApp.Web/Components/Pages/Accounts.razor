@@ -15,156 +15,105 @@
 <PageTitle>Accounts</PageTitle>
 
 <div class="container-fluid">
-    <div class="row">
-        <div class="col-12">
-            <div class="page-header">
-                <h1>Accounts</h1>
-                <div class="page-header-actions">
-                    <select class="form-select" @bind="selectedProjectionDays" @bind:after="OnProjectionTimeframeChanged" aria-label="Projection timeframe">
-                        <option value="180">6 Months</option>
-                        <option value="365">1 Year</option>
-                        <option value="1095">3 Years</option>
-                    </select>
-                    <WriteGate>
-                        <button class="btn btn-primary" @onclick="ShowAddModal">
-                            <i class="bi bi-plus-circle"></i> Add Account
-                        </button>
-                    </WriteGate>
-                </div>
-            </div>
-        </div>
-    </div>
+    <SrPageHeader Title="Accounts" Subtitle="Cash, card debt, and loan principal, grouped by account type.">
+        <Actions>
+            <select class="form-select sr-timeframe" @bind="selectedProjectionDays" @bind:after="OnProjectionTimeframeChanged" aria-label="Projection timeframe">
+                <option value="180">6 Months</option>
+                <option value="365">1 Year</option>
+                <option value="1095">3 Years</option>
+            </select>
+            <WriteGate>
+                <button class="btn btn-primary" @onclick="ShowAddModal">
+                    <i class="bi bi-plus-circle"></i> Add Account
+                </button>
+            </WriteGate>
+        </Actions>
+    </SrPageHeader>
 
     @if (refreshMessage != null)
     {
-        <div class="row mb-3">
-            <div class="col-12">
-                <div class="alert alert-info alert-dismissible fade show" role="alert">
-                    @refreshMessage
-                    <button type="button" class="btn-close" @onclick="() => refreshMessage = null"></button>
-                </div>
-            </div>
+        <div class="alert alert-info alert-dismissible fade show" role="alert">
+            @refreshMessage
+            <button type="button" class="btn-close" @onclick="() => refreshMessage = null"></button>
         </div>
     }
 
-    <div class="row mb-4">
-        <div class="col-md-4">
-            <div class="card bg-success text-white">
-                <div class="card-body">
-                    <h4 class="card-title">Cash Balance</h4>
-                    <h2 class="mb-0">@cashBalance.ToString("C")</h2>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="card bg-primary text-white">
-                <div class="card-body">
-                    <h4 class="card-title">Available Credit</h4>
-                    <h2 class="mb-0">@availableCredit.ToString("C")</h2>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="card bg-danger text-white">
-                <div class="card-body">
-                    <h4 class="card-title">Utilized Credit</h4>
-                    <h2 class="mb-0">@utilizedCredit.ToString("C")</h2>
-                </div>
-            </div>
-        </div>
-    </div>
+    <SrPortfolioKpiStrip Totals="portfolio" />
 
     @if (accounts.Any())
     {
-        <!-- Checking Accounts -->
         @if (GetAccountsByType<CheckingAccount>().Any())
         {
-            <div class="row mb-3">
-                <div class="col-12">
-                    <div class="card">
-                        <div class="card-header bg-primary text-white">
-                            <h4 class="mb-0">
-                                <i class="bi bi-wallet2"></i> Checking Accounts
-                            </h4>
-                        </div>
-                        <div class="card-body">
-                            <div class="hide-mobile">@RenderAccountTable(GetAccountsByType<CheckingAccount>())</div>
-                            <div class="show-mobile">@RenderAccountCards(GetAccountsByType<CheckingAccount>())</div>
-                        </div>
-                    </div>
+            var checking = GetAccountsByType<CheckingAccount>().ToList();
+            <section class="sr-account-group">
+                <div class="sr-account-group-header">
+                    <h2>Checking</h2>
+                    <SrStatusBadge Text="@CountLabel(checking.Count)" Tone="neutral" />
                 </div>
-            </div>
+                <div class="sr-account-group-body">
+                    <div class="hide-mobile">@RenderAccountTable(checking)</div>
+                    <div class="show-mobile">@RenderAccountCards(checking)</div>
+                </div>
+            </section>
         }
 
-        <!-- Savings Accounts -->
         @if (GetAccountsByType<SavingsAccount>().Any())
         {
-            <div class="row mb-3">
-                <div class="col-12">
-                    <div class="card">
-                        <div class="card-header bg-success text-white">
-                            <h4 class="mb-0">
-                                <i class="bi bi-piggy-bank"></i> Savings Accounts
-                            </h4>
-                        </div>
-                        <div class="card-body">
-                            <div class="hide-mobile">@RenderAccountTable(GetAccountsByType<SavingsAccount>())</div>
-                            <div class="show-mobile">@RenderAccountCards(GetAccountsByType<SavingsAccount>())</div>
-                        </div>
-                    </div>
+            var savings = GetAccountsByType<SavingsAccount>().ToList();
+            <section class="sr-account-group">
+                <div class="sr-account-group-header">
+                    <h2>Savings</h2>
+                    <SrStatusBadge Text="@CountLabel(savings.Count)" Tone="neutral" />
                 </div>
-            </div>
+                <div class="sr-account-group-body">
+                    <div class="hide-mobile">@RenderAccountTable(savings)</div>
+                    <div class="show-mobile">@RenderAccountCards(savings)</div>
+                </div>
+            </section>
         }
 
-        <!-- Credit Card Accounts -->
         @if (GetAccountsByType<CreditCardAccount>().Any())
         {
-            <div class="row mb-3">
-                <div class="col-12">
-                    <div class="card">
-                        <div class="card-header bg-warning">
-                            <h4 class="mb-0">
-                                <i class="bi bi-credit-card"></i> Credit Card Accounts
-                            </h4>
-                        </div>
-                        <div class="card-body">
-                            <div class="hide-mobile">@RenderCreditCardTable(GetAccountsByType<CreditCardAccount>().Cast<CreditCardAccount>())</div>
-                            <div class="show-mobile">@RenderCreditCardCards(GetAccountsByType<CreditCardAccount>().Cast<CreditCardAccount>())</div>
-                        </div>
-                    </div>
+            var cards = GetAccountsByType<CreditCardAccount>().Cast<CreditCardAccount>().ToList();
+            <section class="sr-account-group">
+                <div class="sr-account-group-header">
+                    <h2>Credit Cards</h2>
+                    <SrStatusBadge Text="@CountLabel(cards.Count)" Tone="neutral" />
                 </div>
-            </div>
+                <div class="sr-account-group-body">
+                    <div class="hide-mobile">@RenderCreditCardTable(cards)</div>
+                    <div class="show-mobile">@RenderCreditCardCards(cards)</div>
+                </div>
+            </section>
         }
 
-        <!-- Loan Accounts -->
         @if (GetAccountsByType<LoanAccount>().Any())
         {
-            <div class="row mb-3">
-                <div class="col-12">
-                    <div class="card">
-                        <div class="card-header bg-danger text-white">
-                            <h4 class="mb-0">
-                                <i class="bi bi-cash-stack"></i> Loan Accounts
-                            </h4>
-                        </div>
-                        <div class="card-body">
-                            <div class="hide-mobile">@RenderAccountTable(GetAccountsByType<LoanAccount>())</div>
-                            <div class="show-mobile">@RenderAccountCards(GetAccountsByType<LoanAccount>())</div>
-                        </div>
-                    </div>
+            var loans = GetAccountsByType<LoanAccount>().ToList();
+            <section class="sr-account-group">
+                <div class="sr-account-group-header">
+                    <h2>Loans</h2>
+                    <SrStatusBadge Text="@CountLabel(loans.Count)" Tone="neutral" />
                 </div>
-            </div>
+                <div class="sr-account-group-body">
+                    <div class="hide-mobile">@RenderAccountTable(loans)</div>
+                    <div class="show-mobile">@RenderAccountCards(loans)</div>
+                </div>
+            </section>
         }
     }
     else
     {
-        <div class="row">
-            <div class="col-12">
-                <div class="alert alert-info">
-                    <i class="bi bi-info-circle"></i> No accounts found. Click "Add Account" to create your first account.
-                </div>
-            </div>
-        </div>
+        <SrEmptyState Title="No accounts yet"
+                      Explanation="Add a checking, savings, credit card, or loan account to start projecting balances.">
+            <Actions>
+                <WriteGate>
+                    <button class="btn btn-primary" @onclick="ShowAddModal">
+                        <i class="bi bi-plus-circle"></i> Add Account
+                    </button>
+                </WriteGate>
+            </Actions>
+        </SrEmptyState>
     }
 </div>
 
@@ -189,7 +138,7 @@
 
                         <div class="mb-3">
                             <label class="form-label">Account Name</label>
-                            <InputText class="form-control" @bind-Value="editingAccount.Name" placeholder="Enter account name" />
+                            <input class="form-control" @bind="editingAccountName" @bind:event="oninput" placeholder="Enter account name" />
                         </div>
 
                         <div class="mb-3">
@@ -433,13 +382,10 @@
 
     private IEnumerable<Account> accounts = new List<Account>();
     private Dictionary<int, AccountProjectionSummary> projectionSummaries = new Dictionary<int, AccountProjectionSummary>();
-
-    // Summary card values (computed from loaded accounts)
-    private decimal cashBalance => accounts.Where(a => a is CheckingAccount || a is SavingsAccount).Sum(a => a.Balance);
-    private decimal availableCredit => accounts.OfType<CreditCardAccount>().Sum(cc => cc.AvailableCredit ?? 0);
-    private decimal utilizedCredit => accounts.OfType<CreditCardAccount>().Sum(cc => cc.CurrentBalance);
+    private PortfolioTotals portfolio = new();
     private bool showModal = false;
     private Account? editingAccount = null;
+    private string editingAccountName = "";
     private AccountTypeSelection selectedAccountType = AccountTypeSelection.Checking;
     private bool isEditMode = false;
     private string? accountFormError;
@@ -467,6 +413,7 @@
     {
         // Stage 1: Load accounts immediately so UI updates right away
         accounts = await AccountService.GetActiveAccountsAsync();
+        portfolio = PortfolioBalanceRules.FromAccounts(accounts);
         StateHasChanged();
 
         // Stage 2: Load all projections in a single batch call (not N×2 calls)
@@ -511,13 +458,13 @@
                         @RenderInterestBadge(account)
                         @if (!account.IsActive)
                         {
-                            <span class="badge bg-secondary ms-1">Inactive</span>
+                            <span class="ms-1"><SrStatusBadge Text="Inactive" Tone="neutral" /></span>
                         }
                     </div>
                     <div class="entity-card-meta">
                         @if (isLoan)
                         {
-                            <span class="text-muted">Overdraft not tracked</span>
+                            <span>Overdraft not tracked</span>
                         }
                         else if (warn != null)
                         {
@@ -528,27 +475,28 @@
                             <span>No overdraw next @GetWindowLabel()</span>
                         }
                     </div>
+                    @if (account is LoanAccount loanCard)
+                    {
+                        <div class="entity-card-meta">@BalanceLine(loanCard)</div>
+                    }
                 </div>
                 <div class="entity-card-amount" @onclick:stopPropagation="true">
                     @if (inlineEditingMode.GetValueOrDefault(account.Id))
                     {
-                        <input type="number" step="0.01"
-                               class="form-control form-control-sm"
-                               style="width: 7rem;"
-                               @bind="editingBalances[account.Id]"
-                               @onblur="() => SaveInlineBalance(account.Id)"
-                               @onkeydown="@((e) => HandleKeyDown(e, account.Id, "balance"))" />
+                        @RenderInlineBalanceEditor(account.Id, "balance")
                     }
                     else
                     {
-                        <span class="@(account.Balance < 0 ? "text-danger" : "text-success")"
-                              @onclick="() => EnterEditMode(account.Id, account)">
-                            @account.Balance.ToString("C")
-                        </span>
-                        @if (account is LoanAccount loanCard)
-                        {
-                            <div class="small text-muted">@BalanceLine(loanCard)</div>
-                        }
+                        <div class="sr-balance-cell">
+                            <span class="sr-amount @CashAmountClass(account)">
+                                @PortfolioBalanceRules.DisplayAmount(account).ToString("C")
+                            </span>
+                            <WriteGate>
+                                <button type="button" class="btn btn-sm sr-balance-edit" title="Update balance" @onclick="() => EnterEditMode(account.Id, account)">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                            </WriteGate>
+                        </div>
                     }
                 </div>
             </div>
@@ -568,11 +516,11 @@
                         @RenderInterestBadge(creditCard)
                         @if (HasStatementBalanceMismatch(creditCard))
                         {
-                            <span class="badge bg-warning ms-1">Mismatch</span>
+                            <span class="ms-1"><SrStatusBadge Text="Mismatch" Tone="warning" /></span>
                         }
                         @if (!creditCard.IsActive)
                         {
-                            <span class="badge bg-secondary ms-1">Inactive</span>
+                            <span class="ms-1"><SrStatusBadge Text="Inactive" Tone="neutral" /></span>
                         }
                     </div>
                     <div class="entity-card-meta">
@@ -582,6 +530,7 @@
                             <span> · @creditCard.CreditLimit.Value.ToString("C") limit</span>
                         }
                     </div>
+                    @RenderUtilizationBar(creditCard)
                     <div class="entity-card-meta">
                         @if (warn != null)
                         {
@@ -592,19 +541,21 @@
                 <div class="entity-card-amount" @onclick:stopPropagation="true">
                     @if (inlineEditingMode.GetValueOrDefault(creditCard.Id))
                     {
-                        <input type="number" step="0.01"
-                               class="form-control form-control-sm"
-                               style="width: 7rem;"
-                               @bind="editingCurrentBalances[creditCard.Id]"
-                               @onblur="() => SaveInlineCreditCardBalance(creditCard.Id)"
-                               @onkeydown="@((e) => HandleKeyDown(e, creditCard.Id, "creditcard"))" />
+                        @RenderInlineCardEditor(creditCard.Id, includeStatement: true)
                     }
                     else
                     {
-                        <span class="text-warning" @onclick="() => EnterCreditCardEditMode(creditCard.Id, creditCard)">
-                            @creditCard.CurrentBalance.ToString("C")
-                        </span>
-                        <div class="small text-muted">debt</div>
+                        <div class="sr-balance-cell">
+                            <span class="sr-amount @(IsOverLimit(creditCard) ? "text-danger" : "")">
+                                @creditCard.CurrentBalance.ToString("C")
+                            </span>
+                            <WriteGate>
+                                <button type="button" class="btn btn-sm sr-balance-edit" title="Update balance" @onclick="() => EnterCreditCardEditMode(creditCard.Id, creditCard)">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                            </WriteGate>
+                        </div>
+                        <div class="sr-account-sub">debt</div>
                     }
                 </div>
             </div>
@@ -614,14 +565,14 @@
     private RenderFragment RenderAccountTable(IEnumerable<Account> accountList) => __builder =>
     {
         <div class="table-responsive">
-            <table class="table table-hover">
+            <table class="table table-hover mb-0">
                 <thead>
                     <tr>
                         <th>Name</th>
-                        <th>Current Balance</th>
+                        <th class="sr-amount">Current Balance</th>
                         <th>Overdraw Warning</th>
                         <th>Status</th>
-                        <th>Actions</th>
+                        <th></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -631,42 +582,33 @@
 
                         <tr>
                             <td>
-                                <strong>@account.Name</strong>
+                                <div class="sr-account-name">@account.Name</div>
                                 @RenderInterestBadge(account)
                                 @if (!string.IsNullOrEmpty(account.Description))
                                 {
-                                    <br /><small class="text-muted">@account.Description</small>
+                                    <div class="sr-account-sub">@account.Description</div>
                                 }
                             </td>
-                            <td>
+                            <td class="sr-amount">
                                 @if (inlineEditingMode.GetValueOrDefault(account.Id))
                                 {
-                                    <input type="number" step="0.01"
-                                           class="form-control form-control-sm"
-                                           @bind="editingBalances[account.Id]"
-                                           @onblur="() => SaveInlineBalance(account.Id)"
-                                           @onkeydown="@((e) => HandleKeyDown(e, account.Id, "balance"))"
-                                           style="width: 150px;" />
-                                    @if (savingInProgress.GetValueOrDefault(account.Id))
-                                    {
-                                        <span class="spinner-border spinner-border-sm ms-2"></span>
-                                    }
-                                    @if (!string.IsNullOrEmpty(inlineEditErrors.GetValueOrDefault(account.Id)))
-                                    {
-                                        <div class="text-danger small">@inlineEditErrors[account.Id]</div>
-                                    }
+                                    @RenderInlineBalanceEditor(account.Id, "balance")
                                 }
                                 else
                                 {
-                                    <span class="@(account.Balance < 0 ? "text-danger" : "text-success")"
-                                          style="cursor: pointer;"
-                                          tabindex="0"
-                                          @onclick="() => EnterEditMode(account.Id, account)">
-                                        @account.Balance.ToString("C")
-                                    </span>
+                                    <div class="sr-balance-cell">
+                                        <span class="@CashAmountClass(account)">
+                                            @PortfolioBalanceRules.DisplayAmount(account).ToString("C")
+                                        </span>
+                                        <WriteGate>
+                                            <button type="button" class="btn btn-sm sr-balance-edit" title="Update balance" @onclick="() => EnterEditMode(account.Id, account)">
+                                                <i class="bi bi-pencil"></i>
+                                            </button>
+                                        </WriteGate>
+                                    </div>
                                     @if (account is LoanAccount loanRow)
                                     {
-                                        <div class="small text-muted">@BalanceLine(loanRow)</div>
+                                        <div class="sr-account-sub">@BalanceLine(loanRow)</div>
                                     }
                                 }
                             </td>
@@ -681,14 +623,19 @@
                                 }
                             </td>
                             <td>
-                                <span class="badge @(account.IsActive ? "bg-success" : "bg-secondary")">
-                                    @(account.IsActive ? "Active" : "Inactive")
-                                </span>
+                                <SrStatusBadge Text="@(account.IsActive ? "Active" : "Inactive")" Tone="@(account.IsActive ? "positive" : "neutral")" />
                             </td>
                             <td>
-                                <button class="btn btn-sm btn-outline-info" @onclick="() => ViewDetails(account.Id)" title="View details">
-                                    <i class="bi bi-eye"></i><span class="action-label"> Details</span>
-                                </button>
+                                <div class="sr-row-actions">
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => ViewDetails(account.Id)" title="View details">
+                                        <i class="bi bi-eye"></i><span class="action-label"> Details</span>
+                                    </button>
+                                    <WriteGate>
+                                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => EditAccount(account)" title="Edit account">
+                                            <i class="bi bi-pencil"></i><span class="action-label"> Edit</span>
+                                        </button>
+                                    </WriteGate>
+                                </div>
                             </td>
                         </tr>
                     }
@@ -700,17 +647,18 @@
     private RenderFragment RenderCreditCardTable(IEnumerable<CreditCardAccount> creditCards) => __builder =>
     {
         <div class="table-responsive">
-            <table class="table table-hover">
+            <table class="table table-hover mb-0">
                 <thead>
                     <tr>
                         <th>Name</th>
-                        <th>Credit Limit</th>
-                        <th>Current Balance</th>
-                        <th>Statement Balance</th>
-                        <th>Available Credit</th>
+                        <th class="sr-amount">Credit Limit</th>
+                        <th class="sr-amount">Current Debt</th>
+                        <th class="sr-amount">Statement</th>
+                        <th class="sr-amount">Available</th>
+                        <th>Utilization</th>
                         <th>Over-Limit Warning</th>
                         <th>Status</th>
-                        <th>Actions</th>
+                        <th></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -720,86 +668,68 @@
 
                         <tr>
                             <td>
-                                <strong>@creditCard.Name</strong>
+                                <div class="sr-account-name">@creditCard.Name</div>
                                 @RenderInterestBadge(creditCard)
                                 @if (HasStatementBalanceMismatch(creditCard))
                                 {
-                                    <span class="badge bg-warning ms-2"
-                                          title="Statement balance exceeds current balance">
-                                        <i class="bi bi-exclamation-triangle"></i> Balance Mismatch
+                                    <span class="ms-1" title="Statement balance exceeds current balance">
+                                        <SrStatusBadge Text="Balance mismatch" Tone="warning" />
                                     </span>
                                 }
                                 @if (!string.IsNullOrEmpty(creditCard.Description))
                                 {
-                                    <br /><small class="text-muted">@creditCard.Description</small>
+                                    <div class="sr-account-sub">@creditCard.Description</div>
                                 }
                             </td>
-                            <td>@(creditCard.CreditLimit.HasValue ? creditCard.CreditLimit.Value.ToString("C") : "No Limit")</td>
-                            <td>
+                            <td class="sr-amount">@(creditCard.CreditLimit.HasValue ? creditCard.CreditLimit.Value.ToString("C") : "No Limit")</td>
+                            <td class="sr-amount" colspan="@(inlineEditingMode.GetValueOrDefault(creditCard.Id) ? 2 : 1)">
                                 @if (inlineEditingMode.GetValueOrDefault(creditCard.Id))
                                 {
-                                    <input type="number" step="0.01"
-                                           class="form-control form-control-sm"
-                                           @bind="editingCurrentBalances[creditCard.Id]"
-                                           @onblur="() => SaveInlineCreditCardBalance(creditCard.Id)"
-                                           @onkeydown="@((e) => HandleKeyDown(e, creditCard.Id, "creditcard"))"
-                                           style="width: 150px;" />
-                                    @if (savingInProgress.GetValueOrDefault(creditCard.Id))
-                                    {
-                                        <span class="spinner-border spinner-border-sm ms-2"></span>
-                                    }
+                                    @RenderInlineCardEditor(creditCard.Id, includeStatement: true)
                                 }
                                 else
                                 {
-                                    <span class="@(creditCard.CreditLimit.HasValue && creditCard.CurrentBalance > creditCard.CreditLimit.Value ? "text-danger" : "text-warning")"
-                                          style="cursor: pointer;"
-                                          tabindex="0"
-                                          @onclick="() => EnterCreditCardEditMode(creditCard.Id, creditCard)">
-                                        @creditCard.CurrentBalance.ToString("C")
-                                    </span>
+                                    <div class="sr-balance-cell">
+                                        <span class="@(IsOverLimit(creditCard) ? "text-danger" : "")">
+                                            @creditCard.CurrentBalance.ToString("C")
+                                        </span>
+                                        <WriteGate>
+                                            <button type="button" class="btn btn-sm sr-balance-edit" title="Update balance" @onclick="() => EnterCreditCardEditMode(creditCard.Id, creditCard)">
+                                                <i class="bi bi-pencil"></i>
+                                            </button>
+                                        </WriteGate>
+                                    </div>
                                 }
                             </td>
-                            <td>
-                                @if (inlineEditingMode.GetValueOrDefault(creditCard.Id))
-                                {
-                                    <input type="number" step="0.01"
-                                           class="form-control form-control-sm"
-                                           @bind="editingStatementBalances[creditCard.Id]"
-                                           @onblur="() => SaveInlineCreditCardBalance(creditCard.Id)"
-                                           @onkeydown="@((e) => HandleKeyDown(e, creditCard.Id, "creditcard"))"
-                                           style="width: 150px;" />
-                                }
-                                else
-                                {
-                                    <span class="text-info"
-                                          style="cursor: pointer;"
-                                          tabindex="0"
-                                          @onclick="() => EnterCreditCardEditMode(creditCard.Id, creditCard)">
-                                        @creditCard.StatementBalance.ToString("C")
-                                    </span>
-                                }
-                                @if (!string.IsNullOrEmpty(inlineEditErrors.GetValueOrDefault(creditCard.Id)))
-                                {
-                                    <div class="text-danger small">@inlineEditErrors[creditCard.Id]</div>
-                                }
-                            </td>
-                            <td>
-                                <span class="@(creditCard.AvailableCredit.HasValue && creditCard.AvailableCredit.Value < 0 ? "text-danger" : "text-success")">
+                            @if (!inlineEditingMode.GetValueOrDefault(creditCard.Id))
+                            {
+                                <td class="sr-amount">@creditCard.StatementBalance.ToString("C")</td>
+                            }
+                            <td class="sr-amount">
+                                <span class="@(creditCard.AvailableCredit.HasValue && creditCard.AvailableCredit.Value < 0 ? "text-danger" : "")">
                                     @(creditCard.AvailableCredit.HasValue ? creditCard.AvailableCredit.Value.ToString("C") : "No Limit")
                                 </span>
+                            </td>
+                            <td>
+                                @RenderUtilizationBar(creditCard)
                             </td>
                             <td>
                                 @RenderOverdraftWarning(summary, true)
                             </td>
                             <td>
-                                <span class="badge @(creditCard.IsActive ? "bg-success" : "bg-secondary")">
-                                    @(creditCard.IsActive ? "Active" : "Inactive")
-                                </span>
+                                <SrStatusBadge Text="@(creditCard.IsActive ? "Active" : "Inactive")" Tone="@(creditCard.IsActive ? "positive" : "neutral")" />
                             </td>
                             <td>
-                                <button class="btn btn-sm btn-outline-info" @onclick="() => ViewDetails(creditCard.Id)" title="View details">
-                                    <i class="bi bi-eye"></i><span class="action-label"> Details</span>
-                                </button>
+                                <div class="sr-row-actions">
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => ViewDetails(creditCard.Id)" title="View details">
+                                        <i class="bi bi-eye"></i><span class="action-label"> Details</span>
+                                    </button>
+                                    <WriteGate>
+                                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => EditAccount(creditCard)" title="Edit account">
+                                            <i class="bi bi-pencil"></i><span class="action-label"> Edit</span>
+                                        </button>
+                                    </WriteGate>
+                                </div>
                             </td>
                         </tr>
                     }
@@ -862,6 +792,62 @@
         }
     }
 
+    private RenderFragment RenderInlineBalanceEditor(int accountId, string fieldType) => __builder =>
+    {
+        <div class="sr-inline-edit">
+            <input type="number" step="0.01"
+                   class="form-control form-control-sm"
+                   @bind="editingBalances[accountId]"
+                   @bind:event="oninput"
+                   @onkeydown="@((e) => HandleKeyDown(e, accountId, fieldType))" />
+            <div class="sr-inline-edit-actions">
+                <button type="button" class="btn btn-sm btn-primary" @onclick="() => SaveInlineBalance(accountId)">Save</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => CancelInlineEdit(accountId)">Cancel</button>
+            </div>
+            @if (savingInProgress.GetValueOrDefault(accountId))
+            {
+                <span class="spinner-border spinner-border-sm"></span>
+            }
+            @if (!string.IsNullOrEmpty(inlineEditErrors.GetValueOrDefault(accountId)))
+            {
+                <div class="text-danger small">@inlineEditErrors[accountId]</div>
+            }
+        </div>
+    };
+
+    private RenderFragment RenderInlineCardEditor(int accountId, bool includeStatement) => __builder =>
+    {
+        <div class="sr-inline-edit">
+            <label class="sr-inline-label">Debt</label>
+            <input type="number" step="0.01"
+                   class="form-control form-control-sm"
+                   @bind="editingCurrentBalances[accountId]"
+                   @bind:event="oninput"
+                   @onkeydown="@((e) => HandleKeyDown(e, accountId, "creditcard"))" />
+            @if (includeStatement)
+            {
+                <label class="sr-inline-label">Statement</label>
+                <input type="number" step="0.01"
+                       class="form-control form-control-sm"
+                       @bind="editingStatementBalances[accountId]"
+                       @bind:event="oninput"
+                       @onkeydown="@((e) => HandleKeyDown(e, accountId, "creditcard"))" />
+            }
+            <div class="sr-inline-edit-actions">
+                <button type="button" class="btn btn-sm btn-primary" @onclick="() => SaveInlineCreditCardBalance(accountId)">Save</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => CancelInlineEdit(accountId)">Cancel</button>
+            </div>
+            @if (savingInProgress.GetValueOrDefault(accountId))
+            {
+                <span class="spinner-border spinner-border-sm"></span>
+            }
+            @if (!string.IsNullOrEmpty(inlineEditErrors.GetValueOrDefault(accountId)))
+            {
+                <div class="text-danger small">@inlineEditErrors[accountId]</div>
+            }
+        </div>
+    };
+
     private async Task HandleKeyDown(KeyboardEventArgs e, int accountId, string fieldType)
     {
         if (e.Key == "Enter")
@@ -877,15 +863,22 @@
         }
         else if (e.Key == "Escape")
         {
-            // Cancel edit mode
-            inlineEditingMode[accountId] = false;
-            editingBalances.Remove(accountId);
-            editingCurrentBalances.Remove(accountId);
-            editingStatementBalances.Remove(accountId);
-            inlineEditErrors.Remove(accountId);
-            StateHasChanged();
+            CancelInlineEdit(accountId);
         }
     }
+
+    private void CancelInlineEdit(int accountId)
+    {
+        inlineEditingMode[accountId] = false;
+        editingBalances.Remove(accountId);
+        editingCurrentBalances.Remove(accountId);
+        editingStatementBalances.Remove(accountId);
+        inlineEditErrors.Remove(accountId);
+        StateHasChanged();
+    }
+
+    private static string CashAmountClass(Account account) =>
+        account is not LoanAccount && account.Balance < 0 ? "text-danger" : "";
 
     private void EnterCreditCardEditMode(int accountId, CreditCardAccount creditCard)
     {
@@ -952,9 +945,50 @@
         var label = InterestBadgeText(account);
         if (label != null)
         {
-            <span class="badge bg-light text-dark border ms-1" title="Projected interest is included in this account's forecast">@label</span>
+            <span class="ms-1" title="Projected interest is included in this account's forecast">
+                <SrStatusBadge Text="@label" Tone="neutral" />
+            </span>
         }
     };
+
+    private RenderFragment RenderUtilizationBar(CreditCardAccount creditCard) => __builder =>
+    {
+        if (UtilizationPercent(creditCard) is not decimal pct)
+        {
+            <span class="text-muted">No limit</span>
+            return;
+        }
+
+        var tone = UtilizationTone(creditCard);
+        var width = Math.Min(100m, Math.Max(0m, pct));
+        <div class="sr-util">
+            <div class="sr-util-track" role="progressbar" aria-valuenow="@pct" aria-valuemin="0" aria-valuemax="100" aria-label="Credit utilization">
+                <div class="sr-util-fill @tone" style="@($"width:{width.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}%")"></div>
+            </div>
+            <div class="sr-util-label">@pct.ToString("0.#")% used</div>
+        </div>
+    };
+
+    private static decimal? UtilizationPercent(CreditCardAccount creditCard)
+    {
+        if (creditCard.CreditLimit is not decimal limit || limit <= 0m)
+            return null;
+        return Math.Round(creditCard.CurrentBalance / limit * 100m, 1, MidpointRounding.AwayFromZero);
+    }
+
+    private static string UtilizationTone(CreditCardAccount creditCard)
+    {
+        if (IsOverLimit(creditCard) || UtilizationPercent(creditCard) is > 80m)
+            return "is-danger";
+        if (UtilizationPercent(creditCard) is > 50m)
+            return "is-warning";
+        return "";
+    }
+
+    private static bool IsOverLimit(CreditCardAccount creditCard) =>
+        creditCard.CreditLimit is decimal limit && creditCard.CurrentBalance > limit;
+
+    private static string CountLabel(int count) => count == 1 ? "1 account" : $"{count} accounts";
 
     internal static string? InterestBadgeText(Account account) => account switch
     {
@@ -972,6 +1006,7 @@
         payoffEntry = null;
         selectedAccountType = AccountTypeSelection.Checking;
         editingAccount = new CheckingAccount { IsActive = true };
+        editingAccountName = "";
         showModal = true;
     }
 
@@ -987,6 +1022,7 @@
         };
 
         editingAccount = account;
+        editingAccountName = account.Name ?? "";
         accountFormError = null;
         payoffEntry = null;
         showModal = true;
@@ -1008,11 +1044,10 @@
         if (matches)
             return;
 
-        var name = editingAccount.Name;
         var description = editingAccount.Description;
         var active = editingAccount.IsActive;
         editingAccount = CreateAccountOfType();
-        editingAccount.Name = name;
+        editingAccount.Name = editingAccountName;
         editingAccount.Description = description;
         editingAccount.IsActive = active;
     }
@@ -1046,6 +1081,7 @@
     {
         showModal = false;
         editingAccount = null;
+        editingAccountName = "";
         isEditMode = false;
     }
 
@@ -1055,6 +1091,12 @@
         {
             if (editingAccount == null) return;
             accountFormError = null;
+            editingAccount.Name = editingAccountName.Trim();
+            if (string.IsNullOrWhiteSpace(editingAccount.Name))
+            {
+                accountFormError = "Name is required.";
+                return;
+            }
 
             if (editingAccount is LoanAccount loanToSave)
             {
@@ -1107,7 +1149,7 @@
             {
                 // Create new account of selected type
                 var newAccount = CreateAccountOfType();
-                newAccount.Name = editingAccount.Name;
+                newAccount.Name = editingAccountName.Trim();
                 newAccount.Balance = editingAccount.Balance;
                 newAccount.Description = editingAccount.Description;
                 newAccount.IsActive = editingAccount.IsActive;
@@ -1215,9 +1257,7 @@
 
         if (summary == null || !summary.FirstOverdraftDate.HasValue)
         {
-            <span class="text-success">
-                <i class="bi bi-check-circle"></i> No @noun (next @GetWindowLabel())
-            </span>
+            <span class="text-muted">No @noun (next @GetWindowLabel())</span>
         }
         else
         {
@@ -1227,19 +1267,15 @@
             var showWorst = summary.WorstOverdraftDate.HasValue
                             && summary.WorstOverdraftDate.Value.Date != firstDate.Date;
 
-            <div class="text-danger">
-                <div>
-                    <span class="badge bg-danger">
-                        <i class="bi bi-exclamation-triangle"></i> @(char.ToUpper(noun[0]) + noun.Substring(1))
-                    </span>
-                </div>
+            <div>
+                <SrStatusBadge Text="@(char.ToUpper(noun[0]) + noun.Substring(1))" Tone="danger" />
                 <div class="mt-1">
                     <strong>@firstDate.ToString("MMM dd, yyyy")</strong> <span class="text-muted">(@daysText)</span>
                 </div>
-                <div>@summary.FirstOverdraftAmount?.ToString("C")</div>
+                <div class="sr-amount">@summary.FirstOverdraftAmount?.ToString("C")</div>
                 @if (showWorst)
                 {
-                    <div class="small text-muted">
+                    <div class="sr-account-sub">
                         Worst: @summary.WorstOverdraftAmount?.ToString("C") on @summary.WorstOverdraftDate?.ToString("MMM dd")
                     </div>
                 }
