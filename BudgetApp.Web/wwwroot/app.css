@@ -526,6 +526,24 @@ a, .btn-link {
     gap: 0.5rem;
 }
 
+.sr-feedback-card {
+    width: 100%;
+    text-align: left;
+    cursor: pointer;
+}
+
+@media (max-width: 991.98px) {
+    .sr-detail-sheet {
+        position: fixed;
+        inset: 0;
+        z-index: 70;
+        margin: 0;
+        border-radius: 0;
+        overflow: auto;
+        padding-bottom: calc(var(--sr-tabbar-height) + env(safe-area-inset-bottom, 0px));
+    }
+}
+
 .sr-pay-panel {
     background: var(--sr-bg-elevated);
     border: 1px solid var(--sr-border);
@@ -617,11 +635,22 @@ a, .btn-link {
     }
 }
 
-@media (max-width: 429.98px) {
-    .sr-kpi-strip,
-    .sr-loan-kpi-strip,
-    .sr-summary-strip {
-        grid-template-columns: 1fr;
+@media (max-width: 991.98px) {
+    .sr-kpi-card {
+        min-height: 0;
+        padding: 0.7rem 0.75rem;
+    }
+
+    .sr-kpi-value {
+        font-size: 1.15rem;
+    }
+
+    .sr-kpi-detail {
+        font-size: 0.75rem;
+    }
+
+    .sr-account-kpi-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 
@@ -774,6 +803,7 @@ h1:focus {
     color: var(--sr-accent) !important;
 }
 
+.data-table-container th .bi-funnel.sr-filter-on,
 .data-table-container th .bi-funnel.text-primary {
     color: var(--sr-accent) !important;
 }

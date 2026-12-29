@@ -154,15 +154,15 @@
                             </td>
                             <td>
                                 <div class="sr-loan-actions">
-                                    <button class="btn btn-sm btn-outline-secondary" title="Schedule" aria-label="Schedule" @onclick="() => ShowAmortizationModal(loan)">
-                                        <i class="bi bi-table"></i><span class="action-label"> Schedule</span>
+                                    <button class="btn sr-btn-icon" title="Schedule" aria-label="Schedule" @onclick="() => ShowAmortizationModal(loan)">
+                                        <i class="bi bi-table" aria-hidden="true"></i>
                                     </button>
                                     <WriteGate>
-                                        <button class="btn btn-sm btn-outline-secondary" title="Edit" aria-label="Edit" @onclick="() => ShowEditLoanModal(loan)">
-                                            <i class="bi bi-pencil"></i><span class="action-label"> Edit</span>
+                                        <button class="btn sr-btn-icon" title="Edit" aria-label="Edit" @onclick="() => ShowEditLoanModal(loan)">
+                                            <i class="bi bi-pencil" aria-hidden="true"></i>
                                         </button>
-                                        <button class="btn btn-sm btn-outline-danger" title="Delete" aria-label="Delete" @onclick="() => ShowDeleteLoanModal(loan)">
-                                            <i class="bi bi-trash"></i><span class="action-label"> Delete</span>
+                                        <button class="btn sr-btn-icon is-danger" title="Delete" aria-label="Delete" @onclick="() => ShowDeleteLoanModal(loan)">
+                                            <i class="bi bi-trash" aria-hidden="true"></i>
                                         </button>
                                     </WriteGate>
                                 </div>
@@ -552,7 +552,7 @@
                                                     @payment.PaymentNumber
                                                     @if (payment.IsNext)
                                                     {
-                                                        <span class="ms-1"><SrStatusBadge Text="Next" Tone="accent" /></span>
+                                                        <span class="ms-1"><SrStatusBadge Text="Next" Kind="status" /></span>
                                                     }
                                                 </td>
                                                 <td>@payment.PaymentDate.ToString("MM/dd/yyyy")</td>

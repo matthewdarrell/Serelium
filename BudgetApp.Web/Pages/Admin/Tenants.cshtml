@@ -37,7 +37,7 @@
                         <div class="text-secondary">@row.OwnerUserName</div>
                     </td>
                     <td>
-                        <span class="sr-badge @StatusTone(row.Status)" title="@row.Status">@StatusLabel(row.Status)</span>
+                        <span class="@BudgetApp.Web.Helpers.PillMap.ClassFor(BudgetApp.Web.Helpers.PillMap.Billing, StatusLabel(row.Status))" title="@row.Status">@StatusLabel(row.Status)</span>
                         <div class="text-secondary" title="@row.PlanCode">@PlanLabel(row.PlanCode)</div>
                     </td>
                     <td title="@UtcTitle(row.TrialEndsAt)">@FormatDate(row.TrialEndsAt)</td>

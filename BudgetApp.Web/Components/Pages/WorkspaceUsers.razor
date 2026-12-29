@@ -29,7 +29,7 @@ else
             <div class="alert alert-success">@success</div>
         }
 
-        <div class="table-responsive card sr-card-lg">
+        <div class="table-responsive card sr-card-lg hide-mobile">
             <table class="table table-hover mb-0">
                 <thead>
                     <tr>
@@ -51,21 +51,45 @@ else
                             <td class="d-flex flex-wrap gap-1">
                                 @if (user.IsOwner)
                                 {
-                                    <SrStatusBadge Text="Owner" Tone="accent" />
+                                    <SrStatusBadge Text="Owner" Kind="role" />
                                 }
                                 @if (user.IsSystemAdmin)
                                 {
-                                    <SrStatusBadge Text="Admin" Tone="warning" />
+                                    <SrStatusBadge Text="Admin" Kind="role" />
                                 }
                                 @if (!user.IsOwner && !user.IsSystemAdmin)
                                 {
-                                    <SrStatusBadge Text="Member" Tone="neutral" />
+                                    <SrStatusBadge Text="Member" Kind="role" />
                                 }
                             </td>
                         </tr>
                     }
                 </tbody>
             </table>
+        </div>
+        <div class="show-mobile sr-mobile-list">
+            @foreach (var user in users)
+            {
+                <div class="entity-card">
+                    <div class="entity-card-main">
+                        <div class="entity-card-title">@user.UserName</div>
+                        <div class="sr-card-pills">
+                            @if (user.IsOwner)
+                            {
+                                <SrStatusBadge Text="Owner" Kind="role" />
+                            }
+                            @if (user.IsSystemAdmin)
+                            {
+                                <SrStatusBadge Text="Admin" Kind="role" />
+                            }
+                            @if (!user.IsOwner && !user.IsSystemAdmin)
+                            {
+                                <SrStatusBadge Text="Member" Kind="role" />
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
         </div>
     </div>
 

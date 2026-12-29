@@ -88,6 +88,23 @@
             color: var(--sr-text-secondary);
             font-size: 0.875rem;
         }
+
+        .sr-auth-card .form-control,
+        .sr-auth-card .btn {
+            min-height: 44px;
+            font-size: 16px;
+        }
+
+        @@media (max-width: 430px) {
+            .sr-auth-shell {
+                padding: 1.25rem 0.75rem calc(1.25rem + env(safe-area-inset-bottom, 0px));
+                justify-content: flex-start;
+            }
+
+            .sr-auth-card {
+                padding: 1.15rem 1rem 1.1rem;
+            }
+        }
     </style>
 </head>
 <body>

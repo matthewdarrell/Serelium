@@ -13,10 +13,10 @@
                         <div>
                             <i class="bi @(IsGroupExpanded(group.Key) ? "bi-chevron-down" : "bi-chevron-right")"></i>
                             <strong>@GroupByColumn.DisplayName:</strong> @group.Key
-                            <span class="badge bg-secondary ms-2">@group.Count()</span>
+                            <span class="sr-badge sr-badge-neutral ms-2">@group.Count()</span>
                             @foreach (var summary in GetGroupSummaries(group))
                             {
-                                <span class="badge bg-info-subtle text-info-emphasis ms-2">@summary.DisplayName: @FormatValue(summary.Sum, summary.Column)</span>
+                                <span class="sr-badge sr-badge-accent ms-2">@summary.DisplayName: @FormatValue(summary.Sum, summary.Column)</span>
                             }
                         </div>
                         <button class="btn btn-sm btn-outline-secondary" @onclick:stopPropagation="true" @onclick="ClearGrouping">
@@ -78,7 +78,7 @@
                                             <button class="btn btn-sm btn-link p-0 ms-1" type="button"
                                                     @onclick="() => ToggleColumnMenu(column.Name)"
                                                     aria-expanded="@IsColumnMenuOpen(column.Name)">
-                                                <i class="bi bi-funnel @(HasActiveFilter(column.Name) ? "text-primary" : "text-muted")"></i>
+                                                <i class="bi bi-funnel @(HasActiveFilter(column.Name) ? "sr-filter-on" : "text-muted")"></i>
                                             </button>
                                             @if (IsColumnMenuOpen(column.Name))
                                             {

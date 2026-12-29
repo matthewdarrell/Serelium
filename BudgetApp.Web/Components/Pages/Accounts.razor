@@ -627,11 +627,11 @@
                             </td>
                             <td>
                                 <div class="sr-row-actions">
-                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => ViewDetails(account.Id)" title="View details">
+                                    <button class="btn sr-btn-icon" @onclick="() => ViewDetails(account.Id)" title="View details" aria-label="View details">
                                         <i class="bi bi-eye"></i><span class="action-label"> Details</span>
                                     </button>
                                     <WriteGate>
-                                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => EditAccount(account)" title="Edit account">
+                                        <button class="btn sr-btn-icon" @onclick="() => EditAccount(account)" title="Edit account" aria-label="Edit account">
                                             <i class="bi bi-pencil"></i><span class="action-label"> Edit</span>
                                         </button>
                                     </WriteGate>
@@ -721,11 +721,11 @@
                             </td>
                             <td>
                                 <div class="sr-row-actions">
-                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => ViewDetails(creditCard.Id)" title="View details">
+                                    <button class="btn sr-btn-icon" @onclick="() => ViewDetails(creditCard.Id)" title="View details" aria-label="View details">
                                         <i class="bi bi-eye"></i><span class="action-label"> Details</span>
                                     </button>
                                     <WriteGate>
-                                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => EditAccount(creditCard)" title="Edit account">
+                                        <button class="btn sr-btn-icon" @onclick="() => EditAccount(creditCard)" title="Edit account" aria-label="Edit account">
                                             <i class="bi bi-pencil"></i><span class="action-label"> Edit</span>
                                         </button>
                                     </WriteGate>
@@ -946,7 +946,7 @@
         if (label != null)
         {
             <span class="ms-1" title="Projected interest is included in this account's forecast">
-                <SrStatusBadge Text="@label" Tone="neutral" />
+                <SrStatusBadge Text="@label" Kind="account" />
             </span>
         }
     };
@@ -1268,7 +1268,7 @@
                             && summary.WorstOverdraftDate.Value.Date != firstDate.Date;
 
             <div>
-                <SrStatusBadge Text="@(char.ToUpper(noun[0]) + noun.Substring(1))" Tone="danger" />
+                <SrStatusBadge Text="@(char.ToUpper(noun[0]) + noun.Substring(1))" Kind="status" />
                 <div class="mt-1">
                     <strong>@firstDate.ToString("MMM dd, yyyy")</strong> <span class="text-muted">(@daysText)</span>
                 </div>

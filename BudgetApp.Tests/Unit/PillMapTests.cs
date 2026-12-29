@@ -69,4 +69,13 @@ public class PillMapTests
     {
         Assert.Contains(expected, PillMap.ClassFor(PillMap.Flow, text));
     }
+
+    [Fact]
+    public void RoleFeedbackAndBilling_AreDistinct()
+    {
+        Assert.NotEqual(PillMap.ClassFor(PillMap.Role, "Owner"), PillMap.ClassFor(PillMap.Role, "Member"));
+        Assert.NotEqual(PillMap.ClassFor(PillMap.Feedback, "Bug"), PillMap.ClassFor(PillMap.Feedback, "Feature"));
+        Assert.NotEqual(PillMap.ClassFor(PillMap.Billing, "Trial"), PillMap.ClassFor(PillMap.Billing, "Payment past due"));
+        Assert.Contains("sr-pill-once", PillMap.ClassFor(PillMap.Category, "Exempt"));
+    }
 }

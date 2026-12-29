@@ -10,6 +10,11 @@ public static class PillMap
     public const string AccountType = "account";
     public const string Status = "status";
     public const string Flow = "flow";
+    public const string Role = "role";
+    public const string Feedback = "feedback";
+    public const string Source = "source";
+    public const string Category = "category";
+    public const string Billing = "billing";
 
     public static string ClassFor(string? kind, string? text)
     {
@@ -24,6 +29,11 @@ public static class PillMap
             AccountType => AccountClass(value),
             Status => StatusClass(value),
             Flow => FlowClass(value),
+            Role => RoleClass(value),
+            Feedback => FeedbackClass(value),
+            Source => SourceClass(value),
+            Category => CategoryClass(value),
+            Billing => BillingClass(value),
             _ => Infer(value)
         };
     }
@@ -97,15 +107,85 @@ public static class PillMap
             return "sr-badge sr-pill sr-pill-atrisk";
         if (key.Contains("skip"))
             return "sr-badge sr-pill sr-pill-skipped";
-        if (key.Contains("paid") || key.Contains("matched") || key is "active" or "enabled")
+        if (key.Contains("paid") || key.Contains("matched") || key is "active" or "enabled" or "done" || key.Contains("active plan"))
             return "sr-badge sr-pill sr-pill-paid";
-        if (key.Contains("upcoming") || key.Contains("due soon") || key.EndsWith(" days") || key is "next" or "due soon")
+        if (key.Contains("upcoming") || key.Contains("due soon") || key.EndsWith(" days") || key is "next" or "due soon" or "planned" or "triaged" or "new")
             return "sr-badge sr-pill sr-pill-upcoming";
+        if (key is "wontfix" or "wont fix")
+            return Pill("once");
         if (key.Contains("lock"))
             return "sr-badge sr-pill sr-pill-locked";
         if (key is "paused" or "inactive" or "disabled" or "revoked")
             return "sr-badge sr-pill sr-pill-paused";
         return "sr-badge sr-badge-neutral";
+    }
+
+    public static string RoleClass(string text)
+    {
+        var key = text.Trim().ToLowerInvariant();
+        if (key is "owner")
+            return "sr-badge sr-pill sr-pill-monthly";
+        if (key is "admin")
+            return "sr-badge sr-pill sr-pill-quarterly";
+        if (key is "member")
+            return Pill("once");
+        return "sr-badge sr-badge-neutral";
+    }
+
+    public static string FeedbackClass(string text)
+    {
+        var key = text.Trim().ToLowerInvariant();
+        if (key is "bug")
+            return "sr-badge sr-pill sr-pill-atrisk";
+        if (key is "feature" or "feature request")
+            return "sr-badge sr-pill sr-pill-monthly";
+        if (key is "complaint")
+            return "sr-badge sr-pill sr-pill-weekly";
+        if (key is "other")
+            return Pill("once");
+        return "sr-badge sr-badge-neutral";
+    }
+
+    public static string SourceClass(string text)
+    {
+        var key = text.Trim().ToLowerInvariant();
+        if (key is "agent")
+            return "sr-badge sr-pill sr-pill-current";
+        if (key is "user")
+            return "sr-badge sr-pill sr-pill-checking";
+        return "sr-badge sr-badge-neutral";
+    }
+
+    public static string CategoryClass(string text)
+    {
+        var key = text.Trim().ToLowerInvariant();
+        if (key is "fixed")
+            return "sr-badge sr-pill sr-pill-fixed";
+        if (key is "flexible")
+            return "sr-badge sr-pill sr-pill-weekly";
+        if (key is "savings")
+            return "sr-badge sr-pill sr-pill-savings";
+        if (key is "investing")
+            return "sr-badge sr-pill sr-pill-brokerage";
+        if (key is "exempt")
+            return Pill("once");
+        if (key is "income")
+            return "sr-badge sr-pill sr-pill-income";
+        return "sr-badge sr-badge-neutral";
+    }
+
+    public static string BillingClass(string text)
+    {
+        var key = text.Trim().ToLowerInvariant();
+        if (key.Contains("past due") || key.Contains("unpaid") || key.Contains("canceled") || key.Contains("incomplete"))
+            return "sr-badge sr-pill sr-pill-atrisk";
+        if (key.Contains("trial"))
+            return "sr-badge sr-pill sr-pill-monthly";
+        if (key.Contains("active"))
+            return "sr-badge sr-pill sr-pill-paid";
+        if (key.Contains("no subscription") || key is "none")
+            return Pill("once");
+        return StatusClass(text);
     }
 
     public static string FlowClass(string text)
