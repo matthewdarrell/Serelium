@@ -437,7 +437,7 @@
     private async Task LoadData()
     {
         incomes = (await IncomeService.GetAllIncomesAsync()).ToList();
-        accounts = (await AccountService.GetAllAccountsAsync()).ToList();
+        accounts = AccountListOrdering.Order(await AccountService.GetAllAccountsAsync()).ToList();
         categories = (await CategoryService.GetActiveCategoriesAsync()).ToList();
         ApplyFiltersAndSort();
     }
@@ -545,7 +545,7 @@
         var depositAccounts = new List<string> { "" };
         if (accounts != null)
         {
-            depositAccounts.AddRange(accounts.Where(a => a.IsActive).Select(a => a.Name).OrderBy(n => n));
+            depositAccounts.AddRange(AccountListOrdering.Order(accounts.Where(a => a.IsActive)).Select(a => a.Name));
         }
 
         // Name (with description) - uses custom template

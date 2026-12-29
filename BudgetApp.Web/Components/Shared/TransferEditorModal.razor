@@ -333,7 +333,7 @@
                 : (CardPaymentForm ? "Add Payment" : "Add Transfer");
 
     private IEnumerable<Account> FromAccountChoices =>
-        (Accounts ?? []).Where(a => a.IsActive || a.Id == Transfer?.FromAccountId);
+        AccountListOrdering.Order((Accounts ?? []).Where(a => a.IsActive || a.Id == Transfer?.FromAccountId));
 
     private IEnumerable<Account> ToAccountChoices
     {
@@ -344,7 +344,7 @@
                 source = source.Where(a => a is CreditCardAccount);
             else if (BankTransferOnly)
                 source = source.Where(a => a is not CreditCardAccount || a.Id == Transfer?.ToAccountId);
-            return source;
+            return AccountListOrdering.Order(source);
         }
     }
 

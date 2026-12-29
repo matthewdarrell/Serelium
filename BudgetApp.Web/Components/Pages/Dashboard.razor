@@ -3,6 +3,7 @@
 @using BudgetApp.Core.Common
 @using BudgetApp.Core.Entities
 @using Microsoft.JSInterop
+@using System.Text.Json
 @inject IAccountService AccountService
 @inject IProjectionService ProjectionService
 @inject ITransactionMatchService MatchService
@@ -97,64 +98,155 @@
 
         <SrPortfolioKpiStrip Totals="portfolio" />
 
-        <section class="card mb-4">
-            <div class="card-header">
+        <section class="card mb-4 sr-dashboard-accounts">
+            <div class="card-header sr-dashboard-accounts-header">
                 <h2 class="sr-card-title">Accounts overview</h2>
+                @if (accounts.Any())
+                {
+                    <div class="sr-account-toolbar">
+                        <div class="sr-type-pills" role="tablist" aria-label="Filter accounts by type">
+                            <button type="button"
+                                    class="sr-type-pill @(selectedTypeFilter is null ? "is-active" : null)"
+                                    @onclick="() => SetTypeFilter(null)">
+                                All
+                            </button>
+                            @foreach (var group in AccountListOrdering.GroupsPresent(accounts))
+                            {
+                                var captured = group;
+                                <button type="button"
+                                        class="sr-type-pill @(selectedTypeFilter == captured ? "is-active" : null)"
+                                        @onclick="() => SetTypeFilter(captured)">
+                                    @AccountListOrdering.GroupLabel(captured)
+                                </button>
+                            }
+                        </div>
+                        <div class="sr-sort-toggle" role="group" aria-label="Sort accounts">
+                            <button type="button"
+                                    class="sr-sort-btn @(accountSort == AccountListSort.Balance ? "is-active" : null)"
+                                    @onclick="() => SetAccountSort(AccountListSort.Balance)">
+                                Balance
+                            </button>
+                            <button type="button"
+                                    class="sr-sort-btn @(accountSort == AccountListSort.Name ? "is-active" : null)"
+                                    @onclick="() => SetAccountSort(AccountListSort.Name)">
+                                Name
+                            </button>
+                            <button type="button"
+                                    class="sr-sort-btn @(accountSort == AccountListSort.NextActivity ? "is-active" : null)"
+                                    @onclick="() => SetAccountSort(AccountListSort.NextActivity)">
+                                Next activity
+                            </button>
+                        </div>
+                    </div>
+                }
             </div>
             <div class="card-body p-0">
                 @if (accounts.Any())
                 {
-                    <div class="hide-mobile table-responsive">
-                        <table class="table table-hover mb-0">
-                            <thead>
-                                <tr>
-                                    <th>Account</th>
-                                    <th>Type</th>
-                                    <th class="sr-amount">Balance / Debt</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach (var account in accounts)
-                                {
-                                    <tr class="sr-click-row" @onclick="() => OpenAccount(account.Id)">
-                                        <td>
-                                            <a href="@($"accounts/{account.Id}")" @onclick:stopPropagation="true">@account.Name</a>
-                                        </td>
-                                        <td>
-                                            <SrStatusBadge Text="@GetAccountTypeName(account)" Kind="account" />
-                                        </td>
-                                        <td class="sr-amount">
-                                            <div class="@AmountClass(account)">@FormatDisplayAmount(account)</div>
-                                            @if (AccountSubtext(account) is string sub)
-                                            {
-                                                <div class="sr-amount-sub">@sub</div>
-                                            }
-                                        </td>
+                    var sections = VisibleAccountSections();
+                    @if (sections.Count == 0)
+                    {
+                        <div class="p-3">
+                            <SrEmptyState Title="No accounts in this type"
+                                          Explanation="Choose All or another type to see the rest of the overview." />
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="hide-mobile">
+                            <table class="table table-hover mb-0 sr-dashboard-account-table">
+                                <thead>
+                                    <tr>
+                                        <th>Account</th>
+                                        <th>Type</th>
+                                        <th class="sr-amount">Balance / Debt</th>
                                     </tr>
-                                }
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="show-mobile p-3">
-                        @foreach (var account in accounts)
-                        {
-                            <div class="entity-card" @onclick="() => OpenAccount(account.Id)">
-                                <div class="entity-card-main">
-                                    <div class="entity-card-title">@account.Name</div>
-                                    <div class="entity-card-meta">
-                                        <SrStatusBadge Text="@GetAccountTypeName(account)" Kind="account" />
-                                        @if (AccountSubtext(account) is string sub)
+                                </thead>
+                                <tbody>
+                                    @foreach (var group in sections)
+                                    {
+                                        <tr class="sr-account-group-row">
+                                            <td colspan="3">
+                                                <div class="sr-account-group-header">
+                                                    <div class="sr-account-group-title">
+                                                        <h3>@group.Label</h3>
+                                                        <SrStatusBadge Text="@group.TypeName" Kind="account" />
+                                                    </div>
+                                                    <div class="sr-account-group-meta">
+                                                        <span>@CountLabel(group.Count)</span>
+                                                        <span class="sr-account-group-subtotal">@group.Subtotal.ToString("C")</span>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                        @foreach (var account in group.Accounts)
                                         {
-                                            <span class="ms-1">@sub</span>
+                                            <tr class="sr-click-row" @onclick="() => OpenAccount(account.Id)">
+                                                <td>
+                                                    <a href="@($"accounts/{account.Id}")" @onclick:stopPropagation="true">@account.Name</a>
+                                                    @if (accountSort == AccountListSort.NextActivity && NextActivityLabel(account) is string next)
+                                                    {
+                                                        <div class="sr-amount-sub">@next</div>
+                                                    }
+                                                </td>
+                                                <td>
+                                                    <SrStatusBadge Text="@AccountListOrdering.TypeName(account)" Kind="account" />
+                                                </td>
+                                                <td class="sr-amount">
+                                                    <div class="@AmountClass(account)">@FormatDisplayAmount(account)</div>
+                                                    @if (AccountSubtext(account) is string sub)
+                                                    {
+                                                        <div class="sr-amount-sub">@sub</div>
+                                                    }
+                                                </td>
+                                            </tr>
+                                        }
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="show-mobile">
+                            @foreach (var group in sections)
+                            {
+                                <section class="sr-account-group">
+                                    <div class="sr-account-group-header">
+                                        <div class="sr-account-group-title">
+                                            <h3>@group.Label</h3>
+                                            <SrStatusBadge Text="@group.TypeName" Kind="account" />
+                                        </div>
+                                        <div class="sr-account-group-meta">
+                                            <span>@CountLabel(group.Count)</span>
+                                            <span class="sr-account-group-subtotal">@group.Subtotal.ToString("C")</span>
+                                        </div>
+                                    </div>
+                                    <div class="sr-account-group-body">
+                                        @foreach (var account in group.Accounts)
+                                        {
+                                            <div class="entity-card" @onclick="() => OpenAccount(account.Id)">
+                                                <div class="entity-card-main">
+                                                    <div class="entity-card-title">@account.Name</div>
+                                                    <div class="entity-card-meta">
+                                                        <SrStatusBadge Text="@AccountListOrdering.TypeName(account)" Kind="account" />
+                                                        @if (AccountSubtext(account) is string sub)
+                                                        {
+                                                            <span class="ms-1">@sub</span>
+                                                        }
+                                                        @if (accountSort == AccountListSort.NextActivity && NextActivityLabel(account) is string next)
+                                                        {
+                                                            <span class="ms-1">@next</span>
+                                                        }
+                                                    </div>
+                                                </div>
+                                                <div class="entity-card-amount @AmountClass(account)">
+                                                    @FormatDisplayAmount(account)
+                                                </div>
+                                            </div>
                                         }
                                     </div>
-                                </div>
-                                <div class="entity-card-amount @AmountClass(account)">
-                                    @FormatDisplayAmount(account)
-                                </div>
-                            </div>
-                        }
-                    </div>
+                                </section>
+                            }
+                        </div>
+                    }
                 }
                 else
                 {
@@ -359,8 +451,13 @@
     private List<RiskItem> overLimitCards = [];
     private LowestCashPoint? lowestCash;
     private List<ProjectionItem> upcomingWeek = [];
+    private Dictionary<int, DateTime> nextActivityByAccountId = [];
     private int pendingMatchCount;
     private bool isLoading = true;
+    private AccountListGroup? selectedTypeFilter;
+    private AccountListSort accountSort = AccountListSort.Balance;
+    private bool accountPrefsLoaded;
+    private const string AccountPrefsKey = "budget.dashboard.accounts";
 
     private bool showImportModal = false;
     private bool isDragging = false;
@@ -380,7 +477,7 @@
     private async Task LoadData()
     {
         isLoading = true;
-        accounts = (await AccountService.GetActiveAccountsAsync()).ToList();
+        accounts = AccountListOrdering.Order(await AccountService.GetActiveAccountsAsync()).ToList();
         portfolio = PortfolioBalanceRules.FromAccounts(accounts);
 
         var today = DateTime.UtcNow.Date;
@@ -436,6 +533,19 @@
             .ThenBy(r => r.Description)
             .ToList();
 
+        nextActivityByAccountId = [];
+        foreach (var account in accounts)
+        {
+            var next = projectionRows
+                .Where(r => r.Type is not "Initial" and not "StatementClose")
+                .Where(r => string.Equals(r.AccountName, account.Name, StringComparison.Ordinal))
+                .Select(r => r.EffectiveDate.Date)
+                .DefaultIfEmpty()
+                .Min();
+            if (next != default)
+                nextActivityByAccountId[account.Id] = next;
+        }
+
         pendingMatchCount = 0;
         try
         {
@@ -468,24 +578,84 @@
         return lowest;
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || accountPrefsLoaded)
+            return;
+
+        accountPrefsLoaded = true;
+        try
+        {
+            var json = await JSRuntime.InvokeAsync<string?>("loadLocalPref", AccountPrefsKey);
+            if (!string.IsNullOrWhiteSpace(json))
+            {
+                var prefs = JsonSerializer.Deserialize<DashboardAccountPrefs>(json);
+                if (prefs != null)
+                {
+                    selectedTypeFilter = ParseTypeFilter(prefs.Type);
+                    accountSort = ParseSort(prefs.Sort);
+                    StateHasChanged();
+                }
+            }
+        }
+        catch
+        {
+            // Preference storage is optional; the default All / Balance view still works.
+        }
+    }
+
+    private IReadOnlyList<AccountListSection> VisibleAccountSections()
+    {
+        IEnumerable<Account> source = accounts;
+        if (selectedTypeFilter is AccountListGroup filter)
+            source = source.Where(a => AccountListOrdering.GroupOf(a) == filter);
+        return AccountListOrdering.Group(source, accountSort, nextActivityByAccountId);
+    }
+
+    private async Task SetTypeFilter(AccountListGroup? group)
+    {
+        selectedTypeFilter = group;
+        await SaveAccountPrefs();
+    }
+
+    private async Task SetAccountSort(AccountListSort sort)
+    {
+        accountSort = sort;
+        await SaveAccountPrefs();
+    }
+
+    private async Task SaveAccountPrefs()
+    {
+        try
+        {
+            var json = JsonSerializer.Serialize(new DashboardAccountPrefs(
+                selectedTypeFilter?.ToString() ?? "All",
+                accountSort.ToString()));
+            await JSRuntime.InvokeVoidAsync("saveLocalPref", AccountPrefsKey, json);
+        }
+        catch
+        {
+        }
+    }
+
+    private string? NextActivityLabel(Account account) =>
+        nextActivityByAccountId.TryGetValue(account.Id, out var date)
+            ? $"Next {date:MMM d}"
+            : "No upcoming activity";
+
+    private static AccountListGroup? ParseTypeFilter(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Equals("All", StringComparison.OrdinalIgnoreCase))
+            return null;
+        return Enum.TryParse<AccountListGroup>(value, ignoreCase: true, out var group) ? group : null;
+    }
+
+    private static AccountListSort ParseSort(string? value) =>
+        Enum.TryParse<AccountListSort>(value, ignoreCase: true, out var sort) ? sort : AccountListSort.Balance;
+
+    private static string CountLabel(int count) => count == 1 ? "1 account" : $"{count} accounts";
+
     private void OpenAccount(int accountId) => Navigation.NavigateTo($"accounts/{accountId}");
-
-    private static string GetAccountTypeName(Account account) => account switch
-    {
-        CreditCardAccount => "Credit Card",
-        SavingsAccount => "Savings",
-        LoanAccount => "Loan",
-        CheckingAccount => "Checking",
-        _ => "Unknown"
-    };
-
-    private static string TypeTone(Account account) => account switch
-    {
-        CreditCardAccount => "warning",
-        LoanAccount => "accent",
-        SavingsAccount => "positive",
-        _ => "neutral"
-    };
 
     private static string FormatDisplayAmount(Account account) =>
         PortfolioBalanceRules.DisplayAmount(account).ToString("C");
@@ -630,4 +800,5 @@
 
     private sealed record RiskItem(string AccountName, DateTime Date, decimal Amount, decimal? CreditLimit, bool IsOverLimitNow);
     private sealed record LowestCashPoint(string AccountName, DateTime Date, decimal Amount);
+    private sealed record DashboardAccountPrefs(string Type, string Sort);
 }

@@ -241,8 +241,9 @@ public class AccountServiceTests : IDisposable
         // Act - User views all accounts
         var accounts = await _accountService.GetAllAccountsAsync();
 
-        // Assert - User should see all 3 accounts
+        // Assert - User should see all 3 accounts in the shared type/balance order
         Assert.Equal(3, accounts.Count());
+        Assert.Equal(new[] { "Checking", "Savings", "Credit Card" }, accounts.Select(a => a.Name));
     }
 
     [Fact]

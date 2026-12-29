@@ -52,3 +52,22 @@ window.clearTableState = function(key) {
         return false;
     }
 };
+
+window.saveLocalPref = function(key, value) {
+    try {
+        localStorage.setItem(key, value);
+        return true;
+    } catch (e) {
+        console.error('Error saving preference:', e);
+        return false;
+    }
+};
+
+window.loadLocalPref = function(key) {
+    try {
+        return localStorage.getItem(key);
+    } catch (e) {
+        console.error('Error loading preference:', e);
+        return null;
+    }
+};

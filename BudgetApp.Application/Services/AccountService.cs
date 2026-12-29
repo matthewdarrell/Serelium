@@ -21,14 +21,14 @@ public class AccountService : IAccountService
     public async Task<IEnumerable<Account>> GetAllAccountsAsync()
     {
         var all = (await _unitOfWork.Accounts.GetAllAsync()).ToList();
-        return await MergeWithOverridesAsync(all);
+        return AccountListOrdering.Order(await MergeWithOverridesAsync(all));
     }
 
     public async Task<IEnumerable<Account>> GetActiveAccountsAsync()
     {
         var all = (await _unitOfWork.Accounts.GetAllAsync()).ToList();
         var merged = await MergeWithOverridesAsync(all);
-        return merged.Where(a => a.IsActive);
+        return AccountListOrdering.Order(merged.Where(a => a.IsActive));
     }
 
     public async Task<Account?> GetAccountByIdAsync(int id)

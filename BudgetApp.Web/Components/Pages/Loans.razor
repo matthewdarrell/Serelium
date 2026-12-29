@@ -1,6 +1,7 @@
 @page "/loans"
 @using BudgetApp.Application.Interfaces
 @using BudgetApp.Application.Services
+@using BudgetApp.Core.Common
 @using BudgetApp.Core.Entities
 @inject ILoanService LoanService
 @inject IAccountService AccountService
@@ -660,7 +661,7 @@
     private async Task LoadData()
     {
         loans = (await LoanService.GetAllLoansAsync()).ToList();
-        accounts = (await AccountService.GetAllAccountsAsync()).ToList();
+        accounts = AccountListOrdering.Order(await AccountService.GetAllAccountsAsync()).ToList();
 
         // Load loan info for all loans
         loanInfo.Clear();
