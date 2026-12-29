@@ -89,7 +89,7 @@
 
         @if (visibleItems.Count > 0)
         {
-            <div class="table-responsive sr-projection-table">
+            <div class="table-responsive sr-projection-table hide-mobile">
                 <table class="table table-sm table-hover">
                     <thead class="sticky-top">
                         <tr>
@@ -108,7 +108,7 @@
                                     @item.Date.ToString("MMM dd, yyyy")
                                     @if (item.IsPastDue)
                                     {
-                                        <span class="ms-1"><SrStatusBadge Text="Past due" Tone="warning" /></span>
+                                        <span class="ms-1"><SrStatusBadge Text="Past due" Kind="status" /></span>
                                     }
                                     @if (item.OriginalDate is DateTime scheduled)
                                     {
@@ -128,14 +128,14 @@
                                 <td>
                                     <div>@item.Description</div>
                                     <div class="sr-type-line">
-                                        <SrStatusBadge Text="@item.Type" Tone="@TypeTone(item.Type)" />
+                                        <SrStatusBadge Text="@item.Type" Kind="flow" />
                                         @if (item.IsStatementClosingDay)
                                         {
-                                            <SrStatusBadge Text="Statement close" Tone="warning" />
+                                            <SrStatusBadge Text="Statement close" Kind="status" />
                                         }
                                         @if (item.IsLocked)
                                         {
-                                            <SrStatusBadge Text="Locked" Tone="accent" />
+                                            <SrStatusBadge Text="Locked" Kind="status" />
                                         }
                                     </div>
                                 </td>
@@ -160,6 +160,41 @@
                         }
                     </tbody>
                 </table>
+            </div>
+            <div class="show-mobile sr-mobile-list">
+                @foreach (var item in visibleItems)
+                {
+                    <div class="entity-card @RowClass(item)">
+                        <div class="entity-card-main">
+                            <div class="entity-card-title">@item.Description</div>
+                            <div class="entity-card-meta">
+                                @item.Date.ToString("MMM d") · @item.AccountName
+                            </div>
+                            <div class="sr-card-pills">
+                                <SrStatusBadge Text="@item.Type" Kind="flow" />
+                                @if (item.IsPastDue)
+                                {
+                                    <SrStatusBadge Text="Past due" Kind="status" />
+                                }
+                                @if (item.IsLocked)
+                                {
+                                    <SrStatusBadge Text="Locked" Kind="status" />
+                                }
+                            </div>
+                            <div class="entity-card-meta">Ending @FormatEnding(item)</div>
+                        </div>
+                        <div class="entity-card-amount">
+                            @if (item.Amount != 0)
+                            {
+                                <span class="@(item.Amount < 0 ? "text-danger" : "sr-amount-in")">@item.Amount.ToString("C")</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted">—</span>
+                            }
+                        </div>
+                    </div>
+                }
             </div>
         }
         else if (projectionItems.Count == 0)

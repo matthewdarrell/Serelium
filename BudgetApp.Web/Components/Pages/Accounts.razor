@@ -458,7 +458,7 @@
                         @RenderInterestBadge(account)
                         @if (!account.IsActive)
                         {
-                            <span class="ms-1"><SrStatusBadge Text="Inactive" Tone="neutral" /></span>
+                            <span class="ms-1"><SrStatusBadge Text="Inactive" Kind="status" /></span>
                         }
                     </div>
                     <div class="entity-card-meta">
@@ -516,11 +516,11 @@
                         @RenderInterestBadge(creditCard)
                         @if (HasStatementBalanceMismatch(creditCard))
                         {
-                            <span class="ms-1"><SrStatusBadge Text="Mismatch" Tone="warning" /></span>
+                            <span class="ms-1"><SrStatusBadge Text="Mismatch" Kind="status" /></span>
                         }
                         @if (!creditCard.IsActive)
                         {
-                            <span class="ms-1"><SrStatusBadge Text="Inactive" Tone="neutral" /></span>
+                            <span class="ms-1"><SrStatusBadge Text="Inactive" Kind="status" /></span>
                         }
                     </div>
                     <div class="entity-card-meta">
@@ -623,7 +623,7 @@
                                 }
                             </td>
                             <td>
-                                <SrStatusBadge Text="@(account.IsActive ? "Active" : "Inactive")" Tone="@(account.IsActive ? "positive" : "neutral")" />
+                                <SrStatusBadge Text="@(account.IsActive ? "Active" : "Inactive")" Kind="status" />
                             </td>
                             <td>
                                 <div class="sr-row-actions">
@@ -673,7 +673,7 @@
                                 @if (HasStatementBalanceMismatch(creditCard))
                                 {
                                     <span class="ms-1" title="Statement balance exceeds current balance">
-                                        <SrStatusBadge Text="Balance mismatch" Tone="warning" />
+                                        <SrStatusBadge Text="Balance mismatch" Kind="status" />
                                     </span>
                                 }
                                 @if (!string.IsNullOrEmpty(creditCard.Description))
@@ -717,7 +717,7 @@
                                 @RenderOverdraftWarning(summary, true)
                             </td>
                             <td>
-                                <SrStatusBadge Text="@(creditCard.IsActive ? "Active" : "Inactive")" Tone="@(creditCard.IsActive ? "positive" : "neutral")" />
+                                <SrStatusBadge Text="@(creditCard.IsActive ? "Active" : "Inactive")" Kind="status" />
                             </td>
                             <td>
                                 <div class="sr-row-actions">

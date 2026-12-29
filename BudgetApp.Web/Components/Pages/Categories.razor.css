@@ -95,7 +95,7 @@
     flex-shrink: 0;
 }
 
-@media (max-width: 640.98px) {
+@media (max-width: 991.98px) {
     .category-row {
         align-items: flex-start;
     }

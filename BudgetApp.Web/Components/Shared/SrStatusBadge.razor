@@ -1,19 +1,28 @@
-<span class="sr-badge @BadgeClass">@Text</span>
+<span class="@BadgeClass">@Text</span>
 
 @code {
     [Parameter, EditorRequired]
     public string Text { get; set; } = string.Empty;
 
-    /// <summary>neutral, accent, positive, warning, or danger.</summary>
+    /// <summary>neutral, accent, positive, warning, or danger. Used when Kind is empty.</summary>
     [Parameter]
     public string Tone { get; set; } = "neutral";
 
-    private string BadgeClass => Tone.ToLowerInvariant() switch
-    {
-        "accent" => "sr-badge-accent",
-        "positive" => "sr-badge-positive",
-        "warning" => "sr-badge-warning",
-        "danger" => "sr-badge-danger",
-        _ => "sr-badge-neutral"
-    };
+    /// <summary>frequency, payment, account, status, or flow. When set, color comes from PillMap.</summary>
+    [Parameter]
+    public string? Kind { get; set; }
+
+    private string BadgeClass =>
+        !string.IsNullOrWhiteSpace(Kind)
+            ? PillMap.ClassFor(Kind, Text)
+            : Tone.ToLowerInvariant() switch
+            {
+                "accent" => "sr-badge sr-badge-accent",
+                "positive" => "sr-badge sr-badge-positive",
+                "warning" => "sr-badge sr-badge-warning",
+                "danger" => "sr-badge sr-badge-danger",
+                _ => "sr-badge sr-badge-neutral"
+            };
 }
+
+@using BudgetApp.Web.Helpers

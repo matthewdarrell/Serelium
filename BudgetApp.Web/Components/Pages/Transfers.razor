@@ -412,7 +412,7 @@
                 DisplayName = "Payment Mode",
                 ValueSelector = t => CardPaymentModeLabel(t),
                 Type = ColumnType.Categorical,
-                CellTemplate = t => StatusBadge(CardPaymentModeLabel(t), t.UseDynamicAmount ? "accent" : "neutral")
+                CellTemplate = t => StatusBadge(CardPaymentModeLabel(t), "neutral", "payment")
             });
         }
 
@@ -449,7 +449,8 @@
             AvailableOptions = new List<string> { "", "Monthly", "Weekly", "Yearly", "Quarterly", "Biweekly" },
             CellTemplate = t => StatusBadge(
                 FrequencyDisplay.Describe(t.Frequency, t.FrequencyInterval),
-                string.IsNullOrEmpty(t.Frequency) ? "neutral" : "accent")
+                "neutral",
+                "frequency")
         });
 
         columns.Add(new ColumnDefinition<Transfer>
@@ -475,7 +476,8 @@
             AvailableOptions = new List<string> { "Active", "Paused" },
             CellTemplate = t => StatusBadge(
                 t.IsActive ? "Active" : "Paused",
-                t.IsActive ? "positive" : "neutral")
+                "neutral",
+                "status")
         });
 
         columns.Add(new ColumnDefinition<Transfer>
@@ -493,11 +495,13 @@
         return columns;
     }
 
-    private static RenderFragment StatusBadge(string text, string tone) => builder =>
+    private static RenderFragment StatusBadge(string text, string tone, string? kind = null) => builder =>
     {
         builder.OpenComponent<SrStatusBadge>(0);
         builder.AddAttribute(1, nameof(SrStatusBadge.Text), text);
         builder.AddAttribute(2, nameof(SrStatusBadge.Tone), tone);
+        if (!string.IsNullOrEmpty(kind))
+            builder.AddAttribute(3, nameof(SrStatusBadge.Kind), kind);
         builder.CloseComponent();
     };
 
@@ -632,26 +636,33 @@
                 </div>
                 <div class="mt-1 d-flex flex-wrap gap-1">
                     <SrStatusBadge Text="@FrequencyDisplay.Describe(transfer.Frequency, transfer.FrequencyInterval)"
-                                   Tone="@(string.IsNullOrEmpty(transfer.Frequency) ? "neutral" : "accent")" />
+                                   Kind="frequency" />
                     @if (cardPayment)
                     {
-                        <SrStatusBadge Text="@CardPaymentModeLabel(transfer)"
-                                       Tone="@(transfer.UseDynamicAmount ? "accent" : "neutral")" />
+                        <SrStatusBadge Text="@CardPaymentModeLabel(transfer)" Kind="payment" />
                     }
                     else if (transfer.UseDynamicAmount)
                     {
-                        <SrStatusBadge Text="@TransferPaymentDisplay.PaymentModeLabel(transfer)" Tone="accent" />
+                        <SrStatusBadge Text="@TransferPaymentDisplay.PaymentModeLabel(transfer)" Kind="payment" />
                     }
                     @if (!transfer.IsActive)
                     {
-                        <SrStatusBadge Text="Paused" Tone="neutral" />
+                        <SrStatusBadge Text="Paused" Kind="status" />
                     }
                 </div>
                 <WriteGate>
                     <div class="mt-2">
-                        <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => ShowEditTransferModal(transfer)">Edit</button>
-                        <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => ShowDuplicateTransferModal(transfer)">Duplicate</button>
-                        <button class="btn btn-sm btn-outline-danger" @onclick="() => ShowDeleteTransferModal(transfer)">Delete</button>
+                        <SrRowMenu Label="@($"Actions for {transfer.Name}")">
+                            <button type="button" class="sr-overflow-item" @onclick="() => ShowEditTransferModal(transfer)">
+                                <i class="bi bi-pencil"></i> Edit
+                            </button>
+                            <button type="button" class="sr-overflow-item" @onclick="() => ShowDuplicateTransferModal(transfer)">
+                                <i class="bi bi-copy"></i> Duplicate
+                            </button>
+                            <button type="button" class="sr-overflow-item is-danger" @onclick="() => ShowDeleteTransferModal(transfer)">
+                                <i class="bi bi-trash"></i> Delete
+                            </button>
+                        </SrRowMenu>
                     </div>
                 </WriteGate>
             </div>

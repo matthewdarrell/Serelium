@@ -55,48 +55,45 @@ public static class DataTableTemplates
         return item => builder =>
         {
             builder.OpenElement(0, "div");
-            builder.AddAttribute(1, "class", "btn-group");
+            builder.AddAttribute(1, "class", "sr-row-actions");
             builder.AddAttribute(2, "role", "group");
 
-            // Edit button
             builder.OpenElement(3, "button");
-            builder.AddAttribute(4, "class", "btn btn-sm btn-outline-primary");
-            builder.AddAttribute(5, "onclick", () => onEdit(item));
-            builder.OpenElement(6, "i");
-            builder.AddAttribute(7, "class", "bi bi-pencil");
-            builder.CloseElement();
-            builder.OpenElement(8, "span");
-            builder.AddAttribute(81, "class", "action-label");
-            builder.AddContent(82, $" {editText}");
+            builder.AddAttribute(4, "type", "button");
+            builder.AddAttribute(5, "class", "btn sr-btn-icon");
+            builder.AddAttribute(6, "title", editText);
+            builder.AddAttribute(7, "aria-label", editText);
+            builder.AddAttribute(8, "onclick", () => onEdit(item));
+            builder.OpenElement(9, "i");
+            builder.AddAttribute(10, "class", "bi bi-pencil");
+            builder.AddAttribute(11, "aria-hidden", "true");
             builder.CloseElement();
             builder.CloseElement();
 
-            // Duplicate button (optional)
             if (onDuplicate != null)
             {
-                builder.OpenElement(9, "button");
-                builder.AddAttribute(10, "class", "btn btn-sm btn-outline-secondary");
-                builder.AddAttribute(11, "onclick", () => onDuplicate(item));
-                builder.OpenElement(12, "i");
-                builder.AddAttribute(13, "class", "bi bi-copy");
-                builder.CloseElement();
-                builder.OpenElement(14, "span");
-                builder.AddAttribute(141, "class", "action-label");
-                builder.AddContent(142, $" {duplicateText}");
+                builder.OpenElement(12, "button");
+                builder.AddAttribute(13, "type", "button");
+                builder.AddAttribute(14, "class", "btn sr-btn-icon");
+                builder.AddAttribute(15, "title", duplicateText);
+                builder.AddAttribute(16, "aria-label", duplicateText);
+                builder.AddAttribute(17, "onclick", () => onDuplicate(item));
+                builder.OpenElement(18, "i");
+                builder.AddAttribute(19, "class", "bi bi-copy");
+                builder.AddAttribute(20, "aria-hidden", "true");
                 builder.CloseElement();
                 builder.CloseElement();
             }
 
-            // Delete button
-            builder.OpenElement(15, "button");
-            builder.AddAttribute(16, "class", "btn btn-sm btn-outline-danger");
-            builder.AddAttribute(17, "onclick", () => onDelete(item));
-            builder.OpenElement(18, "i");
-            builder.AddAttribute(19, "class", "bi bi-trash");
-            builder.CloseElement();
-            builder.OpenElement(20, "span");
-            builder.AddAttribute(201, "class", "action-label");
-            builder.AddContent(202, $" {deleteText}");
+            builder.OpenElement(21, "button");
+            builder.AddAttribute(22, "type", "button");
+            builder.AddAttribute(23, "class", "btn sr-btn-icon is-danger");
+            builder.AddAttribute(24, "title", deleteText);
+            builder.AddAttribute(25, "aria-label", deleteText);
+            builder.AddAttribute(26, "onclick", () => onDelete(item));
+            builder.OpenElement(27, "i");
+            builder.AddAttribute(28, "class", "bi bi-trash");
+            builder.AddAttribute(29, "aria-hidden", "true");
             builder.CloseElement();
             builder.CloseElement();
 
@@ -189,7 +186,7 @@ public static class DataTableTemplates
                     {
                         builder.AddContent(4, " ");
                         builder.OpenElement(5, "span");
-                        builder.AddAttribute(6, "class", "badge bg-warning ms-1");
+                        builder.AddAttribute(6, "class", "sr-badge sr-pill sr-pill-pastdue ms-1");
                         builder.AddContent(7, "Due Today");
                         builder.CloseElement();
                     }
@@ -197,7 +194,7 @@ public static class DataTableTemplates
                     {
                         builder.AddContent(8, " ");
                         builder.OpenElement(9, "span");
-                        builder.AddAttribute(10, "class", "badge bg-info ms-1");
+                        builder.AddAttribute(10, "class", "sr-badge sr-pill sr-pill-upcoming ms-1");
                         builder.AddContent(11, "Due Soon");
                         builder.CloseElement();
                     }

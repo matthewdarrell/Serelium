@@ -121,7 +121,7 @@
                                             <a href="@($"accounts/{account.Id}")" @onclick:stopPropagation="true">@account.Name</a>
                                         </td>
                                         <td>
-                                            <SrStatusBadge Text="@GetAccountTypeName(account)" Tone="@TypeTone(account)" />
+                                            <SrStatusBadge Text="@GetAccountTypeName(account)" Kind="account" />
                                         </td>
                                         <td class="sr-amount">
                                             <div class="@AmountClass(account)">@FormatDisplayAmount(account)</div>
@@ -142,7 +142,7 @@
                                 <div class="entity-card-main">
                                     <div class="entity-card-title">@account.Name</div>
                                     <div class="entity-card-meta">
-                                        <SrStatusBadge Text="@GetAccountTypeName(account)" Tone="@TypeTone(account)" />
+                                        <SrStatusBadge Text="@GetAccountTypeName(account)" Kind="account" />
                                         @if (AccountSubtext(account) is string sub)
                                         {
                                             <span class="ms-1">@sub</span>
@@ -178,13 +178,13 @@
             <div class="card-body p-0">
                 @if (upcomingWeek.Count > 0)
                 {
-                    <div class="table-responsive">
+                    <div class="table-responsive hide-mobile">
                         <table class="table table-hover mb-0">
                             <thead>
                                 <tr>
                                     <th>Date</th>
                                     <th>Description</th>
-                                    <th class="hide-mobile">Account</th>
+                                    <th>Account</th>
                                     <th class="sr-amount">Amount</th>
                                 </tr>
                             </thead>
@@ -196,14 +196,11 @@
                                             @item.Date.ToString("MMM d")
                                             @if (item.IsPastDue)
                                             {
-                                                <SrStatusBadge Text="Past due" Tone="warning" />
+                                                <SrStatusBadge Text="Past due" Kind="status" />
                                             }
                                         </td>
-                                        <td>
-                                            @item.Description
-                                            <div class="sr-amount-sub show-mobile">@item.AccountName</div>
-                                        </td>
-                                        <td class="hide-mobile">@item.AccountName</td>
+                                        <td>@item.Description</td>
+                                        <td>@item.AccountName</td>
                                         <td class="sr-amount @(item.Amount < 0 ? "text-danger" : item.Amount > 0 ? "sr-amount-in" : "")">
                                             @item.Amount.ToString("C")
                                         </td>
@@ -211,6 +208,26 @@
                                 }
                             </tbody>
                         </table>
+                    </div>
+                    <div class="show-mobile p-3">
+                        @foreach (var item in upcomingWeek)
+                        {
+                            <div class="entity-card">
+                                <div class="entity-card-main">
+                                    <div class="entity-card-title">@item.Description</div>
+                                    <div class="entity-card-meta">
+                                        @item.Date.ToString("MMM d") · @item.AccountName
+                                        @if (item.IsPastDue)
+                                        {
+                                            <SrStatusBadge Text="Past due" Kind="status" />
+                                        }
+                                    </div>
+                                </div>
+                                <div class="entity-card-amount @(item.Amount < 0 ? "text-danger" : item.Amount > 0 ? "sr-amount-in" : "")">
+                                    @item.Amount.ToString("C")
+                                </div>
+                            </div>
+                        }
                     </div>
                 }
                 else
@@ -262,7 +279,7 @@
                     @if (!importInProgress && string.IsNullOrEmpty(importSuccessMessage))
                     {
                         <div class="mb-4">
-                            <div class="border border-2 border-dashed rounded p-5 text-center @(isDragging ? "bg-light border-primary" : "")"
+                            <div class="border border-2 border-dashed rounded p-5 text-center @(isDragging ? "sr-pay-panel border-primary" : "")"
                                  @ondrop="HandleFileDrop"
                                  @ondragover="HandleDragOver"
                                  @ondragenter="() => isDragging = true"

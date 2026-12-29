@@ -63,7 +63,7 @@
 
     private RenderFragment RenderTable(List<TItem> items) => __builder =>
     {
-        <div class="table-responsive">
+        <div class="table-responsive hide-mobile">
             <table class="table table-hover">
                 <thead>
                     <tr>
@@ -145,6 +145,81 @@
                     }
                 </tbody>
             </table>
+        </div>
+        <div class="show-mobile sr-mobile-list">
+            @if (!items.Any())
+            {
+                <div class="text-muted p-3">No data available</div>
+            }
+            else
+            {
+                @foreach (var item in items)
+                {
+                    var titleCol = Columns.FirstOrDefault(c => c.Type != ColumnType.Action);
+                    var amountCol = Columns.FirstOrDefault(c => c.Type == ColumnType.Currency);
+                    var dateCol = Columns.FirstOrDefault(c => c.Type == ColumnType.Date);
+                    var actionCol = Columns.FirstOrDefault(c => c.Type == ColumnType.Action);
+                    <div class="entity-card">
+                        <div class="entity-card-main">
+                            <div class="entity-card-title">
+                                @if (titleCol?.CellTemplate != null)
+                                {
+                                    @titleCol.CellTemplate(item)
+                                }
+                                else if (titleCol != null)
+                                {
+                                    @FormatValue(titleCol.ValueSelector(item), titleCol)
+                                }
+                            </div>
+                            @if (dateCol != null)
+                            {
+                                <div class="entity-card-meta">
+                                    @if (dateCol.CellTemplate != null)
+                                    {
+                                        @dateCol.CellTemplate(item)
+                                    }
+                                    else
+                                    {
+                                        @FormatValue(dateCol.ValueSelector(item), dateCol)
+                                    }
+                                </div>
+                            }
+                            <div class="sr-card-pills">
+                                @foreach (var column in Columns.Where(c => c.Type != ColumnType.Action && c != titleCol && c != amountCol && c != dateCol && !c.HideOnMobile))
+                                {
+                                    <span class="sr-card-pill-slot">
+                                        @if (column.CellTemplate != null)
+                                        {
+                                            @column.CellTemplate(item)
+                                        }
+                                        else
+                                        {
+                                            @FormatValue(column.ValueSelector(item), column)
+                                        }
+                                    </span>
+                                }
+                            </div>
+                            @if (actionCol?.CellTemplate != null)
+                            {
+                                <div class="mt-2">@actionCol.CellTemplate(item)</div>
+                            }
+                        </div>
+                        @if (amountCol != null)
+                        {
+                            <div class="entity-card-amount sr-amount">
+                                @if (amountCol.CellTemplate != null)
+                                {
+                                    @amountCol.CellTemplate(item)
+                                }
+                                else
+                                {
+                                    @FormatValue(amountCol.ValueSelector(item), amountCol)
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            }
         </div>
     };
 

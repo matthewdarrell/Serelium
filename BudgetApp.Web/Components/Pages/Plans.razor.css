@@ -73,7 +73,7 @@
     min-width: 12.5rem;
 }
 
-@media (max-width: 640.98px) {
+@media (max-width: 991.98px) {
     .plan-row {
         flex-direction: column;
     }

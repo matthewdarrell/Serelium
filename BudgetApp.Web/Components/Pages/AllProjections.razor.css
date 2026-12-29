@@ -83,7 +83,7 @@
     box-shadow: inset 3px 0 0 var(--sr-danger);
 }
 
-@media (max-width: 640.98px) {
+@media (max-width: 991.98px) {
     .sr-legend-toggle {
         margin-left: 0;
         width: 100%;

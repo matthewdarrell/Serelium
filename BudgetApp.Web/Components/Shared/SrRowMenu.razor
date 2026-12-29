@@ -1,0 +1,29 @@
+<div class="sr-row-menu">
+    <button type="button"
+            class="btn sr-btn-icon"
+            title="@Label"
+            aria-label="@Label"
+            aria-haspopup="true"
+            aria-expanded="@open"
+            @onclick="Toggle"
+            @onclick:stopPropagation="true">
+        <i class="bi bi-three-dots" aria-hidden="true"></i>
+    </button>
+    @if (open)
+    {
+        <button type="button" class="sr-overflow-backdrop" aria-label="Close menu" @onclick="Close" @onclick:stopPropagation="true"></button>
+        <div class="sr-overflow-menu sr-row-menu-panel" @onclick:stopPropagation="true">
+            @ChildContent
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = "Actions";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private bool open;
+
+    private void Toggle() => open = !open;
+    private void Close() => open = false;
+}

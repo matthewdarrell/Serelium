@@ -136,11 +136,11 @@
                         <td>
                             @if (key.RevokedAt != null)
                             {
-                                <SrStatusBadge Text="Revoked" Tone="neutral" />
+                                <SrStatusBadge Text="Revoked" Kind="status" />
                             }
                             else
                             {
-                                <SrStatusBadge Text="Active" Tone="positive" />
+                                <SrStatusBadge Text="Active" Kind="status" />
                             }
                         </td>
                         @if (CanManage)
