@@ -30,7 +30,85 @@
   --sr-radius-md: 10px;
   --sr-radius-lg: 14px;
 
+  --sr-tap: 44px;
+  --sr-tabbar-height: 3.75rem;
+  --sr-shell-break: 992px;
+
   --sr-font: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  /* Distinct pill hues. Text stays labeled; color is never the only cue.
+     Foregrounds are light tints chosen for WCAG AA on the matching muted fill
+     over the dark canvas. Frequency follows a short-to-long hue scale. */
+  --sr-pill-once-fg: #C5CDDC;
+  --sr-pill-once-bg: rgba(160, 169, 189, 0.16);
+  --sr-pill-daily-fg: #F0A8C4;
+  --sr-pill-daily-bg: rgba(214, 92, 140, 0.20);
+  --sr-pill-weekly-fg: #F0C97A;
+  --sr-pill-weekly-bg: rgba(229, 169, 59, 0.20);
+  --sr-pill-biweekly-fg: #F0B27A;
+  --sr-pill-biweekly-bg: rgba(224, 138, 60, 0.20);
+  --sr-pill-semimonthly-fg: #E8C27A;
+  --sr-pill-semimonthly-bg: rgba(196, 149, 58, 0.20);
+  --sr-pill-monthly-fg: #B4BEF6;
+  --sr-pill-monthly-bg: rgba(94, 114, 235, 0.22);
+  --sr-pill-quarterly-fg: #CDB4F6;
+  --sr-pill-quarterly-bg: rgba(139, 108, 214, 0.22);
+  --sr-pill-semiannual-fg: #8FC4EE;
+  --sr-pill-semiannual-bg: rgba(79, 163, 227, 0.20);
+  --sr-pill-annual-fg: #6EE0B4;
+  --sr-pill-annual-bg: rgba(34, 197, 139, 0.20);
+  --sr-pill-custom-fg: #D7C4A3;
+  --sr-pill-custom-bg: rgba(184, 154, 106, 0.20);
+
+  --sr-pill-statement-fg: #8FC4EE;
+  --sr-pill-statement-bg: rgba(79, 163, 227, 0.20);
+  --sr-pill-current-fg: #B4BEF6;
+  --sr-pill-current-bg: rgba(94, 114, 235, 0.22);
+  --sr-pill-fixed-fg: #F0C97A;
+  --sr-pill-fixed-bg: rgba(229, 169, 59, 0.20);
+  --sr-pill-minimum-fg: #F0A0A0;
+  --sr-pill-minimum-bg: rgba(229, 83, 83, 0.18);
+  --sr-pill-dynamic-fg: #CDB4F6;
+  --sr-pill-dynamic-bg: rgba(139, 108, 214, 0.22);
+
+  --sr-pill-checking-fg: #8FC4EE;
+  --sr-pill-checking-bg: rgba(79, 163, 227, 0.20);
+  --sr-pill-savings-fg: #6EE0B4;
+  --sr-pill-savings-bg: rgba(34, 197, 139, 0.20);
+  --sr-pill-card-fg: #F0C97A;
+  --sr-pill-card-bg: rgba(229, 169, 59, 0.20);
+  --sr-pill-loan-fg: #CDB4F6;
+  --sr-pill-loan-bg: rgba(139, 108, 214, 0.22);
+  --sr-pill-hsa-fg: #7ED9C8;
+  --sr-pill-hsa-bg: rgba(46, 184, 166, 0.20);
+  --sr-pill-brokerage-fg: #B4BEF6;
+  --sr-pill-brokerage-bg: rgba(94, 114, 235, 0.22);
+
+  --sr-pill-pastdue-fg: #F0C97A;
+  --sr-pill-pastdue-bg: rgba(229, 169, 59, 0.20);
+  --sr-pill-upcoming-fg: #8FC4EE;
+  --sr-pill-upcoming-bg: rgba(79, 163, 227, 0.20);
+  --sr-pill-paid-fg: #6EE0B4;
+  --sr-pill-paid-bg: rgba(34, 197, 139, 0.20);
+  --sr-pill-skipped-fg: #C5CDDC;
+  --sr-pill-skipped-bg: rgba(160, 169, 189, 0.16);
+  --sr-pill-atrisk-fg: #F0A0A0;
+  --sr-pill-atrisk-bg: rgba(229, 83, 83, 0.18);
+  --sr-pill-locked-fg: #B4BEF6;
+  --sr-pill-locked-bg: rgba(94, 114, 235, 0.22);
+  --sr-pill-active-fg: #6EE0B4;
+  --sr-pill-active-bg: rgba(34, 197, 139, 0.20);
+  --sr-pill-paused-fg: #C5CDDC;
+  --sr-pill-paused-bg: rgba(160, 169, 189, 0.16);
+
+  --sr-pill-income-fg: #6EE0B4;
+  --sr-pill-income-bg: rgba(34, 197, 139, 0.20);
+  --sr-pill-expense-fg: #F0A0A0;
+  --sr-pill-expense-bg: rgba(229, 83, 83, 0.18);
+  --sr-pill-transfer-fg: #8FC4EE;
+  --sr-pill-transfer-bg: rgba(79, 163, 227, 0.20);
+  --sr-pill-interest-fg: #B4BEF6;
+  --sr-pill-interest-bg: rgba(94, 114, 235, 0.22);
 
   --bs-body-bg: var(--sr-bg-canvas);
   --bs-body-color: var(--sr-text-primary);

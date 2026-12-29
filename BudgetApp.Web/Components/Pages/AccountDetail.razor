@@ -34,10 +34,10 @@
         <div class="page-header">
             <div class="sr-account-title">
                 <h1>@account.Name</h1>
-                <SrStatusBadge Text="@GetAccountTypeName(account)" Tone="@TypeTone(account)" />
+                <SrStatusBadge Text="@GetAccountTypeName(account)" Kind="account" />
                 @if (!account.IsActive)
                 {
-                    <SrStatusBadge Text="Inactive" Tone="neutral" />
+                    <SrStatusBadge Text="Inactive" Kind="status" />
                 }
             </div>
             <div class="page-header-actions">
@@ -137,7 +137,7 @@
                                 Day @ccInfo.PaymentDate
                                 @if (ccInfo.DaysUntilPayment <= 7)
                                 {
-                                    <span class="ms-1"><SrStatusBadge Text="Due soon" Tone="warning" /></span>
+                                    <span class="ms-1"><SrStatusBadge Text="Due soon" Kind="status" /></span>
                                 }
                             </div>
                             <div class="sr-amount-sub">@ccInfo.DaysUntilPayment days until payment</div>
@@ -158,7 +158,7 @@
                         <div>
                             <div class="sr-detail-label">Auto pay</div>
                             <div>
-                                <SrStatusBadge Text="@(ccInfo.AutoPay ? "Enabled" : "Disabled")" Tone="@(ccInfo.AutoPay ? "positive" : "neutral")" />
+                                <SrStatusBadge Text="@(ccInfo.AutoPay ? "Enabled" : "Disabled")" Kind="status" />
                             </div>
                         </div>
                     </div>
@@ -315,7 +315,7 @@
                                             @item.Date.ToString("MM/dd/yyyy")
                                             @if (item.IsPastDue)
                                             {
-                                                <span class="ms-1" title="@PastDueTitle(item)"><SrStatusBadge Text="Past due" Tone="warning" /></span>
+                                                <span class="ms-1" title="@PastDueTitle(item)"><SrStatusBadge Text="Past due" Kind="status" /></span>
                                             }
                                             @if (item.OriginalDate is DateTime scheduled)
                                             {
@@ -323,12 +323,12 @@
                                             }
                                             @if (item.IsStatementClosingDay)
                                             {
-                                                <span class="ms-1"><SrStatusBadge Text="Statement close" Tone="neutral" /></span>
+                                                <span class="ms-1"><SrStatusBadge Text="Statement close" Kind="status" /></span>
                                             }
                                         </td>
                                         <td>@item.Description</td>
                                         <td class="hide-mobile">
-                                            <SrStatusBadge Text="@item.Type" Tone="neutral" />
+                                            <SrStatusBadge Text="@item.Type" Kind="flow" />
                                         </td>
                                         <td class="sr-amount">
                                             @if (item.Amount != 0)
@@ -337,7 +337,7 @@
                                             }
                                             @if (item.IsLocked)
                                             {
-                                                <span class="ms-1" title="@LockTitle(item)"><SrStatusBadge Text="Locked" Tone="accent" /></span>
+                                                <span class="ms-1" title="@LockTitle(item)"><SrStatusBadge Text="Locked" Kind="status" /></span>
                                             }
                                         </td>
                                         <td class="sr-amount">@item.CurrentDebt.GetValueOrDefault().ToString("C")</td>
@@ -357,7 +357,7 @@
                                             @item.Date.ToString("MM/dd/yyyy")
                                             @if (item.IsPastDue)
                                             {
-                                                <span class="ms-1" title="@PastDueTitle(item)"><SrStatusBadge Text="Past due" Tone="warning" /></span>
+                                                <span class="ms-1" title="@PastDueTitle(item)"><SrStatusBadge Text="Past due" Kind="status" /></span>
                                             }
                                             @if (item.OriginalDate is DateTime scheduled)
                                             {
@@ -366,13 +366,13 @@
                                         </td>
                                         <td>@item.Description</td>
                                         <td class="hide-mobile">
-                                            <SrStatusBadge Text="@item.Type" Tone="neutral" />
+                                            <SrStatusBadge Text="@item.Type" Kind="flow" />
                                         </td>
                                         <td class="sr-amount">
                                             <span class="@(item.Amount < 0 ? "text-danger" : "sr-amount-in")">@item.Amount.ToString("C")</span>
                                             @if (item.IsLocked)
                                             {
-                                                <span class="ms-1" title="@LockTitle(item)"><SrStatusBadge Text="Locked" Tone="accent" /></span>
+                                                <span class="ms-1" title="@LockTitle(item)"><SrStatusBadge Text="Locked" Kind="status" /></span>
                                             }
                                         </td>
                                         <td class="sr-amount @(cashOverdrawn ? "text-danger" : "")">@item.RunningBalance.ToString("C")</td>
@@ -457,7 +457,7 @@
                                                     <div class="sr-amount-sub">@TransferPaymentDisplay.FromAccountName(payment, allAccounts)</div>
                                                 </td>
                                                 <td>
-                                                    <SrStatusBadge Text="@TransferPaymentDisplay.PaymentModeLabel(payment)" Tone="neutral" />
+                                                    <SrStatusBadge Text="@TransferPaymentDisplay.PaymentModeLabel(payment)" Kind="payment" />
                                                 </td>
                                                 <td>@FrequencyDisplay.Describe(payment.Frequency, payment.FrequencyInterval)</td>
                                                 <td>
@@ -471,18 +471,18 @@
                                                     }
                                                 </td>
                                                 <td>
-                                                    <SrStatusBadge Text="@(payment.IsActive ? "Active" : "Inactive")" Tone="@(payment.IsActive ? "positive" : "neutral")" />
+                                                    <SrStatusBadge Text="@(payment.IsActive ? "Active" : "Inactive")" Kind="status" />
                                                 </td>
                                                 <td class="text-nowrap">
                                                     <WriteGate>
-                                                        <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => ShowEditAutoPaymentModal(payment)" title="Edit">
-                                                            <i class="bi bi-pencil"></i> Edit
+                                                        <button class="btn sr-btn-icon" @onclick="() => ShowEditAutoPaymentModal(payment)" title="Edit" aria-label="Edit">
+                                                            <i class="bi bi-pencil" aria-hidden="true"></i>
                                                         </button>
-                                                        <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => ToggleAutoPayment(payment)" title="@(payment.IsActive ? "Deactivate" : "Activate")">
-                                                            @(payment.IsActive ? "Deactivate" : "Activate")
+                                                        <button class="btn sr-btn-icon" @onclick="() => ToggleAutoPayment(payment)" title="@(payment.IsActive ? "Deactivate" : "Activate")" aria-label="@(payment.IsActive ? "Deactivate" : "Activate")">
+                                                            <i class="bi @(payment.IsActive ? "bi-pause" : "bi-play")" aria-hidden="true"></i>
                                                         </button>
-                                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => ShowDeleteAutoPaymentModal(payment)" title="Delete">
-                                                            <i class="bi bi-trash"></i> Delete
+                                                        <button class="btn sr-btn-icon is-danger" @onclick="() => ShowDeleteAutoPaymentModal(payment)" title="Delete" aria-label="Delete">
+                                                            <i class="bi bi-trash" aria-hidden="true"></i>
                                                         </button>
                                                     </WriteGate>
                                                 </td>
@@ -504,19 +504,19 @@
                                             · @(payment.NextDueDate == DateTime.MaxValue ? "No next date" : payment.NextDueDate.ToString("MM/dd/yyyy"))
                                         </div>
                                         <div class="mt-1">
-                                            <SrStatusBadge Text="@TransferPaymentDisplay.PaymentModeLabel(payment)" Tone="neutral" />
+                                            <SrStatusBadge Text="@TransferPaymentDisplay.PaymentModeLabel(payment)" Kind="payment" />
                                             @if (!payment.IsActive)
                                             {
-                                                <span class="ms-1"><SrStatusBadge Text="Inactive" Tone="neutral" /></span>
+                                                <span class="ms-1"><SrStatusBadge Text="Inactive" Kind="status" /></span>
                                             }
                                         </div>
                                         <WriteGate>
                                             <div class="mt-2">
-                                                <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => ShowEditAutoPaymentModal(payment)">Edit</button>
-                                                <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => ToggleAutoPayment(payment)">
-                                                    @(payment.IsActive ? "Deactivate" : "Activate")
-                                                </button>
-                                                <button class="btn btn-sm btn-outline-danger" @onclick="() => ShowDeleteAutoPaymentModal(payment)">Delete</button>
+                                                <SrRowMenu Label="@($"Actions for {payment.Name}")">
+                                                    <button type="button" class="sr-overflow-item" @onclick="() => ShowEditAutoPaymentModal(payment)">Edit</button>
+                                                    <button type="button" class="sr-overflow-item" @onclick="() => ToggleAutoPayment(payment)">@(payment.IsActive ? "Deactivate" : "Activate")</button>
+                                                    <button type="button" class="sr-overflow-item is-danger" @onclick="() => ShowDeleteAutoPaymentModal(payment)">Delete</button>
+                                                </SrRowMenu>
                                             </div>
                                         </WriteGate>
                                     </div>
@@ -684,7 +684,7 @@
                                         @foreach (var payment in loanSchedule.PastPayments)
                                         {
                                             <tr class="sr-amort-paid">
-                                                <td>@payment.PaymentNumber <SrStatusBadge Text="Paid (est.)" Tone="neutral" /></td>
+                                                <td>@payment.PaymentNumber <SrStatusBadge Text="Paid (est.)" Kind="status" /></td>
                                                 <td>@payment.PaymentDate.ToString("MM/dd/yyyy")</td>
                                                 <td class="sr-amount">@payment.PaymentAmount.ToString("C")</td>
                                                 <td class="sr-amount">@payment.PrincipalPortion.ToString("C")</td>
@@ -711,7 +711,7 @@
                                                     @payment.PaymentNumber
                                                     @if (payment.IsNext)
                                                     {
-                                                        <span class="ms-1"><SrStatusBadge Text="Next" Tone="accent" /></span>
+                                                        <span class="ms-1"><SrStatusBadge Text="Next" Kind="status" /></span>
                                                     }
                                                 </td>
                                                 <td>@payment.PaymentDate.ToString("MM/dd/yyyy")</td>

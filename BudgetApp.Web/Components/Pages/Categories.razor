@@ -53,11 +53,11 @@
                                         <strong>@category.Name</strong>
                                         @if (!category.IsActive)
                                         {
-                                            <SrStatusBadge Text="Inactive" Tone="neutral" />
+                                            <SrStatusBadge Text="Inactive" Kind="status" />
                                         }
                                     </div>
                                     <div class="category-row-meta">
-                                        <span>@category.Type</span>
+                                        <SrStatusBadge Text="@category.Type.ToString()" Kind="category" />
                                         <span>@UsageLabel(category.Id)</span>
                                         @if (!string.IsNullOrEmpty(category.Description))
                                         {
@@ -67,11 +67,11 @@
                                 </div>
                             </div>
                             <div class="category-row-actions">
-                                <button class="btn btn-sm btn-outline-secondary" title="Edit" @onclick="() => ShowEditCategoryModal(category)">
-                                    <i class="bi bi-pencil"></i>
+                                <button class="btn sr-btn-icon" title="Edit" aria-label="Edit" @onclick="() => ShowEditCategoryModal(category)">
+                                    <i class="bi bi-pencil" aria-hidden="true"></i>
                                 </button>
-                                <button class="btn btn-sm sr-btn-danger-ghost" title="Delete" @onclick="() => ShowDeleteModal(category)">
-                                    <i class="bi bi-trash"></i>
+                                <button class="btn sr-btn-icon is-danger" title="Delete" aria-label="Delete" @onclick="() => ShowDeleteModal(category)">
+                                    <i class="bi bi-trash" aria-hidden="true"></i>
                                 </button>
                             </div>
                         </div>
@@ -102,11 +102,11 @@
                                         <strong>@category.Name</strong>
                                         @if (!category.IsActive)
                                         {
-                                            <SrStatusBadge Text="Inactive" Tone="neutral" />
+                                            <SrStatusBadge Text="Inactive" Kind="status" />
                                         }
                                     </div>
                                     <div class="category-row-meta">
-                                        <span>@category.Type</span>
+                                        <SrStatusBadge Text="@category.Type.ToString()" Kind="category" />
                                         <span>@UsageLabel(category.Id)</span>
                                         @if (!string.IsNullOrEmpty(category.Description))
                                         {
@@ -116,11 +116,11 @@
                                 </div>
                             </div>
                             <div class="category-row-actions">
-                                <button class="btn btn-sm btn-outline-secondary" title="Edit" @onclick="() => ShowEditCategoryModal(category)">
-                                    <i class="bi bi-pencil"></i>
+                                <button class="btn sr-btn-icon" title="Edit" aria-label="Edit" @onclick="() => ShowEditCategoryModal(category)">
+                                    <i class="bi bi-pencil" aria-hidden="true"></i>
                                 </button>
-                                <button class="btn btn-sm sr-btn-danger-ghost" title="Delete" @onclick="() => ShowDeleteModal(category)">
-                                    <i class="bi bi-trash"></i>
+                                <button class="btn sr-btn-icon is-danger" title="Delete" aria-label="Delete" @onclick="() => ShowDeleteModal(category)">
+                                    <i class="bi bi-trash" aria-hidden="true"></i>
                                 </button>
                             </div>
                         </div>

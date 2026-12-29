@@ -67,7 +67,7 @@ else
             </div>
         </div>
 
-        <div class="table-responsive card sr-card-lg">
+        <div class="table-responsive card sr-card-lg hide-mobile">
             <table class="table table-hover mb-0">
                 <thead>
                     <tr>
@@ -87,25 +87,25 @@ else
                             <td class="d-flex flex-wrap gap-1">
                                 @if (user.IsOwner)
                                 {
-                                    <SrStatusBadge Text="Owner" Tone="accent" />
+                                    <SrStatusBadge Text="Owner" Kind="role" />
                                 }
                                 @if (user.IsSystemAdmin)
                                 {
-                                    <SrStatusBadge Text="Admin" Tone="warning" />
+                                    <SrStatusBadge Text="Admin" Kind="role" />
                                 }
                                 @if (!user.IsOwner && !user.IsSystemAdmin)
                                 {
-                                    <SrStatusBadge Text="Member" Tone="neutral" />
+                                    <SrStatusBadge Text="Member" Kind="role" />
                                 }
                             </td>
                             <td>
                                 @if (user.IsLockedOut)
                                 {
-                                    <SrStatusBadge Text="Locked" Tone="danger" />
+                                    <SrStatusBadge Text="Locked" Kind="status" />
                                 }
                                 else
                                 {
-                                    <SrStatusBadge Text="Active" Tone="positive" />
+                                    <SrStatusBadge Text="Active" Kind="status" />
                                 }
                             </td>
                             <td class="text-end">
@@ -121,6 +121,43 @@ else
                     }
                 </tbody>
             </table>
+        </div>
+        <div class="show-mobile sr-mobile-list">
+            @foreach (var user in FilteredUsers)
+            {
+                <div class="entity-card">
+                    <div class="entity-card-main">
+                        <div class="entity-card-title">@user.UserName</div>
+                        <div class="entity-card-meta">@user.WorkspaceName</div>
+                        <div class="sr-card-pills">
+                            @if (user.IsOwner)
+                            {
+                                <SrStatusBadge Text="Owner" Kind="role" />
+                            }
+                            @if (user.IsSystemAdmin)
+                            {
+                                <SrStatusBadge Text="Admin" Kind="role" />
+                            }
+                            @if (!user.IsOwner && !user.IsSystemAdmin)
+                            {
+                                <SrStatusBadge Text="Member" Kind="role" />
+                            }
+                            <SrStatusBadge Text="@(user.IsLockedOut ? "Locked" : "Active")" Kind="status" />
+                        </div>
+                        <div class="mt-2">
+                            <SrRowMenu Label="@($"Actions for {user.UserName}")">
+                                @if (!user.IsSystemAdmin)
+                                {
+                                    <button type="button" class="sr-overflow-item" @onclick="() => ToggleLockAsync(user)">
+                                        @(user.IsLockedOut ? "Unlock" : "Lock")
+                                    </button>
+                                }
+                                <button type="button" class="sr-overflow-item" @onclick="() => ShowReset(user)">Reset password</button>
+                            </SrRowMenu>
+                        </div>
+                    </div>
+                </div>
+            }
         </div>
     </div>
 

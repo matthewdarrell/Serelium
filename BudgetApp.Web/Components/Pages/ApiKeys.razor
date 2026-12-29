@@ -94,7 +94,7 @@
         </WriteGate>
     }
 
-    <div class="table-responsive card sr-card-lg">
+    <div class="table-responsive card sr-card-lg hide-mobile">
         <table class="table table-hover mb-0">
             <thead>
                 <tr>
@@ -136,11 +136,11 @@
                         <td>
                             @if (key.RevokedAt != null)
                             {
-                                <SrStatusBadge Text="Revoked" Tone="neutral" />
+                                <SrStatusBadge Text="Revoked" Kind="status" />
                             }
                             else
                             {
-                                <SrStatusBadge Text="Active" Tone="positive" />
+                                <SrStatusBadge Text="Active" Kind="status" />
                             }
                         </td>
                         @if (CanManage)
@@ -148,7 +148,7 @@
                             <td class="text-end">
                                 @if (key.RevokedAt == null)
                                 {
-                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => RevokeAsync(key)" disabled="@busy">@ApiKeyPageCopy.RevokeButton</button>
+                                    <button class="btn sr-btn-icon is-danger" @onclick="() => RevokeAsync(key)" disabled="@busy" title="@ApiKeyPageCopy.RevokeButton" aria-label="@ApiKeyPageCopy.RevokeButton"><i class="bi bi-slash-circle" aria-hidden="true"></i></button>
                                 }
                             </td>
                         }
@@ -156,6 +156,26 @@
                 }
             </tbody>
         </table>
+    </div>
+    <div class="show-mobile sr-mobile-list">
+        @foreach (var key in keys)
+        {
+            <div class="entity-card">
+                <div class="entity-card-main">
+                    <div class="entity-card-title">@key.Name</div>
+                    <div class="entity-card-meta"><code>@key.KeyPrefix…</code> · @(key.LastUsedAt?.ToLocalTime().ToString("MMM d, yyyy") ?? "Never")</div>
+                    <div class="sr-card-pills">
+                        <SrStatusBadge Text="@(key.RevokedAt != null ? "Revoked" : "Active")" Kind="status" />
+                    </div>
+                </div>
+                @if (CanManage && key.RevokedAt == null)
+                {
+                    <button class="btn sr-btn-icon is-danger" @onclick="() => RevokeAsync(key)" disabled="@busy" title="@ApiKeyPageCopy.RevokeButton" aria-label="@ApiKeyPageCopy.RevokeButton">
+                        <i class="bi bi-slash-circle" aria-hidden="true"></i>
+                    </button>
+                }
+            </div>
+        }
     </div>
 </div>
 

@@ -203,7 +203,7 @@
                 return Array.Empty<AllocationSegment>();
 
             var segments = new List<AllocationSegment>();
-            foreach (var section in analysis.Sections.Where(s => s.Type != CategoryType.Income && s.SectionTotal > 0))
+            foreach (var section in analysis.Sections.Where(s => s.Type != CategoryType.Income && s.Type != CategoryType.Exempt && !s.IsExempt && s.SectionTotal > 0))
             {
                 segments.Add(new AllocationSegment(section.TypeName, section.SectionTotal, SectionColor(section.Type)));
             }

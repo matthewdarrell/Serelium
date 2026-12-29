@@ -45,7 +45,7 @@
     background: none;
     border: none;
     border-radius: var(--sr-radius-sm);
-    min-height: 2.25rem;
+    min-height: var(--sr-tap, 44px);
     display: flex;
     align-items: center;
     gap: 0.65rem;
@@ -78,9 +78,9 @@
     border-top: 1px solid var(--sr-border-subtle);
 }
 
-@media (max-width: 640.98px) {
+@media (max-width: 991.98px) {
     .nav-brand {
-        display: none;
+        display: flex;
     }
 
     .nav-scrollable {

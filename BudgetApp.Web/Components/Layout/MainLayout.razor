@@ -28,7 +28,10 @@
                     <div class="user-menu">
                         <span class="user-name">@context.User.Identity?.Name</span>
                         <form method="post" action="@LogoutAction" data-enhance="false">
-                            <button type="submit" class="btn btn-sm btn-outline-secondary">Sign out</button>
+                            <button type="submit" class="btn btn-outline-secondary sr-signout" title="Sign out" aria-label="Sign out">
+                                <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
+                                <span class="sr-signout-label">Sign out</span>
+                            </button>
                         </form>
                     </div>
                 </Authorized>
@@ -40,6 +43,29 @@
             @Body
         </article>
     </main>
+
+    <nav class="sr-tabbar" aria-label="Primary">
+        <NavLink class="sr-tab" href="" Match="NavLinkMatch.All">
+            <i class="bi bi-house-door" aria-hidden="true"></i>
+            <span>Home</span>
+        </NavLink>
+        <NavLink class="sr-tab" href="all-projections">
+            <i class="bi bi-table" aria-hidden="true"></i>
+            <span>Forecast</span>
+        </NavLink>
+        <NavLink class="sr-tab" href="accounts">
+            <i class="bi bi-bank" aria-hidden="true"></i>
+            <span>Accounts</span>
+        </NavLink>
+        <NavLink class="sr-tab" href="expenses">
+            <i class="bi bi-receipt" aria-hidden="true"></i>
+            <span>Expenses</span>
+        </NavLink>
+        <button type="button" class="sr-tab @(navOpen ? "active" : null)" @onclick="ToggleNav" aria-label="More destinations">
+            <i class="bi bi-grid" aria-hidden="true"></i>
+            <span>More</span>
+        </button>
+    </nav>
 </div>
 
 </WorkspaceGate>

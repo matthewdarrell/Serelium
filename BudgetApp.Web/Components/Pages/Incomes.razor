@@ -93,15 +93,23 @@
                                             </div>
                                             <div class="mt-1 d-flex flex-wrap gap-1">
                                                 <SrStatusBadge Text="@FrequencyDisplay.Describe(income.Frequency, income.FrequencyInterval)"
-                                                               Tone="@(string.IsNullOrEmpty(income.Frequency) ? "neutral" : "accent")" />
+                                                               Kind="frequency" />
                                                 <SrStatusBadge Text="@(income.IsActive ? "Active" : "Paused")"
-                                                               Tone="@(income.IsActive ? "positive" : "neutral")" />
+                                                               Kind="status" />
                                             </div>
                                             <WriteGate>
                                                 <div class="mt-2">
-                                                    <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => ShowEditIncomeModal(income)">Edit</button>
-                                                    <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => ShowDuplicateIncomeModal(income)">Duplicate</button>
-                                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => ShowDeleteIncomeModal(income)">Delete</button>
+                                                    <SrRowMenu Label="@($"Actions for {income.Name}")">
+                                                        <button type="button" class="sr-overflow-item" @onclick="() => ShowEditIncomeModal(income)">
+                                                            <i class="bi bi-pencil"></i> Edit
+                                                        </button>
+                                                        <button type="button" class="sr-overflow-item" @onclick="() => ShowDuplicateIncomeModal(income)">
+                                                            <i class="bi bi-copy"></i> Duplicate
+                                                        </button>
+                                                        <button type="button" class="sr-overflow-item is-danger" @onclick="() => ShowDeleteIncomeModal(income)">
+                                                            <i class="bi bi-trash"></i> Delete
+                                                        </button>
+                                                    </SrRowMenu>
                                                 </div>
                                             </WriteGate>
                                         </div>
@@ -621,7 +629,8 @@
             AvailableOptions = new List<string> { "", "Monthly", "Weekly", "Yearly", "Quarterly", "Biweekly" },
             CellTemplate = e => StatusBadge(
                 FrequencyDisplay.Describe(e.Frequency, e.FrequencyInterval),
-                string.IsNullOrEmpty(e.Frequency) ? "neutral" : "accent")
+                "neutral",
+                "frequency")
         });
 
         // AutoPay
@@ -649,7 +658,8 @@
             AvailableOptions = new List<string> { "Active", "Paused" },
             CellTemplate = e => StatusBadge(
                 e.IsActive ? "Active" : "Paused",
-                e.IsActive ? "positive" : "neutral")
+                "neutral",
+                "status")
         });
 
         // Actions
@@ -668,11 +678,13 @@
         return columns;
     }
 
-    private static RenderFragment StatusBadge(string text, string tone) => builder =>
+    private static RenderFragment StatusBadge(string text, string tone, string? kind = null) => builder =>
     {
         builder.OpenComponent<SrStatusBadge>(0);
         builder.AddAttribute(1, nameof(SrStatusBadge.Text), text);
         builder.AddAttribute(2, nameof(SrStatusBadge.Tone), tone);
+        if (!string.IsNullOrEmpty(kind))
+            builder.AddAttribute(3, nameof(SrStatusBadge.Kind), kind);
         builder.CloseComponent();
     };
 

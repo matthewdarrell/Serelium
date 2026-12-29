@@ -30,7 +30,7 @@ else
 
         @if (selected != null)
         {
-            <div class="card mb-4">
+            <div class="card mb-4 sr-detail-sheet">
                 <div class="card-body">
                     <div class="d-flex justify-content-between align-items-start gap-2">
                         <h2 class="h5">@selected.Title</h2>
@@ -38,8 +38,8 @@ else
                     </div>
                     <p class="mb-2 d-flex flex-wrap gap-1 align-items-center">
                         <strong>@selected.WorkspaceName</strong>
-                        <SrStatusBadge Text="@TypeLabel(selected.Type)" Tone="@TypeTone(selected.Type)" />
-                        <SrStatusBadge Text="@selected.Source" Tone="@SourceTone(selected.Source)" />
+                        <SrStatusBadge Text="@TypeLabel(selected.Type)" Kind="feedback" />
+                        <SrStatusBadge Text="@selected.Source" Kind="source" />
                         <span class="text-secondary">@(selected.Severity ?? "no severity")</span>
                     </p>
                     <p class="mb-1">@selected.Description</p>
@@ -90,7 +90,7 @@ else
             </div>
         </div>
 
-        <div class="table-responsive card sr-card-lg">
+        <div class="table-responsive card sr-card-lg hide-mobile">
             <table class="table table-hover mb-0">
                 <thead>
                     <tr>
@@ -115,11 +115,11 @@ else
                     {
                         <tr>
                             <td>@item.WorkspaceName</td>
-                            <td><SrStatusBadge Text="@TypeLabel(item.Type)" Tone="@TypeTone(item.Type)" /></td>
-                            <td><SrStatusBadge Text="@item.Source" Tone="@SourceTone(item.Source)" /></td>
+                            <td><SrStatusBadge Text="@TypeLabel(item.Type)" Kind="feedback" /></td>
+                            <td><SrStatusBadge Text="@item.Source" Kind="source" /></td>
                             <td>@(item.Severity ?? "")</td>
                             <td>@item.Title</td>
-                            <td><SrStatusBadge Text="@item.Status" Tone="@StatusTone(item.Status)" /></td>
+                            <td><SrStatusBadge Text="@item.Status" Kind="status" /></td>
                             <td title="@item.CreatedUtc.ToUniversalTime().ToString("u")">@item.CreatedUtc.ToUniversalTime().ToString("MMM d, yyyy HH:mm")</td>
                             <td>
                                 <button class="btn btn-sm btn-outline-secondary" @onclick="() => Open(item)">View</button>
@@ -128,6 +128,22 @@ else
                     }
                 </tbody>
             </table>
+        </div>
+        <div class="show-mobile sr-mobile-list">
+            @foreach (var item in FilteredItems)
+            {
+                <button type="button" class="entity-card sr-feedback-card" @onclick="() => Open(item)">
+                    <div class="entity-card-main">
+                        <div class="entity-card-title">@item.Title</div>
+                        <div class="entity-card-meta">@item.WorkspaceName · @item.CreatedUtc.ToUniversalTime().ToString("MMM d, yyyy")</div>
+                        <div class="sr-card-pills">
+                            <SrStatusBadge Text="@TypeLabel(item.Type)" Kind="feedback" />
+                            <SrStatusBadge Text="@item.Source" Kind="source" />
+                            <SrStatusBadge Text="@item.Status" Kind="status" />
+                        </div>
+                    </div>
+                </button>
+            }
         </div>
     </div>
 }

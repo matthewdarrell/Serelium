@@ -31,7 +31,7 @@
                 </dd>
                 <dt class="col-sm-5">Status</dt>
                 <dd class="col-sm-7">
-                    <span title="@Model.Billing.Status">@StatusLabel(Model.Billing.Status)</span>
+                    <span class="@BudgetApp.Web.Helpers.PillMap.ClassFor(BudgetApp.Web.Helpers.PillMap.Billing, StatusLabel(Model.Billing.Status))" title="@Model.Billing.Status">@StatusLabel(Model.Billing.Status)</span>
                     <span class="visually-hidden">@Model.Billing.Status</span>
                 </dd>
                 <dt class="col-sm-5">Trial ends</dt>

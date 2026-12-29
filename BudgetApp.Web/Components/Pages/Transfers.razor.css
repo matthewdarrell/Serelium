@@ -34,7 +34,7 @@
     background: var(--sr-bg-surface);
     border: 1px solid var(--sr-border);
     border-radius: var(--sr-radius-lg);
-    overflow: hidden;
+    overflow: visible;
     margin-bottom: 1rem;
 }
 
@@ -94,19 +94,13 @@
     white-space: nowrap;
 }
 
-::deep .modal .card.bg-light {
-    background: var(--sr-bg-elevated) !important;
-    color: var(--sr-text-primary) !important;
-    border: 1px solid var(--sr-border);
+::deep .sr-pay-panel .form-check-label,
+::deep .sr-pay-panel .form-label {
+    color: var(--sr-text-primary);
 }
 
-::deep .modal .card.bg-light .form-check-label,
-::deep .modal .card.bg-light .form-label {
-    color: var(--sr-text-primary) !important;
-}
-
-::deep .modal .card.bg-light .form-text {
-    color: var(--sr-text-secondary) !important;
+::deep .sr-pay-panel .form-text {
+    color: var(--sr-text-secondary);
 }
 
 ::deep .table > :not(caption) > * > * {
@@ -179,7 +173,7 @@
     padding: 0.75rem;
 }
 
-@media (max-width: 640.98px) {
+@media (max-width: 991.98px) {
     .sr-overflow,
     .sr-overflow > .btn {
         width: 100%;
