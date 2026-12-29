@@ -13,19 +13,22 @@ public class BudgetAnalysisService : IBudgetAnalysisService
     private readonly ITransferService _transferService;
     private readonly IAccountService _accountService;
     private readonly ICategoryService _categoryService;
+    private readonly IDynamicTransferAmountResolver _dynamicAmounts;
 
     public BudgetAnalysisService(
         IExpenseService expenseService,
         IIncomeService incomeService,
         ITransferService transferService,
         IAccountService accountService,
-        ICategoryService categoryService)
+        ICategoryService categoryService,
+        IDynamicTransferAmountResolver dynamicAmounts)
     {
         _expenseService = expenseService;
         _incomeService = incomeService;
         _transferService = transferService;
         _accountService = accountService;
         _categoryService = categoryService;
+        _dynamicAmounts = dynamicAmounts;
     }
 
     public async Task<BudgetAnalysisDto> GetBudgetAnalysisAsync()
@@ -57,22 +60,41 @@ public class BudgetAnalysisService : IBudgetAnalysisService
             .Where(t => !(t.ToAccountId is int toId && loanIds.Contains(toId)))
             .ToList();
 
+        var dynamicResolutions = await _dynamicAmounts.ResolveManyAsync(transfers);
+
         // Combine all items into a single list with their category type
-        var allItems = new List<(Category? Category, int Id, string Name, string? Description, decimal Amount, string Frequency, int? FrequencyInterval, string ItemType)>();
+        var allItems = new List<AnalysisSourceItem>();
 
         foreach (var expense in expenses)
         {
-            allItems.Add((expense.Category, 0, expense.Name, expense.Description, expense.Amount, expense.Frequency, expense.FrequencyInterval, "Expense"));
+            allItems.Add(new AnalysisSourceItem(expense.Category, 0, expense.Name, expense.Description, expense.Amount, expense.Frequency, expense.FrequencyInterval, "Expense"));
         }
 
         foreach (var income in incomes)
         {
-            allItems.Add((income.Category, 0, income.Name, income.Description, income.Amount, income.Frequency, income.FrequencyInterval, "Income"));
+            allItems.Add(new AnalysisSourceItem(income.Category, 0, income.Name, income.Description, income.Amount, income.Frequency, income.FrequencyInterval, "Income"));
         }
 
         foreach (var transfer in transfers)
         {
-            allItems.Add((transfer.Category, 0, transfer.Name, transfer.Description, transfer.Amount, transfer.Frequency, transfer.FrequencyInterval, "Transfer"));
+            dynamicResolutions.TryGetValue(transfer.Id, out var resolution);
+            var amount = transfer.Amount;
+            if (transfer.UseDynamicAmount && resolution?.ResolvedNextAmount is decimal resolved)
+                amount = resolved;
+
+            allItems.Add(new AnalysisSourceItem(
+                transfer.Category,
+                0,
+                transfer.Name,
+                transfer.Description,
+                amount,
+                transfer.Frequency,
+                transfer.FrequencyInterval,
+                "Transfer",
+                transfer.UseDynamicAmount,
+                transfer.UseDynamicAmount ? DynamicTransferAmountLabels.ModeLabel(transfer) : null,
+                transfer.UseDynamicAmount ? resolution?.ResolvedNextAmount : null,
+                transfer.UseDynamicAmount ? resolution?.ResolvedNextDate : null));
         }
 
         if (loans.Count > 0)
@@ -80,7 +102,7 @@ public class BudgetAnalysisService : IBudgetAnalysisService
             var loanCategory = await ResolveLoanCategoryAsync();
             foreach (var loan in loans)
             {
-                allItems.Add((loanCategory, loan.Id, loan.Name, LoanDescription, loan.MonthlyPayment, "Monthly", null, "Loan"));
+                allItems.Add(new AnalysisSourceItem(loanCategory, loan.Id, loan.Name, LoanDescription, loan.MonthlyPayment, "Monthly", null, "Loan"));
             }
         }
 
@@ -128,13 +150,17 @@ public class BudgetAnalysisService : IBudgetAnalysisService
                             {
                                 Id = i.Id, // Loans carry the account id; other items are not tracked in this simplified view
                                 Name = i.Name,
-                                Description = i.Description,
+                                Description = i.Description ?? "",
                                 OriginalAmount = i.Amount,
                                 OriginalFrequency = i.Frequency,
                                 FrequencyInterval = i.FrequencyInterval,
                                 MonthlyAmount = monthly,
                                 ItemType = i.ItemType,
-                                PercentageOfIncome = PctOf(monthly)
+                                PercentageOfIncome = PctOf(monthly),
+                                UseDynamicAmount = i.UseDynamicAmount,
+                                DynamicAmountLabel = i.DynamicAmountLabel,
+                                ResolvedNextAmount = i.ResolvedNextAmount,
+                                ResolvedNextDate = i.ResolvedNextDate
                             };
                         }).ToList()
                     };
@@ -202,4 +228,18 @@ public class BudgetAnalysisService : IBudgetAnalysisService
     {
         return RecurrenceCalculator.NormalizeToMonthly(amount, frequency, interval);
     }
+
+    private sealed record AnalysisSourceItem(
+        Category? Category,
+        int Id,
+        string Name,
+        string? Description,
+        decimal Amount,
+        string Frequency,
+        int? FrequencyInterval,
+        string ItemType,
+        bool UseDynamicAmount = false,
+        string? DynamicAmountLabel = null,
+        decimal? ResolvedNextAmount = null,
+        DateTime? ResolvedNextDate = null);
 }

@@ -123,6 +123,50 @@ public class ApiAnalysisTests
     }
 
     [Fact]
+    public async Task AgentReadsAnalysis_DynamicPaymentUsesResolvedNextAmount()
+    {
+        using var factory = new BudgetApiFactory();
+        var user = await ApiTestUsers.SeedAsync(factory, "analysis-dynamic");
+        using var client = ApiTestUsers.Client(factory, user.ApiKey);
+
+        var category = await ApiTestUsers.PostAsync<CategoryResponse>(client, "/api/v1/categories", new { name = "Card Payment", type = "Exempt" });
+        var checking = await ApiTestUsers.PostAsync<AccountResponse>(client, "/api/v1/accounts", new { type = "Checking", name = "Checking", balance = 8000 });
+        var card = await ApiTestUsers.PostAsync<AccountResponse>(client, "/api/v1/accounts", new
+        {
+            type = "CreditCard",
+            name = "Visa",
+            creditLimit = 8000,
+            currentBalance = 2460,
+            statementBalance = 2100,
+            statementDay = 20,
+            paymentDate = 15
+        });
+        var created = await client.PostAsJsonAsync("/api/v1/transfers", new
+        {
+            name = "Apple Payment",
+            amount = 0,
+            startDate = DateTime.UtcNow.Date.AddDays(6).ToString("yyyy-MM-dd"),
+            frequency = "Monthly",
+            categoryId = category.Id,
+            fromAccountId = checking.Id,
+            toAccountId = card.Id,
+            useDynamicAmount = true,
+            dynamicAmountType = "StatementBalance"
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        var analysis = await client.GetFromJsonAsync<BudgetAnalysisDto>("/api/v1/analysis", AnalysisJson);
+        var item = analysis!.Sections.SelectMany(s => s.Categories).SelectMany(c => c.Items)
+            .Single(i => i.Name == "Apple Payment");
+
+        Assert.True(item.UseDynamicAmount);
+        Assert.Equal(2100m, item.ResolvedNextAmount);
+        Assert.Equal(2100m, item.MonthlyAmount);
+        Assert.Equal("Statement balance", item.DynamicAmountLabel);
+        Assert.Equal(0m, analysis.TotalMonthlyAllocated);
+    }
+
+    [Fact]
     public async Task Docs_DescribeAnalysisChange()
     {
         using var factory = new BudgetApiFactory();

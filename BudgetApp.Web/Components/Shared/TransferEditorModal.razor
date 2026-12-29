@@ -28,15 +28,19 @@
                             </div>
                             <div class="col-md-6">
                                 <div class="mb-3">
-                                    <label class="form-label">Amount@(Transfer.UseDynamicAmount ? "" : " *")</label>
-                                    <input type="number" step="0.01" class="form-control" @bind="Transfer.Amount" />
                                     @if (Transfer.UseDynamicAmount)
                                     {
-                                        <div class="form-text">Ignored while a dynamic amount is selected.</div>
+                                        <label class="form-label">Next projected amount</label>
+                                        <div class="form-control-plaintext">@DynamicAmountInfo</div>
                                     }
-                                    else if (ToAccountIsCreditCard)
+                                    else
                                     {
-                                        <div class="form-text">Fixed paydown auto-caps at the card's remaining debt.</div>
+                                        <label class="form-label">Amount *</label>
+                                        <input type="number" step="0.01" class="form-control" @bind="Transfer.Amount" />
+                                        @if (ToAccountIsCreditCard)
+                                        {
+                                            <div class="form-text">Fixed paydown auto-caps at the card's remaining debt.</div>
+                                        }
                                     }
                                 </div>
                             </div>
@@ -277,6 +281,8 @@
     [Parameter] public bool BankTransferOnly { get; set; }
     [Parameter] public string? Title { get; set; }
     [Parameter] public string? ErrorMessage { get; set; }
+    [Parameter] public decimal? ResolvedNextAmount { get; set; }
+    [Parameter] public DateTime? ResolvedNextDate { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
     [Parameter] public EventCallback<Transfer> OnSave { get; set; }
 
@@ -292,6 +298,23 @@
         && TransferRules.IsValidDynamicTarget(Accounts?.FirstOrDefault(a => a.Id == toId));
 
     private string RadioGroupName => $"dynamicAmountType-{LockedToAccountId ?? 0}";
+
+    private string DynamicAmountInfo
+    {
+        get
+        {
+            var label = Transfer?.DynamicAmountType == "CurrentBalance"
+                ? "Current balance"
+                : "Statement balance";
+            if (ResolvedNextAmount is decimal amount)
+            {
+                var date = ResolvedNextDate is DateTime next ? $" on {next:MM/dd/yyyy}" : "";
+                return $"{label} · {amount.ToString("C")}{date}";
+            }
+
+            return label;
+        }
+    }
 
     private string ResolvedTitle =>
         !string.IsNullOrWhiteSpace(Title)

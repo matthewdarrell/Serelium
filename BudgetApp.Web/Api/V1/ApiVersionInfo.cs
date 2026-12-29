@@ -9,7 +9,7 @@ namespace BudgetApp.Web.Api.V1;
 /// </summary>
 public static class ApiVersionInfo
 {
-    public const string DocsVersion = "2026-12-27.2";
+    public const string DocsVersion = "2026-12-29.1";
 
     public const string DocsVersionHeader = "X-Serelium-Docs-Version";
     public const string AppVersionHeader = "X-Serelium-App-Version";
@@ -23,6 +23,19 @@ public static class ApiVersionInfo
     /// <summary>Newest first. The first row is the current docs release.</summary>
     public static IReadOnlyList<DocsChangelogEntry> Changelog { get; } =
     [
+        new()
+        {
+            Version = "2026-12-29.1",
+            Date = "2026-12-29",
+            Summary = "Transfer and analysis responses now include the next projected amount and date for a dynamic card payment. The stored amount field is unchanged.",
+            NewEndpoints = [],
+            WorkflowChanges =
+            [
+                "GET /api/v1/transfers, GET /api/v1/transfers/{id}, and the POST/PUT transfer responses add resolvedNextAmount and resolvedNextDate. For a transfer with useDynamicAmount true, those fields are the next occurrence from the same projection walk the forecast uses, including a legitimate $0 after the card is already paid. They are null when the transfer is not dynamic or the walk cannot resolve the next occurrence. amount remains the stored placeholder (usually 0) and is not rewritten.",
+                "GET /api/v1/analysis items add the same resolvedNextAmount and resolvedNextDate, plus useDynamicAmount and dynamicAmountLabel (Statement balance or Current balance). When the next amount resolves, monthlyAmount and originalAmount use that projected occurrence, normalized monthly. When it does not resolve, the item still appears and the label is the fallback; do not treat a stored amount of 0 as the bill. Exempt categories stay out of allocated totals and the allocation bar.",
+                "GET /api/v1/spend-review transferReview.stale budgetedAmount uses the resolved next amount for a dynamic transfer when the walk can resolve it."
+            ]
+        },
         new()
         {
             Version = "2026-12-27.2",

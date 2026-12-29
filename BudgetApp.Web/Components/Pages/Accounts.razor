@@ -572,7 +572,7 @@
                         <th class="sr-amount">Current Balance</th>
                         <th>Overdraw Warning</th>
                         <th>Status</th>
-                        <th></th>
+                        <th class="sr-account-actions"></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -625,7 +625,7 @@
                             <td>
                                 <SrStatusBadge Text="@(account.IsActive ? "Active" : "Inactive")" Kind="status" />
                             </td>
-                            <td>
+                            <td class="sr-account-actions">
                                 <div class="sr-row-actions">
                                     <button class="btn sr-btn-icon" @onclick="() => ViewDetails(account.Id)" title="View details" aria-label="View details">
                                         <i class="bi bi-eye"></i><span class="action-label"> Details</span>
@@ -658,7 +658,7 @@
                         <th>Utilization</th>
                         <th>Over-Limit Warning</th>
                         <th>Status</th>
-                        <th></th>
+                        <th class="sr-account-actions"></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -719,7 +719,7 @@
                             <td>
                                 <SrStatusBadge Text="@(creditCard.IsActive ? "Active" : "Inactive")" Kind="status" />
                             </td>
-                            <td>
+                            <td class="sr-account-actions">
                                 <div class="sr-row-actions">
                                     <button class="btn sr-btn-icon" @onclick="() => ViewDetails(creditCard.Id)" title="View details" aria-label="View details">
                                         <i class="bi bi-eye"></i><span class="action-label"> Details</span>

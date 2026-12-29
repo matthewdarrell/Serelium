@@ -1,4 +1,5 @@
 @page "/transfers"
+@using BudgetApp.Application.DTOs
 @using BudgetApp.Application.Interfaces
 @using BudgetApp.Core.Common
 @using BudgetApp.Core.Entities
@@ -9,6 +10,7 @@
 @inject ITransferService TransferService
 @inject IAccountService AccountService
 @inject ICategoryService CategoryService
+@inject IDynamicTransferAmountResolver DynamicAmounts
 @inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
 
@@ -171,6 +173,8 @@
                      BankTransferOnly="editingBankTransfer"
                      Title="@transferModalTitle"
                      ErrorMessage="@saveErrorMessage"
+                     ResolvedNextAmount="@EditorResolvedAmount"
+                     ResolvedNextDate="@EditorResolvedDate"
                      OnCancel="HideTransferModal"
                      OnSave="SaveTransfer" />
 
@@ -231,6 +235,8 @@
     private List<Transfer>? transfers;
     private List<Account>? accounts;
     private List<Category>? categories;
+    private IReadOnlyDictionary<int, DynamicTransferResolution> dynamicResolutions =
+        new Dictionary<int, DynamicTransferResolution>();
     private List<Transfer> filteredBankTransfers = new();
     private List<Transfer> filteredCardPayments = new();
 
@@ -246,6 +252,18 @@
 
     private Transfer? editingTransfer;
     private Transfer? deletingTransfer;
+
+    private decimal? EditorResolvedAmount =>
+        editingTransfer != null
+        && dynamicResolutions.TryGetValue(editingTransfer.Id, out var resolution)
+            ? resolution.ResolvedNextAmount
+            : null;
+
+    private DateTime? EditorResolvedDate =>
+        editingTransfer != null
+        && dynamicResolutions.TryGetValue(editingTransfer.Id, out var resolution)
+            ? resolution.ResolvedNextDate
+            : null;
 
     private List<ColumnFilter> bankFilters = new();
     private List<ColumnFilter> cardFilters = new();
@@ -277,6 +295,7 @@
         transfers = (await TransferService.GetAllTransfersAsync()).ToList();
         accounts = (await AccountService.GetAllAccountsAsync()).ToList();
         categories = (await CategoryService.GetActiveCategoriesAsync()).ToList();
+        dynamicResolutions = await DynamicAmounts.ResolveManyAsync(transfers);
         ApplyFiltersAndSort();
     }
 
@@ -306,7 +325,7 @@
                 "Name" => result.Where(t =>
                     t.Name.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) ||
                     (t.Description?.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) ?? false)),
-                "Amount" => ApplyRangeFilter(result, filter, t => t.Amount),
+                "Amount" => ApplyRangeFilter(result, filter, SortAmount),
                 "PaymentMode" => ApplyCategoricalFilter(result, filter, t => CardPaymentModeLabel(t)),
                 "FromAccount" => ApplyCategoricalFilter(result, filter, t =>
                     TransferPaymentDisplay.FromAccountName(t, accounts) is var name && name != "—" ? name : ""),
@@ -327,7 +346,7 @@
             result = sort.ColumnName switch
             {
                 "Name" => sort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.Name) : result.OrderByDescending(t => t.Name),
-                "Amount" => sort.Direction == SortDirection.Ascending ? result.OrderBy(t => t.Amount) : result.OrderByDescending(t => t.Amount),
+                "Amount" => sort.Direction == SortDirection.Ascending ? result.OrderBy(SortAmount) : result.OrderByDescending(SortAmount),
                 "PaymentMode" => sort.Direction == SortDirection.Ascending
                     ? result.OrderBy(t => CardPaymentModeLabel(t))
                     : result.OrderByDescending(t => CardPaymentModeLabel(t)),
@@ -420,7 +439,7 @@
         {
             Name = "Amount",
             DisplayName = "Amount",
-            ValueSelector = t => t.Amount,
+            ValueSelector = t => SortAmount(t),
             Type = ColumnType.Currency,
             CellTemplate = t => AmountTemplate(t)
         });
@@ -548,16 +567,34 @@
         builder.CloseElement();
     };
 
-    private static RenderFragment AmountTemplate(Transfer transfer) => builder =>
+    private RenderFragment AmountTemplate(Transfer transfer) => builder =>
     {
         builder.OpenElement(0, "span");
         builder.AddAttribute(1, "class", "sr-amount sr-currency");
-        if (transfer.UseDynamicAmount)
-            builder.AddContent(2, "—");
-        else
-            builder.AddContent(3, transfer.Amount.ToString("C"));
+        builder.AddContent(2, FormatTransferAmount(transfer));
         builder.CloseElement();
     };
+
+    private string FormatTransferAmount(Transfer transfer)
+    {
+        if (!transfer.UseDynamicAmount)
+            return transfer.Amount.ToString("C");
+        if (dynamicResolutions.TryGetValue(transfer.Id, out var resolution))
+            return resolution.DisplayText;
+        return DynamicTransferAmountLabels.ModeLabel(transfer);
+    }
+
+    private decimal SortAmount(Transfer transfer)
+    {
+        if (transfer.UseDynamicAmount
+            && dynamicResolutions.TryGetValue(transfer.Id, out var resolution)
+            && resolution.ResolvedNextAmount is decimal resolved)
+        {
+            return resolved;
+        }
+
+        return transfer.UseDynamicAmount ? 0m : transfer.Amount;
+    }
 
     private void ToggleOverflowMenu() => showOverflowMenu = !showOverflowMenu;
 
@@ -666,7 +703,7 @@
                     </div>
                 </WriteGate>
             </div>
-            <div class="entity-card-amount sr-amount">@(transfer.UseDynamicAmount ? "—" : transfer.Amount.ToString("C"))</div>
+            <div class="entity-card-amount sr-amount">@FormatTransferAmount(transfer)</div>
         </div>
     };
 

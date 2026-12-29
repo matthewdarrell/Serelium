@@ -3,7 +3,9 @@
     border: 1px solid var(--sr-border);
     border-radius: var(--sr-radius-md);
     margin-bottom: 1rem;
-    overflow: hidden;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
 }
 
 .sr-account-group-header {
@@ -121,9 +123,21 @@
 
 .sr-row-actions {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 0.35rem;
     justify-content: flex-end;
+}
+
+.sr-account-actions {
+    min-width: 12.5rem;
+    white-space: nowrap;
+}
+
+@media (min-width: 992px) {
+    .sr-account-group .sr-row-actions {
+        flex-wrap: nowrap;
+        min-width: 12.5rem;
+    }
 }
 
 .sr-timeframe {
@@ -131,6 +145,11 @@
 }
 
 @media (max-width: 991.98px) {
+    .sr-account-actions,
+    .sr-account-group .sr-row-actions {
+        min-width: 0;
+    }
+
     .sr-timeframe {
         width: 100%;
     }
