@@ -238,7 +238,7 @@
         errorMessage = null;
         try
         {
-            accounts = (await AccountService.GetActiveAccountsAsync()).OrderBy(a => a.Name).ToList();
+            accounts = AccountListOrdering.Order(await AccountService.GetActiveAccountsAsync()).ToList();
             accountsByName = accounts
                 .GroupBy(a => a.Name, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);

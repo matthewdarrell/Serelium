@@ -108,14 +108,10 @@ public static class TransferPaymentDisplay
         int defaultCategoryId,
         DateTime today)
     {
-        var fromAccountId = accounts
-            .Where(a => a.IsActive && a is CheckingAccount)
-            .OrderBy(a => a.Name)
+        var fromAccountId = AccountListOrdering.Order(accounts.Where(a => a.IsActive && a is CheckingAccount))
             .Select(a => (int?)a.Id)
             .FirstOrDefault()
-            ?? accounts
-                .Where(a => a.IsActive && a.Id != card.Id && a is not CreditCardAccount && a is not LoanAccount)
-                .OrderBy(a => a.Name)
+            ?? AccountListOrdering.Order(accounts.Where(a => a.IsActive && a.Id != card.Id && a is not CreditCardAccount && a is not LoanAccount))
                 .Select(a => (int?)a.Id)
                 .FirstOrDefault();
 

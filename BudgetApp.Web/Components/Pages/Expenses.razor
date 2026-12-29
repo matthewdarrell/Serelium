@@ -470,7 +470,7 @@
     private async Task LoadData()
     {
         expenses = (await ExpenseService.GetAllExpensesAsync()).ToList();
-        accounts = (await AccountService.GetAllAccountsAsync()).ToList();
+        accounts = AccountListOrdering.Order(await AccountService.GetAllAccountsAsync()).ToList();
         categories = (await CategoryService.GetActiveCategoriesAsync()).ToList();
         ApplyFiltersAndSort();
     }
@@ -580,7 +580,7 @@
         var paymentMethods = new List<string> { "" };
         if (accounts != null)
         {
-            paymentMethods.AddRange(accounts.Where(a => a.IsActive).Select(a => a.Name).OrderBy(n => n));
+            paymentMethods.AddRange(AccountListOrdering.Order(accounts.Where(a => a.IsActive)).Select(a => a.Name));
         }
 
         // Name (with description) - uses custom template

@@ -1400,7 +1400,7 @@
 
     private async Task LoadLinkedItems()
     {
-        allAccounts = (await AccountService.GetAllAccountsAsync()).ToList();
+        allAccounts = AccountListOrdering.Order(await AccountService.GetAllAccountsAsync()).ToList();
         var expenses = await ExpenseService.GetAllExpensesAsync();
         var incomes = await IncomeService.GetAllIncomesAsync();
         var transfers = await TransferService.GetAllTransfersAsync();
@@ -1426,7 +1426,7 @@
     private async Task LoadAutoPayments()
     {
         if (allAccounts.Count == 0)
-            allAccounts = (await AccountService.GetAllAccountsAsync()).ToList();
+            allAccounts = AccountListOrdering.Order(await AccountService.GetAllAccountsAsync()).ToList();
         categories = (await CategoryService.GetActiveCategoriesAsync()).ToList();
         var transfers = await TransferService.GetAllTransfersAsync();
         autoPayments = TransferPaymentDisplay.AutoPaymentsForCard(transfers, Id, allAccounts).ToList();
@@ -1746,9 +1746,8 @@
     private async Task LoadPaymentAccountChoices(LoanAccount loan)
     {
         var all = await AccountService.GetAllAccountsAsync();
-        paymentAccountChoices = all
-            .Where(a => a.Id != loan.Id && a is not LoanAccount && (a.IsActive || a.Id == loan.PaymentAccountId))
-            .OrderBy(a => a.Name)
+        paymentAccountChoices = AccountListOrdering.Order(
+            all.Where(a => a.Id != loan.Id && a is not LoanAccount && (a.IsActive || a.Id == loan.PaymentAccountId)))
             .ToList();
     }
 

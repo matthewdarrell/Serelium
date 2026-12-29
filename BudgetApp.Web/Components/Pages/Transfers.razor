@@ -293,7 +293,7 @@
     private async Task LoadData()
     {
         transfers = (await TransferService.GetAllTransfersAsync()).ToList();
-        accounts = (await AccountService.GetAllAccountsAsync()).ToList();
+        accounts = AccountListOrdering.Order(await AccountService.GetAllAccountsAsync()).ToList();
         categories = (await CategoryService.GetActiveCategoriesAsync()).ToList();
         dynamicResolutions = await DynamicAmounts.ResolveManyAsync(transfers);
         ApplyFiltersAndSort();
@@ -739,8 +739,9 @@
         editingBankTransfer = false;
         transferModalTitle = "Add Credit Card Payment";
 
-        var cards = accounts?.OfType<CreditCardAccount>().Where(c => c.IsActive).OrderBy(c => c.Name).ToList()
-                    ?? new List<CreditCardAccount>();
+        var cards = AccountListOrdering.Order(accounts?.OfType<CreditCardAccount>().Where(c => c.IsActive) ?? [])
+                    .Cast<CreditCardAccount>()
+                    .ToList();
         if (cards.Count == 1)
         {
             editingTransfer = TransferPaymentDisplay.NewCardAutoPayment(

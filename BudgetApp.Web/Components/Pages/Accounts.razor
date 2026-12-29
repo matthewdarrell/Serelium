@@ -42,62 +42,25 @@
 
     @if (accounts.Any())
     {
-        @if (GetAccountsByType<CheckingAccount>().Any())
+        @foreach (var group in AccountListOrdering.Group(accounts))
         {
-            var checking = GetAccountsByType<CheckingAccount>().ToList();
             <section class="sr-account-group">
                 <div class="sr-account-group-header">
-                    <h2>Checking</h2>
-                    <SrStatusBadge Text="@CountLabel(checking.Count)" Tone="neutral" />
+                    <h2>@group.Label</h2>
+                    <SrStatusBadge Text="@CountLabel(group.Count)" Tone="neutral" />
                 </div>
                 <div class="sr-account-group-body">
-                    <div class="hide-mobile">@RenderAccountTable(checking)</div>
-                    <div class="show-mobile">@RenderAccountCards(checking)</div>
-                </div>
-            </section>
-        }
-
-        @if (GetAccountsByType<SavingsAccount>().Any())
-        {
-            var savings = GetAccountsByType<SavingsAccount>().ToList();
-            <section class="sr-account-group">
-                <div class="sr-account-group-header">
-                    <h2>Savings</h2>
-                    <SrStatusBadge Text="@CountLabel(savings.Count)" Tone="neutral" />
-                </div>
-                <div class="sr-account-group-body">
-                    <div class="hide-mobile">@RenderAccountTable(savings)</div>
-                    <div class="show-mobile">@RenderAccountCards(savings)</div>
-                </div>
-            </section>
-        }
-
-        @if (GetAccountsByType<CreditCardAccount>().Any())
-        {
-            var cards = GetAccountsByType<CreditCardAccount>().Cast<CreditCardAccount>().ToList();
-            <section class="sr-account-group">
-                <div class="sr-account-group-header">
-                    <h2>Credit Cards</h2>
-                    <SrStatusBadge Text="@CountLabel(cards.Count)" Tone="neutral" />
-                </div>
-                <div class="sr-account-group-body">
-                    <div class="hide-mobile">@RenderCreditCardTable(cards)</div>
-                    <div class="show-mobile">@RenderCreditCardCards(cards)</div>
-                </div>
-            </section>
-        }
-
-        @if (GetAccountsByType<LoanAccount>().Any())
-        {
-            var loans = GetAccountsByType<LoanAccount>().ToList();
-            <section class="sr-account-group">
-                <div class="sr-account-group-header">
-                    <h2>Loans</h2>
-                    <SrStatusBadge Text="@CountLabel(loans.Count)" Tone="neutral" />
-                </div>
-                <div class="sr-account-group-body">
-                    <div class="hide-mobile">@RenderAccountTable(loans)</div>
-                    <div class="show-mobile">@RenderAccountCards(loans)</div>
+                    @if (group.Group == AccountListGroup.CreditCard)
+                    {
+                        var cards = group.Accounts.OfType<CreditCardAccount>().ToList();
+                        <div class="hide-mobile">@RenderCreditCardTable(cards)</div>
+                        <div class="show-mobile">@RenderCreditCardCards(cards)</div>
+                    }
+                    else
+                    {
+                        <div class="hide-mobile">@RenderAccountTable(group.Accounts)</div>
+                        <div class="show-mobile">@RenderAccountCards(group.Accounts)</div>
+                    }
                 </div>
             </section>
         }
@@ -412,7 +375,7 @@
     private async Task LoadData()
     {
         // Stage 1: Load accounts immediately so UI updates right away
-        accounts = await AccountService.GetActiveAccountsAsync();
+        accounts = AccountListOrdering.Order(await AccountService.GetActiveAccountsAsync());
         portfolio = PortfolioBalanceRules.FromAccounts(accounts);
         StateHasChanged();
 
@@ -430,11 +393,6 @@
         StateHasChanged();
     }
 
-
-    private IEnumerable<Account> GetAccountsByType<T>() where T : Account
-    {
-        return accounts.OfType<T>();
-    }
 
     private string? ShortOverdraft(AccountProjectionSummary? summary, bool isCreditCard)
     {
@@ -1053,8 +1011,8 @@
     }
 
     private IEnumerable<Account> LoanPaymentChoices(LoanAccount loan) =>
-        accounts.Where(a => a.Id != loan.Id && a is not LoanAccount && (a.IsActive || a.Id == loan.PaymentAccountId))
-            .OrderBy(a => a.Name);
+        AccountListOrdering.Order(
+            accounts.Where(a => a.Id != loan.Id && a is not LoanAccount && (a.IsActive || a.Id == loan.PaymentAccountId)));
 
     private void ApplyPayoffEntry()
     {
