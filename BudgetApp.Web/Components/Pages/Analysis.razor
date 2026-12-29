@@ -150,14 +150,18 @@
                                                                 {
                                                                     <small>@item.Description</small>
                                                                 }
-                                                                @if (!string.IsNullOrEmpty(item.OriginalFrequency) &&
+                                                                @if (item.UseDynamicAmount)
+                                                                {
+                                                                    <small>@(item.ResolvedNextAmount.HasValue ? "next projected" : item.DynamicAmountLabel)</small>
+                                                                }
+                                                                else if (!string.IsNullOrEmpty(item.OriginalFrequency) &&
                                                                      (item.OriginalFrequency.ToLower() != "monthly" || (item.FrequencyInterval ?? 1) > 1))
                                                                 {
                                                                     <small>@item.OriginalAmount.ToString("C") · @FrequencyDisplay.Describe(item.OriginalFrequency, item.FrequencyInterval)</small>
                                                                 }
                                                             </div>
                                                         </td>
-                                                        <td class="sr-amount">@item.MonthlyAmount.ToString("C")</td>
+                                                        <td class="sr-amount">@FormatItemAmount(item)</td>
                                                         <td class="sr-amount hide-mobile">@FormatPercent(item.PercentageOfIncome)</td>
                                                     </tr>
                                                 }
@@ -267,7 +271,8 @@
             .Where(i =>
                 (i.Name?.ToLower().Contains(search) ?? false) ||
                 (i.Description?.ToLower().Contains(search) ?? false) ||
-                i.MonthlyAmount.ToString("C").ToLower().Contains(search) ||
+                FormatItemAmount(i).ToLower().Contains(search) ||
+                (i.DynamicAmountLabel?.ToLower().Contains(search) ?? false) ||
                 (i.OriginalAmount.ToString("C").ToLower().Contains(search)) ||
                 (i.OriginalFrequency?.ToLower().Contains(search) ?? false) ||
                 (i.ItemType?.ToLower().Contains(search) ?? false))
@@ -317,6 +322,13 @@
             return "Share of monthly income";
 
         return $"{(amount / analysis.TotalMonthlyIncome * 100):F1}% of income";
+    }
+
+    private static string FormatItemAmount(BudgetItemDto item)
+    {
+        if (item.UseDynamicAmount && item.ResolvedNextAmount is null)
+            return item.DynamicAmountLabel ?? "Statement balance";
+        return item.MonthlyAmount.ToString("C");
     }
 
     private static string FormatPercent(decimal? value) =>

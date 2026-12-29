@@ -269,8 +269,8 @@ public static class OnboardingCatalog
             R("PUT", "/incomes/{id}", "Replace an income.", "none", IncomeBody, "200 income, 404, or 400."),
             R("DELETE", "/incomes/{id}", "Hard-delete on the real budget. Tombstone inside a plan.", "none", "none", "204, or 404."),
 
-            R("GET", "/transfers", "Transfers in the active plan overlay. A credit-card payment is a transfer.", "none", "none", "200 transfer array."),
-            R("GET", "/transfers/{id}", "One transfer.", "none", "none", "200 transfer, or 404."),
+            R("GET", "/transfers", "Transfers in the active plan overlay. A credit-card payment is a transfer. amount is the stored value. A dynamic payment also returns resolvedNextAmount and resolvedNextDate from the projection walk; those are null when the transfer is not dynamic or the next occurrence cannot be resolved.", "none", "none", "200 transfer array."),
+            R("GET", "/transfers/{id}", "One transfer. amount stays the stored value. resolvedNextAmount and resolvedNextDate are the next projected dynamic payment, or null.", "none", "none", "200 transfer, or 404."),
             R("POST", "/transfers", "Create a transfer. Dynamic amount types are CurrentBalance or StatementBalance. A regularly used card paid by statement uses useDynamicAmount true. A carried-debt payoff uses a larger fixed amount into the card, capped at remaining debt.", "none", TransferBody, "201 transfer and Location."),
             R("PUT", "/transfers/{id}", "Replace a transfer.", "none", TransferBody, "200 transfer, 404, or 400."),
             R("DELETE", "/transfers/{id}", "Hard-delete on the real budget. Tombstone inside a plan.", "none", "none", "204, or 404."),
@@ -345,10 +345,10 @@ public static class OnboardingCatalog
                 "none",
                 "200 { asOf, daysAhead, atRiskCount, accounts[] }. Each account has accountId, name, type, currentBalance, creditLimit, availableCredit, willOverdraft, firstOverdraftDate, firstOverdraftAmount, worstOverdraftDate, worstOverdraftAmount, projectedBalance, tracked, riskKind (Overdraft|OverLimit|null)."),
             R("GET", "/analysis",
-                "Monthly-normalized budget breakdown for the active plan or the real budget. Includes active loan payments (itemType Loan, in the Loan Repayment, Loan, Loans, or Debt category, else a synthetic Fixed Loan Repayment category) and omits expenses, incomes, and transfers whose endDate has passed. A transfer into an included loan is left out so the payment counts once.",
+                "Monthly-normalized budget breakdown for the active plan or the real budget. Includes active loan payments (itemType Loan, in the Loan Repayment, Loan, Loans, or Debt category, else a synthetic Fixed Loan Repayment category) and omits expenses, incomes, and transfers whose endDate has passed. A transfer into an included loan is left out so the payment counts once. A dynamic card payment uses the next projected occurrence for monthlyAmount when the walk can resolve it, and never treats the stored amount of 0 as the bill. Exempt categories stay out of allocated totals.",
                 "none",
                 "none",
-                "200 analysis."),
+                "200 analysis. Each item may include useDynamicAmount, dynamicAmountLabel, resolvedNextAmount, and resolvedNextDate."),
 
             R("POST", "/bank-transactions/ingest",
                 "Idempotent upsert by (workspace, providerTxnId). Pending rows are stored and never matched. Max 1000.",

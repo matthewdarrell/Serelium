@@ -152,7 +152,7 @@ Keep up with connected accounts during setup, the daily sync, and `GET /api/v1/s
 
 A credit-card payment is a `Transfer` into the card account. Its two sides (debit on `fromAccountId`, credit on `toAccountId`) always carry the same amount.
 
-- **Dynamic** (`useDynamicAmount: true`): pays the card's projected `CurrentBalance` or `StatementBalance` at that date, floored at $0. A card in credit (an overpayment or refund) projects a $0 payment; it never reverses money back into the funding account. `toAccountId` must be a credit card in the workspace. Anything else is 400 with a validation error on `ToAccountId`.
+- **Dynamic** (`useDynamicAmount: true`): pays the card's projected `CurrentBalance` or `StatementBalance` at that date, floored at $0. A card in credit (an overpayment or refund) projects a $0 payment; it never reverses money back into the funding account. `toAccountId` must be a credit card in the workspace. Anything else is 400 with a validation error on `ToAccountId`. The stored `amount` stays the placeholder the client sent (usually `0`). Responses add read-only `resolvedNextAmount` and `resolvedNextDate` from the next projection occurrence. Those fields are null when the walk cannot resolve the next payment. A resolved `$0` means the card is already paid on that date, not that the stored placeholder is the bill.
 - **Fixed** (`useDynamicAmount: false`, `toAccountId` a credit card): each occurrence pays `min(amount, remaining debt)`, where remaining debt is the card's running debt at that point in the projection (`max(0, debt)`). Once the card reaches $0 the payment is $0, and the occurrence that clears the card is the partial payment. Later charges raise debt again and the next occurrence pays them down. Card debt never goes negative from the transfer alone.
 - **Locked** sides (`POST /api/v1/projections/lock`) keep the locked amount on that side. The other, unlocked side still follows the rule above.
 - Transfers into checking, savings, and loan accounts are not capped.
@@ -392,8 +392,8 @@ Caps, enforced in `FeedbackService` from rows already stored for the workspace (
 | GET | `/api/v1/expenses/{id}/amount-history` | `AutoUpdate`, `ProposalAccepted`, or `Manual`. |
 | GET, POST | `/api/v1/incomes` | `autoPay` maps to `IsAutoPay`. |
 | GET, PUT, DELETE | `/api/v1/incomes/{id}` | |
-| GET, POST | `/api/v1/transfers` | Dynamic amount type `CurrentBalance` or `StatementBalance`. `useDynamicAmount: true` requires `toAccountId` to be a credit card in the workspace, else 400 on `ToAccountId`. Dynamic amounts floor at $0, and a fixed amount into a credit card is capped at the remaining debt (see Credit-card payment transfers). |
-| GET, PUT, DELETE | `/api/v1/transfers/{id}` | PUT applies the same `useDynamicAmount` credit-card rule. |
+| GET, POST | `/api/v1/transfers` | Dynamic amount type `CurrentBalance` or `StatementBalance`. `useDynamicAmount: true` requires `toAccountId` to be a credit card in the workspace, else 400 on `ToAccountId`. Dynamic amounts floor at $0, and a fixed amount into a credit card is capped at the remaining debt (see Credit-card payment transfers). `amount` is the stored value. Dynamic rows also return `resolvedNextAmount` and `resolvedNextDate`. |
+| GET, PUT, DELETE | `/api/v1/transfers/{id}` | PUT applies the same `useDynamicAmount` credit-card rule. GET/PUT return the same `resolvedNextAmount` and `resolvedNextDate` fields. |
 | GET, POST | `/api/v1/plans` | |
 | GET, PUT, DELETE | `/api/v1/plans/{id}` | PUT renames. |
 | POST | `/api/v1/plans/{id}/clone` | |
@@ -410,7 +410,7 @@ Caps, enforced in `FeedbackService` from rows already stored for the workspace (
 | POST | `/api/v1/projections/unskip` | Same `occurrenceDate` rules and the same 404 rule. |
 | POST | `/api/v1/projections/lock` | `{ itemType, itemId, occurrenceDate, accountId?, amount?, dateOverride?, reason? }`. Expense/Income: `amount` and/or `dateOverride` (`YYYY-MM-DD`), `accountId` optional (must be the item's own account when sent). Transfer/Loan: `accountId` and `amount` required, `dateOverride` is 400. `amount` > 0. A loan lock replaces both sides and does not re-amortize later payments. 404 if the item is missing, checked before those fields. |
 | POST | `/api/v1/projections/unlock` | Same `occurrenceDate` rules (the scheduled day). `accountId` required for Transfer/Loan, optional for Expense/Income. Restores the scheduled amount and day. Same 404 rule. |
-| GET | `/api/v1/analysis` | Monthly-normalized breakdown. Includes active loan payments (`itemType` `Loan`) and omits items past their `endDate`. |
+| GET | `/api/v1/analysis` | Monthly-normalized breakdown. Includes active loan payments (`itemType` `Loan`) and omits items past their `endDate`. A dynamic card payment uses `resolvedNextAmount` for `monthlyAmount` when the projection can resolve the next occurrence; otherwise `dynamicAmountLabel` is `Statement balance` or `Current balance`. Exempt categories stay out of allocated totals. |
 | POST | `/api/v1/bank-transactions/ingest` | Idempotent upsert, max 1000. Pending rows are stored and never matched. |
 | GET | `/api/v1/bank-transactions/categories` | Real budget only. Deduplicated category and merchant audit. Default window last 90 days. `days` 1–730, or `startDate`/`endDate` (`from`/`to` aliases). `includeExcluded` default false. |
 | GET | `/api/v1/bank-transactions` | Newest first. `from`, `to`, `accountId`, `pending`, `matched`, optional `category`, `merchant`, `offset`. `limit` default 200, max 1000. Includes the active match. |

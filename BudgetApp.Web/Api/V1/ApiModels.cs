@@ -534,6 +534,16 @@ public sealed class RecurringItemResponse
     public string? Notes { get; set; }
     public bool? UseDynamicAmount { get; set; }
     public string? DynamicAmountType { get; set; }
+
+    /// <summary>
+    /// Next projected occurrence amount for a dynamic card payment. Null when the
+    /// transfer is not dynamic or the projection walk cannot resolve it. The stored
+    /// <see cref="Amount"/> field is unchanged.
+    /// </summary>
+    public decimal? ResolvedNextAmount { get; set; }
+
+    /// <summary>UTC date of that next projected occurrence, or null when unresolved.</summary>
+    public DateTime? ResolvedNextDate { get; set; }
 }
 
 public sealed class PlanWriteRequest

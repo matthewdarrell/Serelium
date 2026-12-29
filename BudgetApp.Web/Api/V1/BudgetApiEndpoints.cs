@@ -578,29 +578,33 @@ public static class BudgetApiEndpoints
     {
         var transfers = api.MapGroup("/transfers").WithTags("Transfers");
 
-        transfers.MapGet("/", async (ITransferService service) =>
-            Results.Ok((await service.GetAllTransfersAsync()).Select(ApiMapping.Transfer)))
+        transfers.MapGet("/", async (ITransferService service, IDynamicTransferAmountResolver resolver) =>
+        {
+            var list = (await service.GetAllTransfersAsync()).ToList();
+            var resolutions = await resolver.ResolveManyAsync(list);
+            return Results.Ok(list.Select(t => ApiMapping.Transfer(t, resolutions.GetValueOrDefault(t.Id))));
+        })
             .WithName("ListTransfers");
 
-        transfers.MapGet("/{id:int}", async (int id, ITransferService service) =>
+        transfers.MapGet("/{id:int}", async (int id, ITransferService service, IDynamicTransferAmountResolver resolver) =>
         {
             var transfer = await service.GetTransferByIdAsync(id);
             return transfer == null
                 ? ApiProblems.NotFound("Transfer was not found in this workspace.")
-                : Results.Ok(ApiMapping.Transfer(transfer));
+                : Results.Ok(await MapTransferAsync(transfer, resolver));
         }).WithName("GetTransfer");
 
-        transfers.MapPost("/", async (TransferWriteRequest request, ITransferService service, ICategoryService categories, IAccountService accounts, HttpContext http) =>
+        transfers.MapPost("/", async (TransferWriteRequest request, ITransferService service, ICategoryService categories, IAccountService accounts, IDynamicTransferAmountResolver resolver, HttpContext http) =>
         {
             var problem = await ValidateTransferRefs(request, categories, accounts);
             if (problem != null)
                 return problem;
 
             var created = await service.CreateTransferAsync(ApiMapping.BuildTransfer(request));
-            return Results.Created($"{http.Request.PathBase}/api/v1/transfers/{created.Id}", ApiMapping.Transfer(created));
+            return Results.Created($"{http.Request.PathBase}/api/v1/transfers/{created.Id}", await MapTransferAsync(created, resolver));
         }).WithName("CreateTransfer");
 
-        transfers.MapPut("/{id:int}", async (int id, TransferWriteRequest request, ITransferService service, ICategoryService categories, IAccountService accounts) =>
+        transfers.MapPut("/{id:int}", async (int id, TransferWriteRequest request, ITransferService service, ICategoryService categories, IAccountService accounts, IDynamicTransferAmountResolver resolver) =>
         {
             var existing = await service.GetTransferByIdAsync(id);
             if (existing == null)
@@ -611,7 +615,7 @@ public static class BudgetApiEndpoints
                 return problem;
 
             var updated = await service.UpdateTransferAsync(ApiMapping.BuildTransfer(request, id));
-            return Results.Ok(ApiMapping.Transfer(updated));
+            return Results.Ok(await MapTransferAsync(updated, resolver));
         }).WithName("UpdateTransfer");
 
         transfers.MapDelete("/{id:int}", async (int id, ITransferService service) =>
@@ -1278,6 +1282,17 @@ public static class BudgetApiEndpoints
         if (string.IsNullOrEmpty(name) || char.IsLower(name[0]))
             return name;
         return char.ToLowerInvariant(name[0]) + name[1..];
+    }
+
+    private static async Task<RecurringItemResponse> MapTransferAsync(
+        Transfer transfer,
+        IDynamicTransferAmountResolver resolver)
+    {
+        if (!transfer.UseDynamicAmount)
+            return ApiMapping.Transfer(transfer);
+
+        var resolution = await resolver.ResolveAsync(transfer);
+        return ApiMapping.Transfer(transfer, resolution);
     }
 
     private static async Task<IResult?> ValidateTransferRefs(

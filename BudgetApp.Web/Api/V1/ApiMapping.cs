@@ -1,3 +1,4 @@
+using BudgetApp.Application.DTOs;
 using BudgetApp.Application.Interfaces;
 using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
@@ -509,7 +510,7 @@ internal static class ApiMapping
         DepositAccountId = income.DepositAccountId
     };
 
-    public static RecurringItemResponse Transfer(Transfer transfer) => new()
+    public static RecurringItemResponse Transfer(Transfer transfer, DynamicTransferResolution? resolution = null) => new()
     {
         Id = transfer.Id,
         Name = transfer.Name,
@@ -530,7 +531,9 @@ internal static class ApiMapping
         ToAccountId = transfer.ToAccountId,
         Notes = transfer.Notes,
         UseDynamicAmount = transfer.UseDynamicAmount,
-        DynamicAmountType = transfer.DynamicAmountType
+        DynamicAmountType = transfer.DynamicAmountType,
+        ResolvedNextAmount = transfer.UseDynamicAmount ? resolution?.ResolvedNextAmount : null,
+        ResolvedNextDate = transfer.UseDynamicAmount ? resolution?.ResolvedNextDate : null
     };
 
     public static PlanResponse Plan(BudgetPlan plan) => new()

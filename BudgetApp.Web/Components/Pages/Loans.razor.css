@@ -16,10 +16,13 @@
     background: var(--sr-bg-surface);
     border: 1px solid var(--sr-border);
     border-radius: var(--sr-radius-md);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
 }
 
 .sr-loan-table .table {
     min-width: 0;
+    max-width: none;
 }
 
 .sr-loan-table th,
@@ -81,6 +84,7 @@
     flex-wrap: nowrap;
     gap: 0.35rem;
     justify-content: flex-end;
+    min-width: 9.25rem;
 }
 
 .sr-amort-paid {

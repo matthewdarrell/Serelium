@@ -41,7 +41,10 @@ public class BudgetAnalysisServiceTests : IDisposable
         _transferService = new TransferService(_unitOfWork, _planContext, _overlay);
         _categoryService = new CategoryService(_unitOfWork, _planContext);
         _accountService = new AccountService(_unitOfWork, _planContext, _overlay);
-        _analysisService = new BudgetAnalysisService(_expenseService, _incomeService, _transferService, _accountService, _categoryService);
+        var projection = new ProjectionService(_unitOfWork, _planContext, _overlay);
+        _analysisService = new BudgetAnalysisService(
+            _expenseService, _incomeService, _transferService, _accountService, _categoryService,
+            new DynamicTransferAmountResolver(projection));
     }
 
     private void SwitchToPlan(int? planId, string name = "Plan")
@@ -262,7 +265,10 @@ public class BudgetAnalysisServiceTests : IDisposable
         var transferService = new TransferService(new UnitOfWork(new BudgetDbContext(BuildOptions())), planContext, overlay);
         var accountService = new AccountService(new UnitOfWork(new BudgetDbContext(BuildOptions())), planContext, overlay);
         var categoryService = new CategoryService(new UnitOfWork(new BudgetDbContext(BuildOptions())), planContext);
-        var analysisService = new BudgetAnalysisService(expenseService, incomeService, transferService, accountService, categoryService);
+        var projection = new ProjectionService(new UnitOfWork(new BudgetDbContext(BuildOptions())), planContext, overlay);
+        var analysisService = new BudgetAnalysisService(
+            expenseService, incomeService, transferService, accountService, categoryService,
+            new DynamicTransferAmountResolver(projection));
 
         // Act
         var analysis = await analysisService.GetBudgetAnalysisAsync();
@@ -985,6 +991,83 @@ public class BudgetAnalysisServiceTests : IDisposable
             "Transfer Future", "Transfer Today"
         }, names);
         Assert.Equal(200m, analysis.TotalMonthlyIncome);
+    }
+
+    [Fact]
+    public async Task UserViewsAnalysis_DynamicCardPayment_UsesNextProjectedAmount_NotStoredZero()
+    {
+        var checking = await CreateAccountAsync("Checking", 8000m);
+        var card = (CreditCardAccount)await _accountService.CreateAccountAsync(new CreditCardAccount
+        {
+            Name = "Visa",
+            CreditLimit = 8000m,
+            CurrentBalance = 2460m,
+            StatementBalance = 2100m,
+            Balance = 5540m,
+            StatementDay = 20,
+            PaymentDate = 15
+        });
+        var exempt = await CreateCategoryAsync("Card Payment", CategoryType.Exempt);
+        var transfer = new Transfer
+        {
+            Name = "Apple Payment",
+            Amount = 0m,
+            CategoryId = exempt.Id,
+            FromAccountId = checking.Id,
+            ToAccountId = card.Id,
+            StartDate = DateTime.UtcNow.Date.AddDays(6),
+            Frequency = "Monthly",
+            IsActive = true,
+            UseDynamicAmount = true,
+            DynamicAmountType = "StatementBalance"
+        };
+        await _unitOfWork.Transfers.AddAsync(transfer);
+        await _unitOfWork.SaveChangesAsync();
+
+        var analysis = await _analysisService.GetBudgetAnalysisAsync();
+        var item = analysis.Sections.SelectMany(s => s.Categories).SelectMany(c => c.Items)
+            .Single(i => i.Name == "Apple Payment");
+
+        Assert.True(item.UseDynamicAmount);
+        Assert.Equal(2100m, item.ResolvedNextAmount);
+        Assert.Equal(2100m, item.MonthlyAmount);
+        Assert.Equal(2100m, item.OriginalAmount);
+        Assert.Equal("Statement balance", item.DynamicAmountLabel);
+        Assert.NotNull(item.ResolvedNextDate);
+        Assert.Equal(0m, analysis.TotalMonthlyAllocated);
+        var exemptSection = analysis.Sections.Single(s => s.Type == CategoryType.Exempt);
+        Assert.Equal(2100m, exemptSection.SectionTotal);
+    }
+
+    [Fact]
+    public async Task UserViewsAnalysis_UnresolvableDynamicTransfer_KeepsLabelAndDoesNotInventAnAmount()
+    {
+        var checking = await CreateAccountAsync();
+        var other = await CreateAccountAsync("Other", 100m);
+        var category = await CreateCategoryAsync("Moves", CategoryType.Fixed);
+        await _unitOfWork.Transfers.AddAsync(new Transfer
+        {
+            Name = "Broken dynamic",
+            Amount = 0m,
+            CategoryId = category.Id,
+            FromAccountId = checking.Id,
+            ToAccountId = other.Id,
+            StartDate = DateTime.UtcNow.Date.AddDays(3),
+            Frequency = "Monthly",
+            IsActive = true,
+            UseDynamicAmount = true,
+            DynamicAmountType = "CurrentBalance"
+        });
+        await _unitOfWork.SaveChangesAsync();
+
+        var analysis = await _analysisService.GetBudgetAnalysisAsync();
+        var item = analysis.Sections.SelectMany(s => s.Categories).SelectMany(c => c.Items)
+            .Single(i => i.Name == "Broken dynamic");
+
+        Assert.True(item.UseDynamicAmount);
+        Assert.Null(item.ResolvedNextAmount);
+        Assert.Equal("Current balance", item.DynamicAmountLabel);
+        Assert.Equal(0m, item.MonthlyAmount);
     }
 
     [Fact]

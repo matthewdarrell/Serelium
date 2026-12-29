@@ -54,4 +54,8 @@ public class BudgetItemDto
     public decimal MonthlyAmount { get; set; }
     public string ItemType { get; set; } = string.Empty; // "Expense" or "Income"
     public decimal? PercentageOfIncome { get; set; } // Null for Income/Exempt
+    public bool UseDynamicAmount { get; set; }
+    public string? DynamicAmountLabel { get; set; }
+    public decimal? ResolvedNextAmount { get; set; }
+    public DateTime? ResolvedNextDate { get; set; }
 }

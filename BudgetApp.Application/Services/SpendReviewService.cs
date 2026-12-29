@@ -15,15 +15,18 @@ public class SpendReviewService : ISpendReviewService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IWorkspaceContext _workspace;
     private readonly IPlanContextService _planContext;
+    private readonly IDynamicTransferAmountResolver _dynamicAmounts;
 
     public SpendReviewService(
         IUnitOfWork unitOfWork,
         IWorkspaceContext workspace,
-        IPlanContextService planContext)
+        IPlanContextService planContext,
+        IDynamicTransferAmountResolver dynamicAmounts)
     {
         _unitOfWork = unitOfWork;
         _workspace = workspace;
         _planContext = planContext;
+        _dynamicAmounts = dynamicAmounts;
     }
 
     public async Task<SpendReviewResult> ReviewAsync(SpendReviewQuery query)
@@ -136,7 +139,8 @@ public class SpendReviewService : ISpendReviewService
         var staleIncome = DetectStaleIncome(liveIncomes, budgetedIncomeRows, windowStart, windowEnd);
         var missingTransfers = DetectMissingTransfers(transferLegs, liveTransfers, categories, accountNames);
         var transferDrift = DetectTransferDrift(liveTransfers, transferLegs, query, today);
-        var staleTransfers = DetectStaleTransfers(liveTransfers, transferLegs, windowStart, windowEnd);
+        var dynamicResolutions = await _dynamicAmounts.ResolveManyAsync(liveTransfers);
+        var staleTransfers = DetectStaleTransfers(liveTransfers, transferLegs, windowStart, windowEnd, dynamicResolutions);
 
         missingIncome = FilterDismissed(missingIncome, f => (SpendReviewKinds.Income, f.Finding.FindingKey), dismissals, now, query.IncludeDismissed, ref suppressed);
         incomeDrift = FilterDismissed(incomeDrift, f => (SpendReviewKinds.IncomeDrift, f.Finding.FindingKey), dismissals, now, query.IncludeDismissed, ref suppressed);
@@ -861,7 +865,8 @@ public class SpendReviewService : ISpendReviewService
         List<Transfer> transfers,
         List<IncomeTransferReviewRules.TransferLeg> legs,
         DateOnly windowStart,
-        DateOnly today)
+        DateOnly today,
+        IReadOnlyDictionary<int, DynamicTransferResolution> dynamicResolutions)
     {
         var findings = new List<StaleTransferCluster>();
         foreach (var transfer in transfers)
@@ -885,7 +890,7 @@ public class SpendReviewService : ISpendReviewService
                 FindingKey = IncomeTransferReviewRules.ItemKey(transfer.Id),
                 TransferId = transfer.Id,
                 TransferName = transfer.Name,
-                BudgetedAmount = transfer.Amount,
+                BudgetedAmount = BudgetedTransferAmount(transfer, dynamicResolutions),
                 Frequency = transfer.Frequency,
                 FrequencyInterval = transfer.FrequencyInterval,
                 StartDate = transfer.StartDate,
@@ -899,6 +904,20 @@ public class SpendReviewService : ISpendReviewService
         return findings
             .OrderBy(f => f.Finding.TransferName)
             .ToList();
+    }
+
+    private static decimal BudgetedTransferAmount(
+        Transfer transfer,
+        IReadOnlyDictionary<int, DynamicTransferResolution> dynamicResolutions)
+    {
+        if (transfer.UseDynamicAmount
+            && dynamicResolutions.TryGetValue(transfer.Id, out var resolution)
+            && resolution.ResolvedNextAmount is decimal resolved)
+        {
+            return resolved;
+        }
+
+        return transfer.Amount;
     }
 
     private static List<BankTransaction> MatchBudgetedIncomeRows(

@@ -120,7 +120,12 @@ public class ApiCardPaymentTransferTests
             world.TransferBody(world.SavingsId, dynamic: false, amount: 50m, dynamicType: null));
 
         Assert.True(dynamic.UseDynamicAmount);
+        Assert.Equal(184m, dynamic.Amount);
+        Assert.Equal(640m, dynamic.ResolvedNextAmount);
+        Assert.NotNull(dynamic.ResolvedNextDate);
         Assert.False(fixedToSavings.UseDynamicAmount);
+        Assert.Null(fixedToSavings.ResolvedNextAmount);
+        Assert.Null(fixedToSavings.ResolvedNextDate);
     }
 
     [Fact]

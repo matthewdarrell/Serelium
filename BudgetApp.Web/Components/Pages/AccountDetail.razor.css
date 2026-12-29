@@ -161,6 +161,21 @@
     background: var(--sr-bg-surface);
     border: 1px solid var(--sr-border);
     border-radius: var(--sr-radius-md);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.sr-projection-table > table {
+    max-width: none;
+}
+
+.sr-detail-table {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.sr-detail-table > table {
+    max-width: none;
 }
 
 .sr-amount-sub {

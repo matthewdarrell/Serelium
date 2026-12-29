@@ -352,6 +352,7 @@ public partial class DataTable<TItem>
         var classes = new List<string>();
         if (column.HideOnMobile) classes.Add("hide-mobile");
         if (IsAmountColumn(column)) classes.Add("sr-amount");
+        if (column.Type == ColumnType.Action) classes.Add("sr-col-actions");
         return string.Join(" ", classes);
     }
 
@@ -359,6 +360,7 @@ public partial class DataTable<TItem>
     {
         var classes = new List<string>();
         if (!string.IsNullOrWhiteSpace(column.CssClass)) classes.Add(column.CssClass);
+        if (column.Type == ColumnType.Action) classes.Add("sr-col-actions");
         if (column.HideOnMobile) classes.Add("hide-mobile");
         if (column.Type == ColumnType.Currency) classes.Add("sr-amount sr-currency");
         else if (column.Type == ColumnType.Numeric) classes.Add("sr-amount sr-num");

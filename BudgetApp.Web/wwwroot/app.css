@@ -10,6 +10,12 @@ img, svg, video, canvas, table {
     max-width: 100%;
 }
 
+/* Tables inside a horizontal scroller may grow past the viewport so row actions stay reachable. */
+.table-responsive > table,
+.data-table-container .table-responsive > table {
+    max-width: none;
+}
+
 a, .btn-link {
     color: var(--bs-link-color);
 }
@@ -174,6 +180,22 @@ a, .btn-link {
     border-radius: var(--sr-radius-sm);
     background: transparent;
     color: var(--sr-text-secondary);
+}
+
+/* Icon-only buttons stay a 44px square. A visible .action-label sizes the button to its text. */
+@media (min-width: 992px) {
+    .sr-btn-icon:has(.action-label) {
+        width: auto;
+        height: auto;
+        min-width: var(--sr-tap);
+        min-height: var(--sr-tap);
+        padding: 0.4rem 0.75rem;
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.3rem;
+    }
 }
 
 .sr-btn-icon:hover,
@@ -490,7 +512,19 @@ a, .btn-link {
 .sr-row-actions {
     display: inline-flex;
     align-items: center;
+    flex-wrap: nowrap;
     gap: 0.15rem;
+}
+
+.sr-col-actions {
+    min-width: 9.25rem;
+    width: 9.25rem;
+    white-space: nowrap;
+}
+
+.sr-projection-actions {
+    min-width: 9.5rem;
+    white-space: nowrap;
 }
 
 .sr-card-pills {
@@ -769,6 +803,7 @@ h1:focus {
 
 .data-table-container .table-responsive {
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
 }
 
 .data-table-container th .dropdown-menu {

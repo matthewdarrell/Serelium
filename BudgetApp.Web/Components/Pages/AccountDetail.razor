@@ -1,4 +1,5 @@
 @page "/accounts/{Id:int}"
+@using BudgetApp.Application.DTOs
 @using BudgetApp.Application.Interfaces
 @using BudgetApp.Application.Services
 @using BudgetApp.Core.Common
@@ -11,6 +12,7 @@
 @inject IExpenseService ExpenseService
 @inject IIncomeService IncomeService
 @inject ICategoryService CategoryService
+@inject IDynamicTransferAmountResolver DynamicAmounts
 @inject NavigationManager Navigation
 @rendermode InteractiveServer
 
@@ -252,7 +254,7 @@
                                             · @FrequencyDisplay.Describe(transfer.Frequency, transfer.FrequencyInterval)
                                         </div>
                                     </div>
-                                    <div class="sr-amount">@(transfer.UseDynamicAmount ? TransferPaymentDisplay.PaymentModeLabel(transfer) : transfer.Amount.ToString("C"))</div>
+                                    <div class="sr-amount">@FormatLinkedTransferAmount(transfer)</div>
                                 </div>
                             }
                         </div>
@@ -301,7 +303,7 @@
                                 {
                                     <th class="sr-amount">Balance</th>
                                 }
-                                <th></th>
+                                <th class="sr-projection-actions"></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -345,7 +347,7 @@
                                         <td class="sr-amount hide-mobile @(isOverLimit ? "text-danger" : "")">
                                             @(ccAccount.CreditLimit.HasValue ? item.RunningBalance.ToString("C") : "No Limit")
                                         </td>
-                                        <td class="text-nowrap">@RenderProjectionActions(item)</td>
+                                        <td class="text-nowrap sr-projection-actions">@RenderProjectionActions(item)</td>
                                     </tr>
                                     @RenderProjectionActionRow(item)
                                 }
@@ -376,7 +378,7 @@
                                             }
                                         </td>
                                         <td class="sr-amount @(cashOverdrawn ? "text-danger" : "")">@item.RunningBalance.ToString("C")</td>
-                                        <td class="text-nowrap">@RenderProjectionActions(item)</td>
+                                        <td class="text-nowrap sr-projection-actions">@RenderProjectionActions(item)</td>
                                     </tr>
                                     @RenderProjectionActionRow(item)
                                 }
@@ -436,7 +438,7 @@
                     else
                     {
                         <div class="hide-mobile">
-                            <div class="table-responsive">
+                            <div class="table-responsive sr-detail-table">
                                 <table class="table table-hover mb-0">
                                     <thead>
                                         <tr>
@@ -445,7 +447,7 @@
                                             <th>Schedule</th>
                                             <th>Next Payment</th>
                                             <th>Status</th>
-                                            <th></th>
+                                            <th class="sr-col-actions"></th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -473,7 +475,7 @@
                                                 <td>
                                                     <SrStatusBadge Text="@(payment.IsActive ? "Active" : "Inactive")" Kind="status" />
                                                 </td>
-                                                <td class="text-nowrap">
+                                                <td class="text-nowrap sr-col-actions">
                                                     <WriteGate>
                                                         <button class="btn sr-btn-icon" @onclick="() => ShowEditAutoPaymentModal(payment)" title="Edit" aria-label="Edit">
                                                             <i class="bi bi-pencil" aria-hidden="true"></i>
@@ -738,7 +740,7 @@
                     }
                     else
                     {
-                        <div class="table-responsive">
+                        <div class="table-responsive sr-detail-table">
                             <table class="table table-hover mb-0">
                                 <thead>
                                     <tr>
@@ -758,7 +760,7 @@
                                             <td>@TransferPaymentDisplay.FromAccountName(transfer, allAccounts)</td>
                                             <td>@TransferPaymentDisplay.ToAccountName(transfer, allAccounts)</td>
                                             <td>@FrequencyDisplay.Describe(transfer.Frequency, transfer.FrequencyInterval)</td>
-                                            <td class="sr-amount">@(transfer.UseDynamicAmount ? TransferPaymentDisplay.PaymentModeLabel(transfer) : transfer.Amount.ToString("C"))</td>
+                                            <td class="sr-amount">@FormatLinkedTransferAmount(transfer)</td>
                                             <td>@NextDueLabel(transfer.NextDueDate)</td>
                                         </tr>
                                     }
@@ -1126,6 +1128,8 @@
                      CardPaymentOnly="true"
                      Title="@(editingAutoPayment?.Id > 0 ? "Edit Auto-Payment" : "Add Auto-Payment")"
                      ErrorMessage="@autoPaymentSaveError"
+                     ResolvedNextAmount="@AutoPaymentResolvedAmount"
+                     ResolvedNextDate="@AutoPaymentResolvedDate"
                      OnCancel="HideAutoPaymentModal"
                      OnSave="SaveAutoPayment" />
 
@@ -1244,6 +1248,8 @@
     private List<Expense> linkedExpenses = new();
     private List<Income> linkedIncomes = new();
     private List<Transfer> linkedTransfers = new();
+    private IReadOnlyDictionary<int, DynamicTransferResolution> dynamicResolutions =
+        new Dictionary<int, DynamicTransferResolution>();
     private decimal projectedBalance180 = 0;
     private decimal projectedBalance365 = 0;
     private decimal projectedBalance1095 = 0;
@@ -1414,6 +1420,7 @@
             .OrderBy(t => t.NextDueDate)
             .ThenBy(t => t.Name)
             .ToList();
+        dynamicResolutions = await DynamicAmounts.ResolveManyAsync(transfers);
     }
 
     private async Task LoadAutoPayments()
@@ -1423,7 +1430,29 @@
         categories = (await CategoryService.GetActiveCategoriesAsync()).ToList();
         var transfers = await TransferService.GetAllTransfersAsync();
         autoPayments = TransferPaymentDisplay.AutoPaymentsForCard(transfers, Id, allAccounts).ToList();
+        dynamicResolutions = await DynamicAmounts.ResolveManyAsync(transfers);
     }
+
+    private string FormatLinkedTransferAmount(Transfer transfer)
+    {
+        if (!transfer.UseDynamicAmount)
+            return transfer.Amount.ToString("C");
+        if (dynamicResolutions.TryGetValue(transfer.Id, out var resolution))
+            return resolution.DisplayText;
+        return DynamicTransferAmountLabels.ModeLabel(transfer);
+    }
+
+    private decimal? AutoPaymentResolvedAmount =>
+        editingAutoPayment != null
+        && dynamicResolutions.TryGetValue(editingAutoPayment.Id, out var resolution)
+            ? resolution.ResolvedNextAmount
+            : null;
+
+    private DateTime? AutoPaymentResolvedDate =>
+        editingAutoPayment != null
+        && dynamicResolutions.TryGetValue(editingAutoPayment.Id, out var resolution)
+            ? resolution.ResolvedNextDate
+            : null;
 
     // Transaction deletion removed - this is a projection-only app
 
