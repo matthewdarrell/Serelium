@@ -75,6 +75,12 @@ public sealed class SaasAppFactory : WebApplicationFactory<Program>
 
     public string PriceId { get; init; } = "price_fake_budget_saas";
 
+    public string SignupInviteCode { get; init; } = "";
+
+    public bool SkipEmailVerification { get; init; }
+
+    public string BillingMode { get; init; } = "";
+
     public string WebhookSecret { get; init; } = "whsec_test_fake_budget_saas";
 
     public RecordingGateway Gateway { get; } = new();
@@ -87,6 +93,9 @@ public sealed class SaasAppFactory : WebApplicationFactory<Program>
         builder.UseSetting("Saas:Enabled", Enabled ? "true" : "false");
         builder.UseSetting("Saas:TrialDays", "14");
         builder.UseSetting("Saas:PublicBaseUrl", PublicBaseUrl ?? "");
+        builder.UseSetting("Saas:SignupInviteCode", SignupInviteCode);
+        builder.UseSetting("Saas:SkipEmailVerification", SkipEmailVerification ? "true" : "false");
+        builder.UseSetting("Saas:Billing:Mode", BillingMode);
         builder.UseSetting("Saas:AllowInsecureLocalhost", AllowInsecureLocalhost ? "true" : "false");
         builder.UseSetting("Saas:LocalSmoke", LocalSmoke ? "true" : "false");
         builder.UseSetting("HTTPS_PORT", "443");
@@ -118,6 +127,9 @@ public sealed class SaasAppFactory : WebApplicationFactory<Program>
                 options.Stripe.WebhookSecret = WebhookSecret;
                 options.Stripe.PriceId = PriceId;
                 options.Stripe.ApiBase = "http://127.0.0.1:9";
+                options.SignupInviteCode = SignupInviteCode;
+                options.SkipEmailVerification = SkipEmailVerification;
+                options.Billing.Mode = BillingMode;
             });
             if (TokenLifespan is TimeSpan life)
             {
@@ -238,13 +250,16 @@ public static class SaasForms
         return (parts["userId"], parts["token"]);
     }
 
-    public static async Task<HttpResponseMessage> SignupAsync(HttpClient client, string email, string? password = null)
+    public static async Task<HttpResponseMessage> SignupAsync(HttpClient client, string email, string? password = null, string? inviteCode = null)
     {
-        return await PostPageAsync(client, "/signup", new Dictionary<string, string>
+        var fields = new Dictionary<string, string>
         {
             ["Email"] = email,
             ["Password"] = password ?? Password
-        });
+        };
+        if (inviteCode != null)
+            fields["InviteCode"] = inviteCode;
+        return await PostPageAsync(client, "/signup", fields);
     }
 
     public static async Task<HttpResponseMessage> LoginAsync(HttpClient client, string userName, string password)

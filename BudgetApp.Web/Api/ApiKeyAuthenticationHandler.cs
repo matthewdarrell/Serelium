@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 namespace BudgetApp.Web.Api;
 
 /// <summary>
-/// Authenticates <c>X-Api-Key</c> or <c>Authorization: Bearer &lt;key&gt;</c>.
+/// Authenticates <c>X-API-Key</c> or <c>Authorization: Bearer &lt;key&gt;</c>.
 /// A missing key is <see cref="AuthenticateResult.NoResult"/> so cookie auth on the UI is untouched.
 /// API routes use a policy that names this scheme only, so a missing key is a 401 and not a login redirect.
 /// </summary>
@@ -55,7 +55,7 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<AuthenticationS
         var hasKey = PresentedApiKey.From(Request) != null;
         var detail = hasKey
             ? "API key is invalid or revoked."
-            : "API key is required. Send header X-Api-Key or Authorization: Bearer.";
+            : "API key is required. Send header X-API-Key or Authorization: Bearer.";
 
         await Results.Problem(
             title: "Unauthorized",

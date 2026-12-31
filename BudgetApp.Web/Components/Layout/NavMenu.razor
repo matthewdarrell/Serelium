@@ -87,7 +87,7 @@
             @if (Saas.Value.Enabled && (Workspace.IsWorkspaceOwner || Workspace.IsSystemAdmin))
             {
                 <div class="nav-item">
-                    <a class="nav-link" href="/billing" data-enhance="false" @onclick="NotifyNavigate">
+                    <a class="nav-link" href="billing" data-enhance="false" @onclick="NotifyNavigate">
                         <i class="bi bi-credit-card" aria-hidden="true"></i> Billing
                     </a>
                 </div>
@@ -112,7 +112,7 @@
             @if (Saas.Value.Enabled)
             {
                 <div class="nav-item">
-                    <a class="nav-link" href="/admin/tenants" data-enhance="false" @onclick="NotifyNavigate">
+                    <a class="nav-link" href="admin/tenants" data-enhance="false" @onclick="NotifyNavigate">
                         <i class="bi bi-building" aria-hidden="true"></i> Tenants
                     </a>
                 </div>

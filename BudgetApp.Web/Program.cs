@@ -28,6 +28,7 @@ CultureInfo.DefaultThreadCurrentCulture = culture;
 CultureInfo.DefaultThreadCurrentUICulture = culture;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 
 var saas = builder.Configuration.GetSection(SaasOptions.SectionName).Get<SaasOptions>() ?? new SaasOptions();
 var allowInsecureLocalhost = SaasLocalHttp.UseInsecureCookies(saas, builder.Environment.EnvironmentName);
@@ -128,17 +129,17 @@ builder.Services.AddOpenApi(options =>
     {
         document.Info = new OpenApiInfo
         {
-            Title = "Budget API",
+            Title = "Serelium API",
             Version = "v1",
             Description =
-                "New agents start at GET /api/v1/docs (no key; ?format=markdown returns the same document as text/markdown). GET /api/v1/onboarding is the same document. " +
+                "New assistants start at GET /api/v1/docs (no key; ?format=markdown returns the same document as text/markdown). GET /api/v1/onboarding is the same document. GET /api/v1/openapi.json is the machine-readable contract. All three are anonymous so an assistant can build a custom connector. " +
                 "JSON API scoped to the workspace stored on the API key. The key acts as that workspace's current owner and is never a system admin. " +
-                "Authenticate with X-Api-Key or Authorization: Bearer. " +
+                "Authenticate with X-API-Key or Authorization: Bearer. " +
                 "POST and DELETE /api/v1/api-keys always return 403; create and revoke keys while signed in at /api-keys. " +
                 "Send X-Budget-Plan with a plan id to read and write that plan's overlay; omit it for the real budget. " +
                 "Skip, unskip, lock, and unlock return 404 when the recurring item is not in this workspace and active plan. " +
                 "Always POST /api/v1/feedback when something goes wrong or you find a bug (type Bug, source Agent). The API cannot change its status. " +
-                "Prompt the user to connect accounts in your financial connector; do not ask them to link a bank inside this app. " +
+                "Prompt the user to connect accounts in your AI assistant's financial connector, such as Plaid; do not ask them to link a bank inside this app. If there is no bank connector, the user can enter balances or share statements. " +
                 "GET /api/v1/spend-review includes incomeReview and transferReview beside the expense findings."
         };
         document.Components ??= new OpenApiComponents();
@@ -148,7 +149,7 @@ builder.Services.AddOpenApi(options =>
             Type = SecuritySchemeType.ApiKey,
             In = ParameterLocation.Header,
             Name = ApiKeyDefaults.HeaderName,
-            Description = "Workspace-scoped API key. Authorization: Bearer <key> is also accepted."
+            Description = "Workspace-scoped API key sent as X-API-Key. Authorization: Bearer <key> is also accepted."
         };
         document.SecurityRequirements ??= new List<OpenApiSecurityRequirement>();
         document.SecurityRequirements.Add(new OpenApiSecurityRequirement
@@ -297,6 +298,17 @@ var forwardedHeaders = new ForwardedHeadersOptions
 forwardedHeaders.KnownNetworks.Clear();
 forwardedHeaders.KnownProxies.Clear();
 app.UseForwardedHeaders(forwardedHeaders);
+
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        context.Response.Headers.Remove("Server");
+        context.Response.Headers.Remove("X-Powered-By");
+        return Task.CompletedTask;
+    });
+    await next();
+});
 
 // Public Caddy site strips /budget and sets X-Forwarded-Prefix so the app generates
 // /budget/... URLs (cookies, redirects, Blazor <base>). LAN hostnames send no prefix.

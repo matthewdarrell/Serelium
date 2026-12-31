@@ -1,23 +1,26 @@
 @page "/api-keys"
 @using BudgetApp.Application.DTOs
 @using BudgetApp.Application.Interfaces
+@using BudgetApp.Core.Configuration
 @using BudgetApp.Core.Interfaces
 @using BudgetApp.Web.Api
+@using Microsoft.Extensions.Options
 @inject IApiKeyService KeyService
 @inject IUserAdministrationService Users
 @inject IWorkspaceContext Workspace
 @inject NavigationManager Nav
+@inject IOptions<SaasOptions> Saas
 @inject IJSRuntime JS
 @rendermode InteractiveServer
 
 <PageTitle>@ApiKeyPageCopy.PageTitle</PageTitle>
 
 <div class="container-fluid">
-    <SrPageHeader Title="@ApiKeyPageCopy.PageTitle" Subtitle="Create a workspace key so your AI agent can read and update this budget." />
+    <SrPageHeader Title="@ApiKeyPageCopy.PageTitle" Subtitle="Create a workspace key so your AI assistant can read and update this budget." />
 
     <p class="text-secondary">
         A key is confined to one workspace. It acts as that workspace's current owner and cannot
-        administer other workspaces. Send it as <code>X-Api-Key</code> or
+        administer other workspaces. Send it as <code>X-API-Key</code> or
         <code>Authorization: Bearer</code>. The full key is shown once, when you create it.
         Keys cannot create or revoke other keys.
     </p>
@@ -47,17 +50,29 @@
             </div>
             <input class="form-control mt-2 font-monospace" readonly value="@createdKey" />
         </div>
+        <div class="card mb-4 sr-card-lg">
+            <div class="card-body">
+                <h2 class="h5 mb-2">@ApiKeyPageCopy.ConnectHeading</h2>
+                <p class="text-secondary">@ApiKeyPageCopy.ConnectPromptLabel</p>
+                <textarea class="form-control font-monospace" rows="14" readonly>@ConnectPrompt</textarea>
+                <button type="button" class="btn btn-outline-secondary mt-2" @onclick="CopyPromptAsync">
+                    @(promptCopied ? "Copied" : "Copy prompt")
+                </button>
+            </div>
+        </div>
     }
 
     <div class="card mb-4 sr-card-lg">
         <div class="card-body">
-            <h2 class="h5 mb-2">Connect your AI agent</h2>
-            <p class="text-secondary mb-3">Point the agent at this API and send the key on every request.</p>
+            <h2 class="h5 mb-2">@ApiKeyPageCopy.ConnectHeading</h2>
+            <p class="text-secondary mb-3">Point the assistant at this API and send the key on every request. Fetch the docs with no key if the assistant builds a custom connector.</p>
             <dl class="row mb-0 sr-agent-dl">
+                <dt class="col-sm-3">Docs URL</dt>
+                <dd class="col-sm-9"><code>@DocsUrl</code></dd>
                 <dt class="col-sm-3">API base URL</dt>
                 <dd class="col-sm-9"><code>@ApiBaseUrl</code></dd>
                 <dt class="col-sm-3">Header</dt>
-                <dd class="col-sm-9"><code>X-Api-Key: bgt_…</code></dd>
+                <dd class="col-sm-9"><code>X-API-Key: bgt_…</code></dd>
             </dl>
         </div>
     </div>
@@ -188,10 +203,19 @@
     private string? error;
     private bool busy;
     private bool copied;
+    private bool promptCopied;
 
     private bool CanManage => Workspace.IsSystemAdmin || Workspace.IsWorkspaceOwner;
 
-    private string ApiBaseUrl => Nav.BaseUri.TrimEnd('/') + "/api/v1";
+    private string PublicBase =>
+        !string.IsNullOrWhiteSpace(Saas.Value.PublicBaseUrl)
+            ? Saas.Value.PublicBaseUrl.TrimEnd('/')
+            : Nav.BaseUri.TrimEnd('/');
+
+    private string ApiBaseUrl => PublicBase + "/api/v1";
+    private string DocsUrl => ApiBaseUrl + "/docs";
+    private string OpenApiUrl => ApiBaseUrl + "/openapi.json";
+    private string ConnectPrompt => ApiKeyPageCopy.ConnectPrompt(DocsUrl, OpenApiUrl, ApiBaseUrl);
 
     private int ColumnCount
     {
@@ -263,6 +287,7 @@
         {
             var created = await KeyService.CreateAsync(Workspace.UserId, workspaceId, newName.Trim());
             createdKey = created.PlaintextKey;
+            promptCopied = false;
             newName = "";
             await LoadAsync();
         }
@@ -273,6 +298,19 @@
         finally
         {
             busy = false;
+        }
+    }
+
+    private async Task CopyPromptAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", ConnectPrompt);
+            promptCopied = true;
+        }
+        catch (Exception)
+        {
+            error = "Could not copy the prompt. Select it and copy it yourself.";
         }
     }
 

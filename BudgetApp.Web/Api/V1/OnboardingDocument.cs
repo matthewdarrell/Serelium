@@ -151,7 +151,7 @@ public static class OnboardingDocumentBuilder
             Auth = Auth(api, keysUrl),
             ApiReference = new OnboardingApiReference
             {
-                Header = "X-Api-Key or Authorization: Bearer on every route below except GET /api/v1/docs and GET /api/v1/onboarding. " +
+                Header = "X-API-Key or Authorization: Bearer on every route below except GET /api/v1/docs and GET /api/v1/onboarding. " +
                          "Omit X-Budget-Plan, or send real, for the real budget. A plan id reads and writes that overlay. Categories ignore the header. " +
                          "Match, confirm, reject, undo, and manual link reject any other plan id with 400.",
                 Routes = OnboardingCatalog.Routes,
@@ -175,26 +175,28 @@ public static class OnboardingDocumentBuilder
     }
 
     private static string StartHereText(string api, string keysUrl) =>
-        "This document is how an agent learns the budget app and keeps one household's plan current.\n" +
+        "This document is how an AI assistant learns Serelium and keeps one household's plan current.\n" +
         "Always submit a feedback message to POST " + api + "/feedback with type Bug and source Agent whenever something goes wrong or you find a bug: unexpected errors, failed calls, wrong or conflicting numbers, or any bug in the app or API. Also file user complaints and feature ideas there. Use source User when the user raised it.\n" +
         "First, ask the user to create an API key at " + keysUrl + " and store it as BUDGET_API_KEY. You cannot create the key.\n" +
         "Second, call GET " + api + "/me and confirm the response is 200 with a workspaceId.\n" +
-        "Third, prompt the user to sign in to and connect their financial accounts in your financial connector (for example, Plaid in Grok Bot). Do not ask them to link a bank inside this app. Then set up the daily bank-sync cycle: push balances, ingest transactions, match them, then read the overdraft forecast.\n" +
-        "Fourth, keep watching connected accounts. If you start seeing recurring or repeated payments to a credit card that is not tracked yet, tell the user to add it: connect it in the financial connector and add it here. Coach a regularly used card paid by statement onto a CreditCard with a dynamic auto-payment (useDynamicAmount true, dynamicAmountType StatementBalance or CurrentBalance). If a card is carrying a large balance and they only make minimum payments, coach them to stop putting new charges on it and pay it down faster with a larger fixed transfer into the card, or as a Loan if they will stop using it as a card.\n" +
+        "Third, if you can build a custom connector, fetch GET " + api + "/docs and GET " + api + "/openapi.json with no key, then send the user's key as the X-API-Key header. Ask for the key through your secure credential prompt. Never ask them to paste it into chat.\n" +
+        "Fourth, prompt the user to sign in to and connect their financial accounts in your AI assistant's financial connector, such as Plaid. Do not ask them to link a bank inside this app. If you have no bank connector, the user can enter balances in Serelium or share a statement so you can update balances. Then set up the daily bank-sync cycle: push balances, ingest transactions, match them, then read the overdraft forecast.\n" +
+        "Fifth, keep watching connected accounts. If you start seeing recurring or repeated payments to a credit card that is not tracked yet, tell the user to add it: connect it in the financial connector and add it here. Coach a regularly used card paid by statement onto a CreditCard with a dynamic auto-payment (useDynamicAmount true, dynamicAmountType StatementBalance or CurrentBalance). If a card is carrying a large balance and they only make minimum payments, coach them to stop putting new charges on it and pay it down faster with a larger fixed transfer into the card, or as a Loan if they will stop using it as a card.\n" +
         "One rule: confirm with the user before changing amounts or creating accounts.\n" +
         "Loans: confirm the numbers with the user before you create one, and do not keep the same payment as an expense.\n" +
         "Detail lives in the App, Auth, API reference, Financial connections, Daily routine, Rules of engagement, and Quick start sections.\n" +
         "Always POST " + api + "/feedback when something goes wrong or you find a bug, even if you worked around it. Use type Bug and source Agent for those reports.";
 
     private static string StartHereHosted(string api, string keysUrl) =>
-        "This document is how an agent learns the hosted budget service and keeps one household's plan current.\n" +
+        "This document is how an AI assistant learns the hosted Serelium service and keeps one household's plan current.\n" +
         "Always submit a feedback message to POST " + api + "/feedback with type Bug and source Agent whenever something goes wrong or you find a bug: unexpected errors, failed calls, wrong or conflicting numbers, or any bug in the app or API. Also file user complaints and feature ideas there. Use source User when the user raised it.\n" +
         "First, if the human has no account, they sign up on the web. You cannot create the account. Read the Hosted service section.\n" +
         "Second, after they are signed in, ask them to create an API key at " + keysUrl + " and store it as BUDGET_API_KEY. You cannot create the key.\n" +
         "Third, call GET " + api + "/me and confirm the response is 200 with a workspaceId. It also includes subscriptionStatus and writesAllowed.\n" +
         "Fourth, call GET " + api + "/billing before you change data. A 402 means writes are blocked until the owner opens the Billing page.\n" +
-        "Fifth, prompt the user to sign in to and connect their financial accounts in your financial connector (for example, Plaid in Grok Bot). Do not ask them to link a bank inside this app. Then set up the daily bank-sync cycle: push balances, ingest transactions, match them, then read the overdraft forecast.\n" +
-        "Sixth, keep watching connected accounts. If you start seeing recurring or repeated payments to a credit card that is not tracked yet, tell the user to add it: connect it in the financial connector and add it here. Coach a regularly used card paid by statement onto a CreditCard with a dynamic auto-payment (useDynamicAmount true, dynamicAmountType StatementBalance or CurrentBalance). If a card is carrying a large balance and they only make minimum payments, coach them to stop putting new charges on it and pay it down faster with a larger fixed transfer into the card, or as a Loan if they will stop using it as a card.\n" +
+        "Fifth, if you can build a custom connector, fetch GET " + api + "/docs and GET " + api + "/openapi.json with no key, then send the user's key as the X-API-Key header. Ask for the key through your secure credential prompt. Never ask them to paste it into chat.\n" +
+        "Sixth, prompt the user to sign in to and connect their financial accounts in your AI assistant's financial connector, such as Plaid. Do not ask them to link a bank inside this app. If you have no bank connector, the user can enter balances in Serelium or share a statement so you can update balances. Then set up the daily bank-sync cycle: push balances, ingest transactions, match them, then read the overdraft forecast.\n" +
+        "Seventh, keep watching connected accounts. If you start seeing recurring or repeated payments to a credit card that is not tracked yet, tell the user to add it: connect it in the financial connector and add it here. Coach a regularly used card paid by statement onto a CreditCard with a dynamic auto-payment (useDynamicAmount true, dynamicAmountType StatementBalance or CurrentBalance). If a card is carrying a large balance and they only make minimum payments, coach them to stop putting new charges on it and pay it down faster with a larger fixed transfer into the card, or as a Loan if they will stop using it as a card.\n" +
         "One rule: confirm with the user before changing amounts or creating accounts.\n" +
         "Loans: confirm the numbers with the user before you create one, and do not keep the same payment as an expense.\n" +
         "Detail lives in the Hosted service, App, Auth, API reference, Financial connections, Daily routine, Rules of engagement, and Quick start sections.\n" +
@@ -202,7 +204,7 @@ public static class OnboardingDocumentBuilder
 
     private static string Versioning(string api) =>
         "X-Serelium-Docs-Version is global across the entire app, not per-endpoint. It bumps whenever new APIs or recommended workflows ship. " +
-        "Every /api/v1 response also includes X-Serelium-App-Version and X-Serelium-Docs-Url (the path to GET " + api + "/docs, with PathBase when the public site uses a prefix). " +
+        "Every /api/v1 response also includes X-Serelium-App-Version and X-Serelium-Docs-Url (the path to GET " + api + "/docs). " +
         "Save the last docsVersion you read. Whenever any /api/v1 response returns a different X-Serelium-Docs-Version, re-fetch GET " + api + "/docs and check changelog for new APIs and updated workflows. " +
         "GET " + api + "/onboarding returns the same document for agents that already call that URL. " +
         "You may also send X-Serelium-Known-Docs-Version with the version you last saved. If it does not match, the response adds X-Serelium-Docs-Update-Available: true and a one-line X-Serelium-Docs-Notice. " +
@@ -296,11 +298,11 @@ public static class OnboardingDocumentBuilder
 
     private static OnboardingAuthSection Auth(string api, string keysUrl) => new()
     {
-        Header = "Send X-Api-Key: <key> or Authorization: Bearer <key>. There is no other credential. Cookie login is not accepted on /api.",
+        Header = "Send X-API-Key: <key> or Authorization: Bearer <key>. Header names are case-insensitive. There is no other credential. Cookie login is not accepted on /api. GET " + api + "/docs and GET " + api + "/openapi.json need no key, so an assistant can build a custom connector from them.",
         Scope = "Each key belongs to exactly one workspace. It acts as that workspace's current owner (isWorkspaceOwner true, isSystemAdmin false). Only a system admin, or that workspace's owner, can create or revoke a key, and only while signed in to the web UI. POST " + api + "/api-keys and DELETE " + api + "/api-keys/{id} always return 403, including for an unknown id. GET " + api + "/api-keys lists this workspace only and never returns plaintext.",
         CreateKey =
         [
-            "Tell the user to sign in to the budget app in a browser. You cannot create the key for them.",
+            "Tell the user to sign in to Serelium in a browser. You cannot create the key for them.",
             "Open " + keysUrl + ". The side navigation link is \"" + ApiKeyPageCopy.PageTitle + "\" with a key icon. Every signed-in user can open the page. The route is " + ApiKeyPageCopy.Route + ".",
             "Who can create a key: a system admin, or the owner of that workspace. Anyone else sees \"" + ApiKeyPageCopy.MembersCannotManage + "\" and no form. A member's key list is empty.",
             "An owner has no workspace picker and can create keys only for their own workspace. A system admin sees a \"" + ApiKeyPageCopy.WorkspaceLabel + "\" dropdown and may create a key for any workspace, including one they do not own. The key stays on the workspace chosen here.",
@@ -310,15 +312,15 @@ public static class OnboardingDocumentBuilder
             "The user stores the key in an environment variable or a secret store, for example BUDGET_API_KEY. They must not paste it into chat, logs, tickets, or source. You must not print it or write it to a log.",
             "To revoke, the same person opens the page and clicks \"" + ApiKeyPageCopy.RevokeButton + "\" on an active row. Revoked keys show a Revoked badge and then return 401. There is no undo."
         ],
-        Verify = "curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" " + api + "/me   A usable key returns 200 with workspaceId. A missing, unknown, or revoked key returns 401. This onboarding URL does not: an unusable key is ignored and the body has no connection object."
+        Verify = "curl -s -H \"X-API-Key: $BUDGET_API_KEY\" " + api + "/me   A usable key returns 200 with workspaceId. A missing, unknown, or revoked key returns 401. This onboarding URL does not: an unusable key is ignored and the body has no connection object."
     };
 
     private static OnboardingFinancialConnections Money(string api) => new()
     {
-        Overview = "You keep the budget current. Prompt the user to sign in to and connect their financial accounts inside your financial connector (for example, Plaid in Grok Bot). Do not ask the user to link a bank inside this app. After they connect, list the provider accounts, propose a mapping from each provider account id to an app account id, and store that mapping in a durable file on your side (for example accounts.map.json). Create a missing app account only after the user confirms the name, type, and which balance field it uses. Keep up with newly connected and still-untracked accounts during setup, the daily sync, and spend review. If you start seeing recurring or repeated transfer or payment outflows to a credit card that is not tracked or connected yet, tell the user to add it: connect it in the financial connector and add it here. Coach card setup: a regularly used card paid by statement balance is a CreditCard with a dynamic auto-payment transfer (useDynamicAmount true, dynamicAmountType StatementBalance or CurrentBalance). A card carrying a large balance on minimum payments is a payoff: coach the user to stop putting new charges on it, then either keep it as a CreditCard with a larger fixed paydown transfer (each occurrence pays at most the remaining debt and stops at $0) or, if they will stop using it as a card, model the remaining debt as a Loan with a larger monthlyPayment. Confirm with the user before creating the account, transfer, or loan. Do not keep both a card paydown and a loan for the same debt.",
+        Overview = "You keep the budget current. Prompt the user to sign in to and connect their financial accounts inside your AI assistant's financial connector, such as Plaid. Do not ask the user to link a bank inside this app. If you have no bank connector, the user can enter balances in Serelium or share a statement so you can PUT the balances. After they connect, list the provider accounts, propose a mapping from each provider account id to an app account id, and store that mapping in a durable file on your side (for example accounts.map.json). Create a missing app account only after the user confirms the name, type, and which balance field it uses. Keep up with newly connected and still-untracked accounts during setup, the daily sync, and spend review. If you start seeing recurring or repeated transfer or payment outflows to a credit card that is not tracked or connected yet, tell the user to add it: connect it in the financial connector and add it here. Coach card setup: a regularly used card paid by statement balance is a CreditCard with a dynamic auto-payment transfer (useDynamicAmount true, dynamicAmountType StatementBalance or CurrentBalance). A card carrying a large balance on minimum payments is a payoff: coach the user to stop putting new charges on it, then either keep it as a CreditCard with a larger fixed paydown transfer (each occurrence pays at most the remaining debt and stops at $0) or, if they will stop using it as a card, model the remaining debt as a Loan with a larger monthlyPayment. Confirm with the user before creating the account, transfer, or loan. Do not keep both a card paydown and a loan for the same debt.",
         Setup =
         [
-            "Prompt the user to sign in to and connect their financial accounts in your financial connector (for example, Plaid in Grok Bot). Do this before you list provider accounts. Do not ask them to link a bank inside this app.",
+            "Prompt the user to sign in to and connect their financial accounts in your AI assistant's financial connector, such as Plaid. Do this before you list provider accounts. Do not ask them to link a bank inside this app. If you have no bank connector, skip the connector steps: the user enters balances, or shares a statement, and you update balances from that.",
             "GET " + api + "/accounts and read id, name, and type.",
             "List provider accounts from your connector (provider account id, name, mask, type, current balance).",
             "Propose the mapping to the user in plain language. Do not guess a match you did not show them.",
@@ -329,7 +331,7 @@ public static class OnboardingDocumentBuilder
         ],
         DailyCycle =
         [
-            "If the financial connector is not signed in, or a previously connected account is missing, prompt the user to sign in and reconnect (for example, Plaid in Grok Bot). Do not ask them to link a bank inside this app.",
+            "If the financial connector is not signed in, or a previously connected account is missing, prompt the user to sign in and reconnect (such as Plaid). Do not ask them to link a bank inside this app.",
             "PUT " + api + "/accounts/{id}/balance. Checking and savings: {\"balance\": <cash>}. Credit card: {\"currentBalance\": <debt>} and nothing else. Loan from a bank feed: {\"payoffBalance\": <principal plus accrued>, \"asOf\": \"YYYY-MM-DD\"}. Never send loanBalance for that sync. loanBalance is principal only and clears the stored accrued interest. Do not send statementBalance.",
             "POST " + api + "/bank-transactions/ingest with posted and pending rows, at most 1000 per call. Same providerTxnId updates the row. App sign: negative = money out. If your provider reports positive = outflow, send amount = -providerAmount. Set accountId from your mapping. Pending rows are kept and are not matched.",
             "POST " + api + "/bank-transactions/match?dryRun=true first. Read the result to the user when anything would change an amount or check off a bill. Then call it again with dryRun=false. Default window is UTC today-10 through today. Do not exceed 120 days. Do not send X-Budget-Plan.",
@@ -344,7 +346,7 @@ public static class OnboardingDocumentBuilder
     private static IReadOnlyList<string> Daily(string api) =>
     [
         "Read your saved provider-account mapping. If it is missing, stop and run setup. Do not create accounts on a hunch.",
-        "If the financial connector is not signed in, prompt the user to sign in and connect their accounts there (for example, Plaid in Grok Bot). Do not ask them to link a bank inside this app.",
+        "If the financial connector is not signed in, prompt the user to sign in and connect their accounts there (such as Plaid). Do not ask them to link a bank inside this app.",
         "Pull fresh balances and transactions from the connector you already use.",
         "PUT " + api + "/accounts/{id}/balance for each mapped account. Cash: balance. Card: currentBalance. Loan: payoffBalance (a provider loan balance includes accrued interest). Never loanBalance for that sync, and never statementBalance.",
         "POST " + api + "/bank-transactions/ingest. Negative amount = money out. Negate provider amounts that report positive = outflow. Include pending. Reuse providerTxnId so the call is idempotent.",
@@ -360,7 +362,7 @@ public static class OnboardingDocumentBuilder
     private static IReadOnlyList<string> Rules(string api) =>
     [
         "Always submit a feedback message with POST " + api + "/feedback whenever something goes wrong or you find a bug, including unexpected errors, failed calls, wrong or conflicting numbers, and broken app behavior, even if you worked around it. Use type Bug and source Agent. Also file user complaints and feature ideas. source is User when they raised it and Agent when you did. Leave out API keys, passwords, full account numbers, full card numbers, and SSNs.",
-        "Prompt the user to sign in to and connect their financial accounts in your financial connector (for example, Plaid in Grok Bot). Do not ask them to link a bank inside this app. Keep watching connected accounts. If recurring or repeated payments go to a credit card that is not tracked yet, tell the user to add it.",
+        "Prompt the user to sign in to and connect their financial accounts in your AI assistant's financial connector (such as Plaid). Do not ask them to link a bank inside this app. Keep watching connected accounts. If recurring or repeated payments go to a credit card that is not tracked yet, tell the user to add it.",
         "Confirm with the user before you change an amount, create an account, create an expense from spend review, apply a plan, or delete anything.",
         "Before you create a loan, or turn an expense into a loan, confirm the principal, accrued interest, APR, interest method, payment, payment day, paying account, original amount, start date, first payment date, and maturity date. After the loan exists with a paymentAccountId, deactivate or end the old expense only after the user says yes, so the payment is not counted twice. Sync a bank-feed loan balance with payoffBalance, never loanBalance, and watch BalanceDrift on the principal.",
         "Apply account and bill corrections only after the user says yes.",
@@ -377,19 +379,19 @@ public static class OnboardingDocumentBuilder
     private static IReadOnlyList<string> Quick(string api, string keysUrl) =>
     [
         "Ask the user to create a key at " + keysUrl + ". They sign in, open API Keys, fill Name under New key, and click Create key. They store the one-time value as BUDGET_API_KEY.",
-        "Verify the key: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" " + api + "/me",
-        "Prompt the user to sign in to and connect their financial accounts in your financial connector (for example, Plaid in Grok Bot). Do not ask them to link a bank inside this app.",
-        "List accounts: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" " + api + "/accounts",
-        "List expenses: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" " + api + "/expenses",
+        "Verify the key: curl -s -H \"X-API-Key: $BUDGET_API_KEY\" " + api + "/me",
+        "Prompt the user to sign in to and connect their financial accounts in your AI assistant's financial connector (such as Plaid). Do not ask them to link a bank inside this app.",
+        "List accounts: curl -s -H \"X-API-Key: $BUDGET_API_KEY\" " + api + "/accounts",
+        "List expenses: curl -s -H \"X-API-Key: $BUDGET_API_KEY\" " + api + "/expenses",
         "Propose a provider-account mapping. Create missing accounts only after the user confirms. If you later see payments to a credit card that is not tracked yet, tell the user to add it.",
-        "First balance sync: curl -s -X PUT -H \"X-Api-Key: $BUDGET_API_KEY\" -H \"Content-Type: application/json\" -d \"{\\\"balance\\\":1200}\" " + api + "/accounts/ACCOUNT_ID/balance",
-        "Card debt uses currentBalance, not balance and not statementBalance: curl -s -X PUT -H \"X-Api-Key: $BUDGET_API_KEY\" -H \"Content-Type: application/json\" -d \"{\\\"currentBalance\\\":400}\" " + api + "/accounts/CARD_ID/balance",
-        "Ingest one posted charge (negative = money out): curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" -H \"Content-Type: application/json\" -d \"{\\\"transactions\\\":[{\\\"providerTxnId\\\":\\\"prov-1\\\",\\\"providerAccountId\\\":\\\"prov-acct\\\",\\\"accountId\\\":ACCOUNT_ID,\\\"date\\\":\\\"2026-12-14\\\",\\\"amount\\\":-45.10,\\\"name\\\":\\\"GROCER\\\",\\\"pending\\\":false}]}\" " + api + "/bank-transactions/ingest",
-        "Dry-run match, then apply: curl -s -X POST -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/bank-transactions/match?dryRun=true\"",
-        "Review proposals: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/matches?status=Proposed\"",
-        "Forecast: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/forecast/overdrafts?daysAhead=180&atRiskOnly=true\"",
-        "Spend review: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/spend-review?days=90\"",
-        "Category audit: curl -s -H \"X-Api-Key: $BUDGET_API_KEY\" \"" + api + "/bank-transactions/categories\"",
+        "First balance sync: curl -s -X PUT -H \"X-API-Key: $BUDGET_API_KEY\" -H \"Content-Type: application/json\" -d \"{\\\"balance\\\":1200}\" " + api + "/accounts/ACCOUNT_ID/balance",
+        "Card debt uses currentBalance, not balance and not statementBalance: curl -s -X PUT -H \"X-API-Key: $BUDGET_API_KEY\" -H \"Content-Type: application/json\" -d \"{\\\"currentBalance\\\":400}\" " + api + "/accounts/CARD_ID/balance",
+        "Ingest one posted charge (negative = money out): curl -s -H \"X-API-Key: $BUDGET_API_KEY\" -H \"Content-Type: application/json\" -d \"{\\\"transactions\\\":[{\\\"providerTxnId\\\":\\\"prov-1\\\",\\\"providerAccountId\\\":\\\"prov-acct\\\",\\\"accountId\\\":ACCOUNT_ID,\\\"date\\\":\\\"2026-12-14\\\",\\\"amount\\\":-45.10,\\\"name\\\":\\\"GROCER\\\",\\\"pending\\\":false}]}\" " + api + "/bank-transactions/ingest",
+        "Dry-run match, then apply: curl -s -X POST -H \"X-API-Key: $BUDGET_API_KEY\" \"" + api + "/bank-transactions/match?dryRun=true\"",
+        "Review proposals: curl -s -H \"X-API-Key: $BUDGET_API_KEY\" \"" + api + "/matches?status=Proposed\"",
+        "Forecast: curl -s -H \"X-API-Key: $BUDGET_API_KEY\" \"" + api + "/forecast/overdrafts?daysAhead=180&atRiskOnly=true\"",
+        "Spend review: curl -s -H \"X-API-Key: $BUDGET_API_KEY\" \"" + api + "/spend-review?days=90\"",
+        "Category audit: curl -s -H \"X-API-Key: $BUDGET_API_KEY\" \"" + api + "/bank-transactions/categories\"",
         "First daily run is complete when balances are written, ingest has been called, match has run for real, proposals are confirmed or rejected, and any at-risk account has been told to the user.",
         "Always submit a feedback message when something goes wrong or you find a bug: tell the user you are filing it and POST " + api + "/feedback with type Bug, source Agent, title, description, an appropriate severity, and context with the endpoint, HTTP status, and reproduction details. Also file complaints and feature ideas. Leave out secrets and full account, card, or SSN numbers. Check later with GET " + api + "/feedback."
     ];

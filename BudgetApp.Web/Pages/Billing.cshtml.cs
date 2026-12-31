@@ -24,6 +24,7 @@ public class BillingModel : PageModel
     public BillingPage? Billing { get; private set; }
     public string? Error { get; private set; }
     public string? Message { get; private set; }
+    public bool FreeBilling => _options.Value.FreeBilling;
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {

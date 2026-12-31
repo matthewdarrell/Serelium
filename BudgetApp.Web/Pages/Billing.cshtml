@@ -8,7 +8,7 @@
     ViewData["BackLabel"] = "← Back to Dashboard";
 }
 <h1>Billing</h1>
-<p class="sr-app-subtitle">Your workspace plan, trial, and payment access.</p>
+<p class="sr-app-subtitle">@(Model.FreeBilling ? "This workspace has complimentary access. No card is required." : "Your workspace plan, trial, and payment access.")</p>
 <div class="card sr-card-lg">
     <div class="card-body p-4">
         @if (!string.IsNullOrEmpty(Model.Error))
@@ -43,7 +43,11 @@
                 <dt class="col-sm-5">Access</dt>
                 <dd class="col-sm-7">@(Model.Billing.WritesAllowed ? "Full read & write access" : "Read-only access")</dd>
             </dl>
-            @if (Model.Billing.CanManageBilling)
+            @if (Model.FreeBilling)
+            {
+                <p class="text-secondary mb-0">Complimentary access is on. You can use the budget and connect an AI assistant without entering a card.</p>
+            }
+            else if (Model.Billing.CanManageBilling)
             {
                 <form method="post" asp-page-handler="Checkout" class="mb-2">
                     <button type="submit" class="btn btn-primary">Start checkout</button>

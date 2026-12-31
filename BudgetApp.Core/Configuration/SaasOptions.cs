@@ -43,6 +43,42 @@ public class SaasOptions
     public SaasRateLimitOptions RateLimits { get; set; } = new();
 
     public SaasStripeOptions Stripe { get; set; } = new();
+
+    public SaasBillingOptions Billing { get; set; } = new();
+
+    /// <summary>
+    /// When set, web signup requires this invite code. Empty leaves signup open
+    /// to anyone who can reach the site.
+    /// </summary>
+    public string SignupInviteCode { get; set; } = "";
+
+    /// <summary>
+    /// When true, a new signup is marked verified immediately and can sign in
+    /// without opening an email link. Use this when no mail sender is configured.
+    /// </summary>
+    public bool SkipEmailVerification { get; set; }
+
+    public bool InviteRequired => !string.IsNullOrWhiteSpace(SignupInviteCode);
+
+    public bool FreeBilling =>
+        string.Equals(Billing?.Mode?.Trim(), SaasBillingOptions.FreeMode, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Invite-gated signup auto-verifies so a family invite works even when mail
+    /// is not configured. The skip flag does the same for every signup.
+    /// </summary>
+    public bool AutoVerifySignup => SkipEmailVerification || InviteRequired;
+}
+
+/// <summary>
+/// <see cref="Mode"/> <c>Free</c> comps every workspace: writes stay on and the
+/// Billing page does not ask for a card. Any other value keeps the trial and Stripe path.
+/// </summary>
+public class SaasBillingOptions
+{
+    public const string FreeMode = "Free";
+
+    public string Mode { get; set; } = "";
 }
 
 /// <summary>

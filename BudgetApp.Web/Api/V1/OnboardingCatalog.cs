@@ -108,7 +108,7 @@ public static class OnboardingCatalog
                 "200 JSON, or 200 text/markdown; charset=utf-8. Unknown format is 400. Never 401. A valid key adds connection { keyValid, workspaceId, workspaceName } only. Body includes docsVersion, appVersion, versioning, and changelog (newest first).",
                 "none"),
             R("GET", "/onboarding",
-                "Alias of GET /api/v1/docs. Same JSON and Markdown negotiation and optional X-Api-Key behavior. Kept so existing agents never break.",
+                "Alias of GET /api/v1/docs. Same JSON and Markdown negotiation and optional X-API-Key behavior. Kept so existing agents never break.",
                 "format: json (default) or markdown. Accept: text/markdown also selects markdown. The query wins.",
                 "none",
                 "200 JSON, or 200 text/markdown; charset=utf-8. Unknown format is 400. Never 401. A valid key adds connection { keyValid, workspaceId, workspaceName } only. Body includes docsVersion, appVersion, versioning, and changelog (newest first).",

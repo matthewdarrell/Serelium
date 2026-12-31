@@ -113,7 +113,7 @@ public class ApiAuthTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var json = await response.Content.ReadAsStringAsync();
         Assert.Contains("/api/v1/expenses", json);
-        Assert.Contains("X-Api-Key", json);
+        Assert.Contains("X-API-Key", json);
     }
 
     [Fact]

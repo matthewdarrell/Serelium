@@ -12,13 +12,20 @@
 @if (!string.IsNullOrEmpty(Model.Message))
 {
     <div class="alert alert-success">@Model.Message</div>
-    <p class="sr-auth-hint">After you verify your email and sign in, open <a href="@Url.Content("~/api-keys")">API Keys</a> to connect your AI agent.</p>
+    <p class="sr-auth-hint">After you sign in, open <a href="@Url.Content("~/api-keys")">API Keys</a> to connect your AI assistant.</p>
 }
 <form method="post">
     <div class="mb-3">
         <label class="form-label" for="Email">Email</label>
         <input class="form-control" asp-for="Email" autocomplete="username" autofocus />
     </div>
+    @if (Model.InviteRequired)
+    {
+        <div class="mb-3">
+            <label class="form-label" for="InviteCode">Invite code</label>
+            <input class="form-control" asp-for="InviteCode" autocomplete="off" />
+        </div>
+    }
     <div class="mb-3">
         <label class="form-label" for="Password">Password</label>
         <div class="sr-password-field">
