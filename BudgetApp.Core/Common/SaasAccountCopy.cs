@@ -3,6 +3,9 @@ namespace BudgetApp.Core.Common;
 public static class SaasAccountCopy
 {
     public const string CheckEmailToVerify = "Check your email to verify your account.";
+    public const string AccountCreatedSignIn = "Account created. You can sign in.";
+    public const string InviteRequired = "Enter the invite code.";
+    public const string InviteInvalid = "That invite code is not valid.";
     public const string CheckEmailToReset = "Check your email for a reset link.";
     public const string CheckEmailForVerification = "Check your email for a verification link.";
     public const string InvalidEmail = "Enter a valid email address.";

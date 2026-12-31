@@ -1,10 +1,13 @@
 using System.Net.Mail;
+using System.Security.Cryptography;
+using System.Text;
 using BudgetApp.Core.Common;
 using BudgetApp.Core.Configuration;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Interfaces;
 using BudgetApp.Infrastructure.Data;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace BudgetApp.Infrastructure.Identity;
@@ -36,7 +39,8 @@ public class SaasAccountService : ISaasAccountService
         string password,
         string linkBase,
         string? ipAddress,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? inviteCode = null)
     {
         email = (email ?? string.Empty).Trim();
         if (!IsEmail(email))
@@ -44,25 +48,31 @@ public class SaasAccountService : ISaasAccountService
         if (string.IsNullOrEmpty(password))
             return SaasSignupResult.Invalid(SaasAccountCopy.PasswordRequired);
 
+        var inviteError = InviteError(inviteCode);
+        if (inviteError != null)
+            return SaasSignupResult.Invalid(inviteError);
+
         var passwordError = await PasswordErrorAsync(password);
         if (passwordError != null)
             return SaasSignupResult.Invalid(passwordError);
 
+        var autoVerify = _options.Value.AutoVerifySignup;
         var existing = await _users.FindByEmailAsync(email);
         if (existing != null)
         {
-            if (!existing.EmailConfirmed && !string.IsNullOrEmpty(existing.Email))
+            if (!existing.EmailConfirmed && !autoVerify && !string.IsNullOrEmpty(existing.Email))
                 await SendVerificationAsync(existing, linkBase, cancellationToken);
             return SaasSignupResult.Ok();
         }
 
+        var free = _options.Value.FreeBilling;
         var trialDays = _options.Value.TrialDays > 0 ? _options.Value.TrialDays : 14;
         var workspace = new Workspace
         {
             Name = WorkspaceNameFromEmail(email),
             CreatedDate = DateTime.UtcNow,
-            SubscriptionStatus = SubscriptionStatuses.Trialing,
-            TrialEndsAt = DateTime.UtcNow.AddDays(trialDays),
+            SubscriptionStatus = free ? SubscriptionStatuses.Active : SubscriptionStatuses.Trialing,
+            TrialEndsAt = free ? null : DateTime.UtcNow.AddDays(trialDays),
             PlanCode = SubscriptionStatuses.HouseholdPlan
         };
         _db.Workspaces.Add(workspace);
@@ -72,7 +82,7 @@ public class SaasAccountService : ISaasAccountService
         {
             UserName = email,
             Email = email,
-            EmailConfirmed = false,
+            EmailConfirmed = autoVerify,
             WorkspaceId = workspace.Id,
             IsSystemAdmin = false
         };
@@ -87,6 +97,8 @@ public class SaasAccountService : ISaasAccountService
         workspace.OwnerUserId = user.Id;
         await _db.SaveChangesAsync(cancellationToken);
 
+        await SeedCategoriesAsync(workspace.Id, cancellationToken);
+
         await _audit.WriteAsync(new AuditEntry
         {
             EventType = AuditEventTypes.Signup,
@@ -96,7 +108,8 @@ public class SaasAccountService : ISaasAccountService
             IpAddress = ipAddress
         }, cancellationToken);
 
-        await SendVerificationAsync(user, linkBase, cancellationToken);
+        if (!autoVerify)
+            await SendVerificationAsync(user, linkBase, cancellationToken);
         return SaasSignupResult.Ok();
     }
 
@@ -156,8 +169,8 @@ public class SaasAccountService : ISaasAccountService
         var link = ResetLink(linkBase, user.Id, token);
         await _email.SendAsync(
             user.Email,
-            "Reset your Budget Manager password",
-            "Reset your Budget Manager password.\n\n" + link + "\n\nThis link expires in 24 hours. If you did not ask for this, ignore this message.\n",
+            "Reset your Serelium password",
+            "Reset your Serelium password.\n\n" + link + "\n\nThis link expires in 24 hours. If you did not ask for this, ignore this message.\n",
             cancellationToken);
 
         await _audit.WriteAsync(new AuditEntry
@@ -224,8 +237,8 @@ public class SaasAccountService : ISaasAccountService
         var link = VerificationLink(linkBase, user.Id, token);
         await _email.SendAsync(
             user.Email!,
-            "Verify your Budget Manager email",
-            "Confirm your email for Budget Manager.\n\n" + link + "\n\nThis link expires in 24 hours. If you did not sign up, ignore this message.\n",
+            "Verify your Serelium email",
+            "Confirm your email for Serelium.\n\n" + link + "\n\nThis link expires in 24 hours. If you did not sign up, ignore this message.\n",
             cancellationToken);
     }
 
@@ -258,4 +271,30 @@ public class SaasAccountService : ISaasAccountService
     }
 
     private static string TrimBase(string linkBase) => (linkBase ?? string.Empty).TrimEnd('/');
+
+    private string? InviteError(string? inviteCode)
+    {
+        var expected = _options.Value.SignupInviteCode?.Trim() ?? "";
+        if (expected.Length == 0)
+            return null;
+        if (string.IsNullOrWhiteSpace(inviteCode))
+            return SaasAccountCopy.InviteRequired;
+        return InviteMatches(expected, inviteCode.Trim()) ? null : SaasAccountCopy.InviteInvalid;
+    }
+
+    private static bool InviteMatches(string expected, string provided)
+    {
+        var left = SHA256.HashData(Encoding.UTF8.GetBytes(expected));
+        var right = SHA256.HashData(Encoding.UTF8.GetBytes(provided));
+        return CryptographicOperations.FixedTimeEquals(left, right);
+    }
+
+    private async Task SeedCategoriesAsync(int workspaceId, CancellationToken cancellationToken)
+    {
+        if (await _db.Categories.IgnoreQueryFilters().AnyAsync(category => category.WorkspaceId == workspaceId, cancellationToken))
+            return;
+
+        _db.Categories.AddRange(DefaultWorkspaceCategories.Create(workspaceId, DateTime.UtcNow));
+        await _db.SaveChangesAsync(cancellationToken);
+    }
 }

@@ -18,7 +18,8 @@ public class Repository<T> : IRepository<T> where T : class
 
     public virtual async Task<T?> GetByIdAsync(int id)
     {
-        return await _dbSet.FindAsync(id);
+        // FindAsync ignores global query filters, so a cross-workspace id would leak.
+        return await _dbSet.FirstOrDefaultAsync(BuildIdPredicate(id));
     }
 
     public virtual async Task<IEnumerable<T>> GetAllAsync()
@@ -33,7 +34,17 @@ public class Repository<T> : IRepository<T> where T : class
 
     public virtual async Task<IEnumerable<T>> FindUnfilteredAsync(Expression<Func<T, bool>> predicate)
     {
-        return await _dbSet.IgnoreQueryFilters().Where(predicate).ToListAsync();
+        // Plan filters are ignored so overlay code can see real + plan rows.
+        // Workspace filters stay on: IgnoreQueryFilters would otherwise return every tenant.
+        IQueryable<T> query = _dbSet.IgnoreQueryFilters().Where(predicate);
+        if (typeof(IWorkspaceScoped).IsAssignableFrom(typeof(T)))
+        {
+            if (_context.CurrentWorkspaceId is not int workspaceId)
+                return [];
+            query = query.Where(entity => EF.Property<int>(entity, "WorkspaceId") == workspaceId);
+        }
+
+        return await query.ToListAsync();
     }
 
     public virtual async Task<T?> FirstOrDefaultAsync(Expression<Func<T, bool>> predicate)

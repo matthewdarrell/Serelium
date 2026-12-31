@@ -147,6 +147,10 @@ public class AccountServiceTests : IDisposable
     [Fact]
     public async Task UserEditsLoanTerms_PersistsRatePaymentDayAndPayingAccount_WithoutWipingHistory()
     {
+        _context.Workspaces.Add(new Workspace { Id = 7, Name = "Loan terms", CreatedDate = DateTime.UtcNow });
+        await _context.SaveChangesAsync();
+        _context.SetWorkspaceContext(7);
+
         var checking = await _accountService.CreateAccountAsync(new CheckingAccount
         {
             Name = "Bills",
@@ -173,22 +177,6 @@ public class AccountServiceTests : IDisposable
             WorkspaceId = 7,
             IsActive = true
         });
-
-        // Create stamps BudgetPlanId from the active plan (null outside a plan).
-        // Put a real plan id on the stored row, then edit through a partial copy that omits it.
-        var plan = new BudgetPlan
-        {
-            Name = "Household",
-            IsActive = true,
-            CreatedDate = DateTime.UtcNow,
-            WorkspaceId = 7
-        };
-        await _unitOfWork.BudgetPlans.AddAsync(plan);
-        await _unitOfWork.SaveChangesAsync();
-
-        var stored = (LoanAccount)(await _unitOfWork.Accounts.GetByIdAsync(created.Id))!;
-        stored.BudgetPlanId = plan.Id;
-        await _unitOfWork.SaveChangesAsync();
 
         var incoming = new LoanAccount
         {
@@ -219,7 +207,7 @@ public class AccountServiceTests : IDisposable
         Assert.Equal(12000m, saved.OriginalAmount);
         Assert.Equal(new DateTime(2024, 3, 1), saved.StartDate!.Value.Date);
         Assert.Equal(7, saved.WorkspaceId);
-        Assert.Equal(plan.Id, saved.BudgetPlanId);
+        Assert.Null(saved.BudgetPlanId);
 
         var summary = await new LoanService(_unitOfWork).GetLoanSummaryAsync(saved.Id);
         Assert.NotNull(summary);

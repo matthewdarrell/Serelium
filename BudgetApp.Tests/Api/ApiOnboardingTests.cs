@@ -144,13 +144,14 @@ public class ApiOnboardingTests
 
         Assert.Equal("startHere", root.EnumerateObject().First().Name);
         var lines = root.GetProperty("startHere").GetString()!.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        Assert.InRange(lines.Length, 6, 10);
+        Assert.InRange(lines.Length, 6, 14);
         var start = root.GetProperty("startHere").GetString()!;
         Assert.Contains("/api-keys", start);
         Assert.Contains("/me", start);
         Assert.Contains("bank-sync", start);
         Assert.Contains("financial connector", start);
-        Assert.Contains("Plaid in Grok Bot", start);
+        Assert.Contains("such as Plaid", start);
+        Assert.DoesNotContain("Grok Bot", start);
         Assert.Contains("Do not ask them to link a bank inside this app", start);
         Assert.Contains("credit card that is not tracked yet", start);
         Assert.Contains("useDynamicAmount true", start);
@@ -229,7 +230,7 @@ public class ApiOnboardingTests
 
         var markdown = await client.GetStringAsync("/api/v1/onboarding?format=markdown");
         var headings = markdown.Replace("\r\n", "\n").Split('\n').Where(line => line.StartsWith('#')).ToList();
-        Assert.Equal("# Budget app agent onboarding", headings[0]);
+        Assert.Equal("# Serelium agent onboarding", headings[0]);
         Assert.Equal("## Start here", headings[1]);
         Assert.Equal("## Docs version", headings[2]);
         Assert.Contains("## Why use this app", headings);
@@ -243,7 +244,8 @@ public class ApiOnboardingTests
         Assert.Contains("whenever something goes wrong or you find a bug", markdown);
         Assert.Contains("even if you worked around it", markdown);
         Assert.Contains("financial connector", markdown);
-        Assert.Contains("Plaid in Grok Bot", markdown);
+        Assert.Contains("such as Plaid", markdown);
+        Assert.DoesNotContain("Grok Bot", markdown);
     }
 
     [Fact]
@@ -267,7 +269,8 @@ public class ApiOnboardingTests
             foreach (var text in new[] { start, overview, setup, daily, quick })
             {
                 Assert.Contains("financial connector", text);
-                Assert.Contains("Plaid in Grok Bot", text);
+                Assert.Contains("such as Plaid", text);
+                Assert.DoesNotContain("Grok Bot", text);
             }
 
             Assert.Contains("Do not ask the user to link a bank inside this app", overview);
@@ -288,7 +291,8 @@ public class ApiOnboardingTests
 
             var markdown = await client.GetStringAsync(path + "?format=markdown");
             Assert.Contains("financial connector", markdown);
-            Assert.Contains("Plaid in Grok Bot", markdown);
+            Assert.Contains("such as Plaid", markdown);
+        Assert.DoesNotContain("Grok Bot", markdown);
             Assert.Contains("Do not ask the user to link a bank inside this app", markdown);
             Assert.Contains("credit card that is not tracked", markdown);
             Assert.Contains("useDynamicAmount true", markdown);

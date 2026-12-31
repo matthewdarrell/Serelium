@@ -239,7 +239,8 @@ public class SaasAccountFlowTests
 
         var terms = await https.GetAsync("/terms");
         var privacy = await https.GetAsync("/privacy");
-        Assert.Contains("DRAFT for Matthew's review.", await terms.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Contains("DRAFT.", await terms.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Matthew", await terms.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.Contains("not legal advice", await privacy.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
     }
 

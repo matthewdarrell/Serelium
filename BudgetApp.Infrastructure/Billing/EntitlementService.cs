@@ -35,7 +35,7 @@ public sealed class EntitlementService : IEntitlementService
             return new BillingAccess(false, true, SubscriptionStatuses.None, null, null, null, SubscriptionStatuses.HouseholdPlan);
         }
 
-        if (_workspace.IsSystemAdmin)
+        if (_workspace.IsSystemAdmin || options.FreeBilling)
         {
             return await AccessForWorkspaceAsync(allowedOverride: true, cancellationToken);
         }

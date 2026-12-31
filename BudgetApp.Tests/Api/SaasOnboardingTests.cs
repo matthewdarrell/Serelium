@@ -23,14 +23,15 @@ public class SaasOnboardingTests
         var markdown = await client.GetStringAsync("/api/v1/onboarding?format=markdown");
         using var json = JsonDocument.Parse(body);
         Assert.False(json.RootElement.TryGetProperty("hosted", out _));
-        Assert.Equal("https://localhost", json.RootElement.GetProperty("baseUrl").GetString());
+        Assert.Equal("https://app.example.com", json.RootElement.GetProperty("baseUrl").GetString());
         Assert.DoesNotContain("/signup", body);
         Assert.DoesNotContain("subscriptionStatus", body);
         Assert.DoesNotContain("## Hosted service", markdown);
         Assert.Contains("ask the user to create an API key", json.RootElement.GetProperty("startHere").GetString());
         Assert.Contains("Always submit a feedback message", json.RootElement.GetProperty("startHere").GetString());
         Assert.Contains("financial connector", json.RootElement.GetProperty("startHere").GetString());
-        Assert.Contains("Plaid in Grok Bot", json.RootElement.GetProperty("financialConnections").GetProperty("overview").GetString());
+        Assert.Contains("such as Plaid", json.RootElement.GetProperty("financialConnections").GetProperty("overview").GetString());
+        Assert.DoesNotContain("Grok Bot", body);
     }
 
     [Fact]
@@ -72,11 +73,11 @@ public class SaasOnboardingTests
             "read-only until billing is active",
             "export",
             "403",
-            "X-Api-Key",
+            "X-API-Key",
             "Authorization: Bearer",
             "BUDGET_API_KEY",
             "financial connector",
-            "Plaid in Grok Bot",
+            "such as Plaid",
             "Do not ask them to link a bank inside this app",
             "credit card that is not tracked",
             "useDynamicAmount true",
@@ -108,9 +109,9 @@ public class SaasOnboardingTests
         Assert.Contains("Always submit a feedback message", root.GetProperty("hosted").GetProperty("feedback").GetString());
         Assert.Contains("Always submit a feedback message", markdown);
         Assert.Contains("financial connector", root.GetProperty("startHere").GetString());
-        Assert.Contains("Plaid in Grok Bot", root.GetProperty("startHere").GetString());
+        Assert.Contains("such as Plaid", root.GetProperty("startHere").GetString());
         Assert.Contains("financial connector", root.GetProperty("hosted").GetProperty("financialConnections").GetString());
-        Assert.Contains("Plaid in Grok Bot", root.GetProperty("hosted").GetProperty("financialConnections").GetString());
+        Assert.Contains("such as Plaid", root.GetProperty("hosted").GetProperty("financialConnections").GetString());
         Assert.Contains("### Financial connections", markdown);
         Assert.Contains("credit card that is not tracked", markdown);
         Assert.Contains("### GET /api/v1/billing", markdown);

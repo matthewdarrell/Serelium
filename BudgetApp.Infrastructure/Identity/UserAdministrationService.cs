@@ -1,3 +1,4 @@
+using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Interfaces;
 using BudgetApp.Infrastructure.Data;
@@ -52,6 +53,9 @@ public class UserAdministrationService : IUserAdministrationService
 
         var workspace = new Workspace { Name = workspaceName, CreatedDate = DateTime.UtcNow };
         _db.Workspaces.Add(workspace);
+        await _db.SaveChangesAsync();
+
+        _db.Categories.AddRange(DefaultWorkspaceCategories.Create(workspace.Id, DateTime.UtcNow));
         await _db.SaveChangesAsync();
 
         await CreateUserAsync(userName, password, workspace.Id, makeOwner: true);

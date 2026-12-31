@@ -1,5 +1,7 @@
 @page "/admin/users"
+@attribute [Authorize(Policy = AppPolicies.SystemAdmin)]
 @using BudgetApp.Core.Interfaces
+@using BudgetApp.Web.Api
 @inject IUserAdministrationService Users
 @inject IWorkspaceContext Workspace
 @rendermode InteractiveServer

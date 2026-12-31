@@ -28,7 +28,8 @@ public interface ISaasAccountService
         string password,
         string linkBase,
         string? ipAddress,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? inviteCode = null);
 
     Task<SaasTokenResult> ConfirmEmailAsync(
         string userId,

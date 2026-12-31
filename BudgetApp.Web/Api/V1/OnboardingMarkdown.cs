@@ -10,7 +10,7 @@ public static class OnboardingMarkdown
     public static string Render(OnboardingDocument doc)
     {
         var sb = new StringBuilder();
-        sb.Append("# Budget app agent onboarding\n\n");
+        sb.Append("# Serelium agent onboarding\n\n");
         sb.Append("## Start here\n\n");
         sb.Append(doc.StartHere.Trim()).Append("\n\n");
         sb.Append("## Docs version\n\n");

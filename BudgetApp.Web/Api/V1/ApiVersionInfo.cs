@@ -9,7 +9,7 @@ namespace BudgetApp.Web.Api.V1;
 /// </summary>
 public static class ApiVersionInfo
 {
-    public const string DocsVersion = "2026-12-29.1";
+    public const string DocsVersion = "2026-12-30.1";
 
     public const string DocsVersionHeader = "X-Serelium-Docs-Version";
     public const string AppVersionHeader = "X-Serelium-App-Version";
@@ -23,6 +23,20 @@ public static class ApiVersionInfo
     /// <summary>Newest first. The first row is the current docs release.</summary>
     public static IReadOnlyList<DocsChangelogEntry> Changelog { get; } =
     [
+        new()
+        {
+            Version = "2026-12-30.1",
+            Date = "2026-12-30",
+            Summary = "Agent docs are written for any AI assistant. GET /api/v1/docs and GET /api/v1/openapi.json stay anonymous so an assistant can build a custom connector. Auth is the X-API-Key header. If the assistant has no bank connector, the user can enter balances or share a statement.",
+            NewEndpoints = [],
+            WorkflowChanges =
+            [
+                "Fetch GET /api/v1/docs and GET /api/v1/openapi.json with no key. Create a custom connector to Serelium and send the key as X-API-Key. Store the key in the assistant's secure credential store. Never paste it into chat.",
+                "Call GET /api/v1/me to verify the key, then follow startHere.",
+                "Prompt the user to connect accounts in the assistant's financial connector, such as Plaid. If there is no bank connector, the user can enter balances in Serelium or share a statement so the assistant can update them.",
+                "When signup is invite-gated, the human needs the invite code. Complimentary billing does not ask for a card."
+            ]
+        },
         new()
         {
             Version = "2026-12-29.1",
@@ -44,7 +58,7 @@ public static class ApiVersionInfo
             NewEndpoints = [],
             WorkflowChanges =
             [
-                "Prompt the user to sign in to and connect their financial accounts inside your financial connector (for example, Plaid in Grok Bot). Do not ask them to link a bank inside this app. startHere, financialConnections.overview, financialConnections.setup, quickStart, and hosted onboarding state this.",
+                "Prompt the user to sign in to and connect their financial accounts inside your AI assistant's financial connector (such as Plaid). Do not ask them to link a bank inside this app. startHere, financialConnections.overview, financialConnections.setup, quickStart, and hosted onboarding state this.",
                 "Keep up with connected accounts during setup, the daily sync, and spend review / transferReview. If you start seeing recurring or repeated transfer or payment outflows to a credit card that is not tracked or connected yet, tell the user to add it: connect it in the financial connector and add it here.",
                 "A regularly used card paid by statement balance is a CreditCard with a dynamic auto-payment transfer: useDynamicAmount true and dynamicAmountType StatementBalance or CurrentBalance. A card carrying a large balance on minimum payments is a payoff: coach the user to stop putting new charges on it, then either keep the CreditCard and create a larger fixed paydown transfer (each occurrence pays at most the remaining debt) or, if they will stop using it as a card, model the remaining debt as a Loan with a larger monthlyPayment. Confirm before creating the account, transfer, or loan, and do not keep both a card paydown and a loan for the same debt."
             ]

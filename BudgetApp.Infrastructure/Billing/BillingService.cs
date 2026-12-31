@@ -46,6 +46,8 @@ public sealed class BillingService : IBillingService
         CancellationToken cancellationToken = default)
     {
         var (user, workspace) = await RequireOwnerAsync(actorUserId, cancellationToken);
+        if (_options.Value.FreeBilling)
+            throw new InvalidOperationException("This workspace has complimentary access. Checkout is not used.");
         var priceId = _options.Value.Stripe?.PriceId?.Trim() ?? "";
         if (priceId.Length == 0)
             throw new InvalidOperationException("Stripe price id is not configured.");
@@ -98,15 +100,17 @@ public sealed class BillingService : IBillingService
         return (user, workspace);
     }
 
-    private static BillingPage PageFor(ApplicationUser user, Workspace workspace)
+    private BillingPage PageFor(ApplicationUser user, Workspace workspace)
     {
         var now = DateTime.UtcNow;
-        var writes = user.IsSystemAdmin || EntitlementRules.WritesAllowed(
-            workspace.SubscriptionStatus,
-            workspace.TrialEndsAt,
-            workspace.GraceUntil,
-            workspace.CurrentPeriodEnd,
-            now);
+        var writes = user.IsSystemAdmin
+            || _options.Value.FreeBilling
+            || EntitlementRules.WritesAllowed(
+                workspace.SubscriptionStatus,
+                workspace.TrialEndsAt,
+                workspace.GraceUntil,
+                workspace.CurrentPeriodEnd,
+                now);
         return new BillingPage
         {
             WorkspaceId = workspace.Id,

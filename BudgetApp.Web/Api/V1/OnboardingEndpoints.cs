@@ -65,7 +65,9 @@ public static class OnboardingEndpoints
         }
 
         var options = saasOptions.Value;
-        var baseUrl = options.Enabled ? SaasLinks.BaseUrl(http.Request, options) : BaseUrl(http.Request);
+        var baseUrl = !string.IsNullOrWhiteSpace(options.PublicBaseUrl)
+            ? options.PublicBaseUrl.TrimEnd('/')
+            : (options.Enabled ? SaasLinks.BaseUrl(http.Request, options) : BaseUrl(http.Request));
         var document = OnboardingDocumentBuilder.Build(baseUrl, connection, options.Enabled ? options : null);
         if (!markdown)
             return Results.Json(document, Json);

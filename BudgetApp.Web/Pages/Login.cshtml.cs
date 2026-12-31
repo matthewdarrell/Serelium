@@ -87,7 +87,9 @@ public class LoginModel : PageModel
             return Page();
         }
 
-        var mustVerify = !string.IsNullOrEmpty(user.Email) && !user.EmailConfirmed;
+        var mustVerify = !_options.Value.SkipEmailVerification
+            && !string.IsNullOrEmpty(user.Email)
+            && !user.EmailConfirmed;
         if (!await _users.CheckPasswordAsync(user, Password))
         {
             await _users.AccessFailedAsync(user);

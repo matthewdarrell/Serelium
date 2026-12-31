@@ -27,8 +27,13 @@ public class SignupModel : PageModel
     [BindProperty]
     public string Password { get; set; } = string.Empty;
 
+    [BindProperty]
+    public string InviteCode { get; set; } = string.Empty;
+
     public string? Error { get; set; }
     public string? Message { get; set; }
+
+    public bool InviteRequired => _options.Value.InviteRequired;
 
     public void OnGet()
     {
@@ -40,7 +45,8 @@ public class SignupModel : PageModel
             Email,
             Password,
             SaasLinks.BaseUrl(Request, _options.Value),
-            SaasLinks.ClientIp(HttpContext));
+            SaasLinks.ClientIp(HttpContext),
+            inviteCode: InviteCode);
 
         if (!string.IsNullOrEmpty(result.ValidationError))
         {
@@ -48,7 +54,9 @@ public class SignupModel : PageModel
             return Page();
         }
 
-        Message = SaasAccountCopy.CheckEmailToVerify;
+        Message = _options.Value.AutoVerifySignup
+            ? SaasAccountCopy.AccountCreatedSignIn
+            : SaasAccountCopy.CheckEmailToVerify;
         return Page();
     }
 }
