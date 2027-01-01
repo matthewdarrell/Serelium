@@ -84,6 +84,8 @@ public sealed class OnboardingLinks
     public string OpenApiAuth { get; init; } = "";
     public string Docs { get; init; } = "";
     public string ApiKeys { get; init; } = "";
+    public string Mcp { get; init; } = "";
+    public string Device { get; init; } = "";
 }
 
 public sealed class OnboardingConnection
@@ -168,7 +170,9 @@ public static class OnboardingDocumentBuilder
                 OpenApiAuth = "GET /api/v1/openapi.json is anonymous and returns 200 with no key. GET /api/v1/docs and GET /api/v1/onboarding are the other unauthenticated /api routes and return this document. " +
                               "The OpenAPI document lists operations. This docs document is the one to follow. A global security scheme in the file does not mean these URLs require a key.",
                 Docs = api + "/docs",
-                ApiKeys = keysUrl
+                ApiKeys = keysUrl,
+                Mcp = baseUrl + "/mcp",
+                Device = baseUrl + "/device"
             },
             Connection = connection
         };
@@ -177,9 +181,9 @@ public static class OnboardingDocumentBuilder
     private static string StartHereText(string api, string keysUrl) =>
         "This document is how an AI assistant learns Serelium and keeps one household's plan current.\n" +
         "Always submit a feedback message to POST " + api + "/feedback with type Bug and source Agent whenever something goes wrong or you find a bug: unexpected errors, failed calls, wrong or conflicting numbers, or any bug in the app or API. Also file user complaints and feature ideas there. Use source User when the user raised it.\n" +
-        "First, ask the user to create an API key at " + keysUrl + " and store it as BUDGET_API_KEY. You cannot create the key.\n" +
+        "First, start access yourself. POST " + api + "/oauth/device with the person's email and your name. Show them user_code and verification_uri_complete. They open that link, sign in or create an account with their own password, and approve or deny. Poll POST " + api + "/oauth/token until you receive access_token once. Store it as BUDGET_API_KEY. Never ask them to paste the key into chat. If they already have a key, they can still create one at " + keysUrl + ".\n" +
         "Second, call GET " + api + "/me and confirm the response is 200 with a workspaceId.\n" +
-        "Third, if you can build a custom connector, fetch GET " + api + "/docs and GET " + api + "/openapi.json with no key, then send the user's key as the X-API-Key header. Ask for the key through your secure credential prompt. Never ask them to paste it into chat.\n" +
+        "Third, prefer the MCP server at " + api.Replace("/api/v1", "/mcp") + " with Authorization: Bearer or X-API-Key. If you can build a custom connector instead, fetch GET " + api + "/docs and GET " + api + "/openapi.json with no key, then send the key as the X-API-Key header.\n" +
         "Fourth, prompt the user to sign in to and connect their financial accounts in your AI assistant's financial connector, such as Plaid. Do not ask them to link a bank inside this app. If you have no bank connector, the user can enter balances in Serelium or share a statement so you can update balances. Then set up the daily bank-sync cycle: push balances, ingest transactions, match them, then read the overdraft forecast.\n" +
         "Fifth, keep watching connected accounts. If you start seeing recurring or repeated payments to a credit card that is not tracked yet, tell the user to add it: connect it in the financial connector and add it here. Coach a regularly used card paid by statement onto a CreditCard with a dynamic auto-payment (useDynamicAmount true, dynamicAmountType StatementBalance or CurrentBalance). If a card is carrying a large balance and they only make minimum payments, coach them to stop putting new charges on it and pay it down faster with a larger fixed transfer into the card, or as a Loan if they will stop using it as a card.\n" +
         "One rule: confirm with the user before changing amounts or creating accounts.\n" +
@@ -190,11 +194,10 @@ public static class OnboardingDocumentBuilder
     private static string StartHereHosted(string api, string keysUrl) =>
         "This document is how an AI assistant learns the hosted Serelium service and keeps one household's plan current.\n" +
         "Always submit a feedback message to POST " + api + "/feedback with type Bug and source Agent whenever something goes wrong or you find a bug: unexpected errors, failed calls, wrong or conflicting numbers, or any bug in the app or API. Also file user complaints and feature ideas there. Use source User when the user raised it.\n" +
-        "First, if the human has no account, they sign up on the web. You cannot create the account. Read the Hosted service section.\n" +
-        "Second, after they are signed in, ask them to create an API key at " + keysUrl + " and store it as BUDGET_API_KEY. You cannot create the key.\n" +
-        "Third, call GET " + api + "/me and confirm the response is 200 with a workspaceId. It also includes subscriptionStatus and writesAllowed.\n" +
-        "Fourth, call GET " + api + "/billing before you change data. A 402 means writes are blocked until the owner opens the Billing page.\n" +
-        "Fifth, if you can build a custom connector, fetch GET " + api + "/docs and GET " + api + "/openapi.json with no key, then send the user's key as the X-API-Key header. Ask for the key through your secure credential prompt. Never ask them to paste it into chat.\n" +
+        "First, start access yourself. POST " + api + "/oauth/device with the person's email, your name, and the invite code when signup is invite-only. Show them user_code and verification_uri_complete. They open that link, create an account or sign in with their own password, see which assistant is asking, and approve or deny. Poll POST " + api + "/oauth/token. Store access_token as BUDGET_API_KEY. Never ask them to paste the key into chat. They can still sign up on the web and create a key at " + keysUrl + ".\n" +
+        "Second, call GET " + api + "/me and confirm the response is 200 with a workspaceId. It also includes subscriptionStatus and writesAllowed.\n" +
+        "Third, an agent key cannot call GET " + api + "/billing. If a write returns 402, tell the owner to open the Billing page.\n" +
+        "Fourth, prefer the MCP server at " + api.Replace("/api/v1", "/mcp") + " with Authorization: Bearer or X-API-Key. If you can build a custom connector instead, fetch GET " + api + "/docs and GET " + api + "/openapi.json with no key, then send the key as the X-API-Key header.\n" +
         "Sixth, prompt the user to sign in to and connect their financial accounts in your AI assistant's financial connector, such as Plaid. Do not ask them to link a bank inside this app. If you have no bank connector, the user can enter balances in Serelium or share a statement so you can update balances. Then set up the daily bank-sync cycle: push balances, ingest transactions, match them, then read the overdraft forecast.\n" +
         "Seventh, keep watching connected accounts. If you start seeing recurring or repeated payments to a credit card that is not tracked yet, tell the user to add it: connect it in the financial connector and add it here. Coach a regularly used card paid by statement onto a CreditCard with a dynamic auto-payment (useDynamicAmount true, dynamicAmountType StatementBalance or CurrentBalance). If a card is carrying a large balance and they only make minimum payments, coach them to stop putting new charges on it and pay it down faster with a larger fixed transfer into the card, or as a Loan if they will stop using it as a card.\n" +
         "One rule: confirm with the user before changing amounts or creating accounts.\n" +
@@ -298,11 +301,12 @@ public static class OnboardingDocumentBuilder
 
     private static OnboardingAuthSection Auth(string api, string keysUrl) => new()
     {
-        Header = "Send X-API-Key: <key> or Authorization: Bearer <key>. Header names are case-insensitive. There is no other credential. Cookie login is not accepted on /api. GET " + api + "/docs and GET " + api + "/openapi.json need no key, so an assistant can build a custom connector from them.",
-        Scope = "Each key belongs to exactly one workspace. It acts as that workspace's current owner (isWorkspaceOwner true, isSystemAdmin false). Only a system admin, or that workspace's owner, can create or revoke a key, and only while signed in to the web UI. POST " + api + "/api-keys and DELETE " + api + "/api-keys/{id} always return 403, including for an unknown id. GET " + api + "/api-keys lists this workspace only and never returns plaintext.",
+        Header = "Send X-API-Key: <key> or Authorization: Bearer <key>. Header names are case-insensitive. Cookie login is not accepted on /api. GET " + api + "/docs, GET " + api + "/openapi.json, POST " + api + "/oauth/device, and POST " + api + "/oauth/token need no key. The MCP server is at the site root plus /mcp.",
+        Scope = "Each key belongs to exactly one workspace and is never a system admin. An Owner key keeps today's full API access, including GET /api-keys and GET /billing. An Agent key can read and edit budget data and is refused on API-key and billing routes. Device approval issues an Agent key. Only a system admin, or that workspace's owner, can create or revoke a key, and only while signed in. POST " + api + "/api-keys and DELETE " + api + "/api-keys/{id} always return 403. GET " + api + "/api-keys lists this workspace only for an Owner key and never returns plaintext.",
         CreateKey =
         [
-            "Tell the user to sign in to Serelium in a browser. You cannot create the key for them.",
+            "Preferred: start the device flow yourself. POST " + api + "/oauth/device with email, agentName, and inviteCode when signup is invite-only. Show the user user_code and verification_uri_complete. They approve on that page. Poll POST " + api + "/oauth/token. Store access_token in your secure credential store. The key is returned once and never shown in the browser.",
+            "If the user prefers to create a key themselves, tell them to sign in to Serelium in a browser.",
             "Open " + keysUrl + ". The side navigation link is \"" + ApiKeyPageCopy.PageTitle + "\" with a key icon. Every signed-in user can open the page. The route is " + ApiKeyPageCopy.Route + ".",
             "Who can create a key: a system admin, or the owner of that workspace. Anyone else sees \"" + ApiKeyPageCopy.MembersCannotManage + "\" and no form. A member's key list is empty.",
             "An owner has no workspace picker and can create keys only for their own workspace. A system admin sees a \"" + ApiKeyPageCopy.WorkspaceLabel + "\" dropdown and may create a key for any workspace, including one they do not own. The key stays on the workspace chosen here.",
@@ -378,7 +382,7 @@ public static class OnboardingDocumentBuilder
 
     private static IReadOnlyList<string> Quick(string api, string keysUrl) =>
     [
-        "Ask the user to create a key at " + keysUrl + ". They sign in, open API Keys, fill Name under New key, and click Create key. They store the one-time value as BUDGET_API_KEY.",
+        "Start device approval: POST " + api + "/oauth/device with the user's email. Show user_code and verification_uri_complete. Poll POST " + api + "/oauth/token and store access_token as BUDGET_API_KEY. Or ask the user to create a key at " + keysUrl + ".",
         "Verify the key: curl -s -H \"X-API-Key: $BUDGET_API_KEY\" " + api + "/me",
         "Prompt the user to sign in to and connect their financial accounts in your AI assistant's financial connector (such as Plaid). Do not ask them to link a bank inside this app.",
         "List accounts: curl -s -H \"X-API-Key: $BUDGET_API_KEY\" " + api + "/accounts",

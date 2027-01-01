@@ -9,7 +9,7 @@ namespace BudgetApp.Web.Api.V1;
 /// </summary>
 public static class ApiVersionInfo
 {
-    public const string DocsVersion = "2026-12-30.1";
+    public const string DocsVersion = "2027-01-01.1";
 
     public const string DocsVersionHeader = "X-Serelium-Docs-Version";
     public const string AppVersionHeader = "X-Serelium-App-Version";
@@ -23,6 +23,24 @@ public static class ApiVersionInfo
     /// <summary>Newest first. The first row is the current docs release.</summary>
     public static IReadOnlyList<DocsChangelogEntry> Changelog { get; } =
     [
+        new()
+        {
+            Version = "2027-01-01.1",
+            Date = "2027-01-01",
+            Summary = "Assistants can start access themselves with a device-approval flow, receive an Agent-scoped key, and call the MCP server. Existing Owner keys keep working.",
+            NewEndpoints =
+            [
+                "POST /api/v1/oauth/device",
+                "POST /api/v1/oauth/token",
+                "MCP Streamable HTTP at /mcp"
+            ],
+            WorkflowChanges =
+            [
+                "POST /api/v1/oauth/device with the person's email, your name, and the invite code when signup is invite-only. Show user_code and verification_uri_complete. Poll POST /api/v1/oauth/token. Store access_token once. Never ask the person to paste the key into chat.",
+                "Prefer MCP at /mcp with Authorization: Bearer or X-API-Key. REST /api/v1 still works.",
+                "Agent keys can read and edit budget data. They cannot list keys or read billing. Existing keys stay Owner-scoped and keep today's access."
+            ]
+        },
         new()
         {
             Version = "2026-12-30.1",

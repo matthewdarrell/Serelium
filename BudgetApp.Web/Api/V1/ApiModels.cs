@@ -16,6 +16,7 @@ public class MeResponse
     public string? ActivePlanName { get; set; }
     public string DocsVersion { get; set; } = "";
     public string AppVersion { get; set; } = "";
+    public string KeyScope { get; set; } = "Owner";
 }
 
 /// <summary>

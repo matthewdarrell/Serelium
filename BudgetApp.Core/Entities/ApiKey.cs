@@ -35,5 +35,11 @@ public class ApiKey
     public DateTime? LastUsedAt { get; set; }
     public DateTime? RevokedAt { get; set; }
 
+    /// <summary>
+    /// <c>Owner</c> or <c>Agent</c>. Existing rows default to Owner so keys issued
+    /// before scopes keep working exactly as they do today.
+    /// </summary>
+    public string Scope { get; set; } = "Owner";
+
     public bool IsRevoked => RevokedAt != null;
 }

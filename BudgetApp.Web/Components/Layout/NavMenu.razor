@@ -74,6 +74,14 @@
                     <i class="bi @ApiKeyPageCopy.NavIconClass" aria-hidden="true"></i> @ApiKeyPageCopy.PageTitle
                 </NavLink>
             </div>
+            @if (Workspace.IsWorkspaceOwner || Workspace.IsSystemAdmin)
+            {
+                <div class="nav-item">
+                    <NavLink class="nav-link" href="audit-log" @onclick="NotifyNavigate">
+                        <i class="bi bi-journal-text" aria-hidden="true"></i> Audit log
+                    </NavLink>
+                </div>
+            }
 
             @if (Workspace.IsWorkspaceOwner || Workspace.IsSystemAdmin)
             {
