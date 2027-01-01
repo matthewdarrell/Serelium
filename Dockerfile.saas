@@ -1,7 +1,7 @@
 # Hosted SaaS image. Do not change the personal Dockerfile.
 # Multi-stage, non-root, and a health check on /healthz.
 
-FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 
 COPY BudgetApp.sln ./
