@@ -30,6 +30,7 @@
       <!-- Runtime copies to Web. Compile stays here so Web cannot call SES. Tests reference the package themselves. -->
       <PrivateAssets>compile;build;native;contentfiles;analyzers;buildtransitive</PrivateAssets>
     </PackageReference>
+    <PackageReference Include="System.Text.Json" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup>
