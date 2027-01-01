@@ -265,6 +265,7 @@ APP_DOCUMENT = {
     "database": "Host=db;Password=fake-db-not-logged",
     "admin-bootstrap": "bootstrap-fake-not-logged",
     "stripe-secret": "sk_test_fake_not_logged",
+    "data-encryption": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
 }
 
 
@@ -295,7 +296,7 @@ def test_app_secret_replaces_the_whole_document(aws, tmp_path, caplog: pytest.Lo
     stored = boto3.client("secretsmanager", region_name=REGION)
     staging_doc = json.loads(stored.get_secret_value(SecretId="budget-staging/app")["SecretString"])
     prod_doc = json.loads(stored.get_secret_value(SecretId="budget-prod/app")["SecretString"])
-    expected = {key: APP_DOCUMENT[key] for key in ("database", "stripe-secret", "stripe-webhook", "admin-bootstrap")}
+    expected = {key: APP_DOCUMENT[key] for key in ("database", "stripe-secret", "stripe-webhook", "admin-bootstrap", "data-encryption")}
     assert staging_doc == expected
     assert prod_doc == expected
 

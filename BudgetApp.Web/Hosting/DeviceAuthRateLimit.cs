@@ -38,6 +38,10 @@ public sealed class DeviceAuthRateLimiters : IDisposable
         return lease.IsAcquired;
     }
 
+    /// <summary>Lookup shares the approve window so a caller cannot probe user codes freely.</summary>
+    public Task<bool> AllowLookupAsync(string ip, CancellationToken cancellationToken) =>
+        AllowApproveAsync(ip, cancellationToken);
+
     public void Dispose()
     {
         StartByIp.Dispose();

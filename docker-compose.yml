@@ -45,7 +45,8 @@ services:
       - dataprotection:/var/budget/dataprotection-keys
     ports:
       # Direct host access (bypasses the Caddy proxy) — useful fallback/debug.
-      - "${APP_PORT}:8080"
+      # Bind to loopback so a LAN client cannot hit Kestrel and spoof forwarded headers.
+      - "127.0.0.1:${APP_PORT}:8080"
     depends_on:
       db:
         condition: service_healthy

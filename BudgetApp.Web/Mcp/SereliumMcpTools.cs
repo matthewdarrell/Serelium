@@ -27,6 +27,7 @@ public sealed class SereliumMcpTools
     private readonly IProjectionService _projections;
     private readonly ITransactionMatchService _matches;
     private readonly IFeedbackService _feedback;
+    private readonly ILoanService _loans;
     private readonly IWorkspaceContext _workspace;
 
     public SereliumMcpTools(
@@ -39,6 +40,7 @@ public sealed class SereliumMcpTools
         IProjectionService projections,
         ITransactionMatchService matches,
         IFeedbackService feedback,
+        ILoanService loans,
         IWorkspaceContext workspace)
     {
         _pipeline = pipeline;
@@ -50,6 +52,7 @@ public sealed class SereliumMcpTools
         _projections = projections;
         _matches = matches;
         _feedback = feedback;
+        _loans = loans;
         _workspace = workspace;
     }
 
@@ -231,6 +234,8 @@ public sealed class SereliumMcpTools
         };
         return _pipeline.WriteAsync(async () =>
         {
+            if (!await ItemExistsAsync(itemType, itemId))
+                return "not found";
             await _projections.SkipProjectedItemAsync(itemType, itemId, request.ToOccurrenceDate(), accountId, reason);
             return "skipped";
         }, request);
@@ -250,6 +255,8 @@ public sealed class SereliumMcpTools
         };
         return _pipeline.WriteAsync(async () =>
         {
+            if (!await ItemExistsAsync(itemType, itemId))
+                return "not found";
             DateTime? parsedOverride = null;
             if (!string.IsNullOrWhiteSpace(dateOverride))
             {
@@ -292,6 +299,19 @@ public sealed class SereliumMcpTools
             });
             return JsonSerializer.Serialize(new { created.Id, created.Status }, Json);
         }, request, feedback: true);
+    }
+
+    private async Task<bool> ItemExistsAsync(string itemType, int itemId)
+    {
+        var canonical = ApiMapping.CanonicalItemType(itemType);
+        return canonical switch
+        {
+            "Expense" => await _expenses.GetExpenseByIdAsync(itemId) != null,
+            "Income" => await _incomes.GetIncomeByIdAsync(itemId) != null,
+            "Transfer" => await _transfers.GetTransferByIdAsync(itemId) != null,
+            "Loan" => await _loans.GetLoanByIdAsync(itemId) != null,
+            _ => false
+        };
     }
 
     [McpServerTool, Description("Always refused. API keys are managed on the signed-in API Keys page.")]

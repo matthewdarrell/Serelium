@@ -246,9 +246,9 @@
             summaries = await ProjectionService.GetAllAccountProjectionSummariesAsync(selectedDaysAhead);
             ApplyFilters();
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            errorMessage = $"{ex.Message}\n{ex.StackTrace}";
+            errorMessage = "The forecast could not be loaded. Reload the page and try again.";
         }
         finally
         {

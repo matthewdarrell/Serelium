@@ -53,11 +53,15 @@ public class DeviceModel : PageModel
     {
         if (!string.IsNullOrWhiteSpace(user_code))
             UserCode = user_code;
+        if (!string.IsNullOrWhiteSpace(UserCode) && !await AllowLookupAsync())
+            return;
         await LoadAsync();
     }
 
     public async Task<IActionResult> OnPostLookupAsync()
     {
+        if (!await AllowLookupAsync())
+            return Page();
         await LoadAsync();
         return Page();
     }
@@ -191,6 +195,16 @@ public class DeviceModel : PageModel
 
         Error = "Too many requests. Try again later.";
         await LoadAsync();
+        return false;
+    }
+
+    private async Task<bool> AllowLookupAsync()
+    {
+        var ip = SaasLinks.ClientIp(HttpContext) ?? "unknown";
+        if (await _limits.AllowLookupAsync(ip, HttpContext.RequestAborted))
+            return true;
+
+        Error = "Too many requests. Try again later.";
         return false;
     }
 

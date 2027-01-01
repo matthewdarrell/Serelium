@@ -28,10 +28,10 @@ public class LoggingEmailSender : ITransactionalEmail
         }
 
         _logger.LogInformation(
-            "Transactional email to {Recipient} with subject {Subject}. Body: {Body}",
+            "Transactional email to {Recipient} with subject {Subject}. Body omitted because it can contain a reset or verification token.",
             to,
-            subject,
-            textBody);
+            subject);
+        _ = textBody;
         return Task.CompletedTask;
     }
 }

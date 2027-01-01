@@ -361,6 +361,8 @@ public sealed class CategoryWriteRequest : IValidatableObject
     {
         if (!Enum.TryParse<BudgetApp.Core.Enums.CategoryType>(Type, ignoreCase: true, out _))
             yield return new ValidationResult("Type must be Fixed, Flexible, Savings, Investing, Exempt, or Income.", [nameof(Type)]);
+        if (!BudgetApp.Core.Common.CategoryColor.IsAllowed(Color))
+            yield return new ValidationResult("Color must be a hex value such as #RGB or #RRGGBB.", [nameof(Color)]);
     }
 }
 

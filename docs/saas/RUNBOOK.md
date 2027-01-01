@@ -97,6 +97,7 @@ Lean (the default) has one app secret, `budget-{env}/app`. The JSON object has f
 | `stripe-secret` | `Saas__Stripe__SecretKey` | Stripe secret key, test mode until go-live |
 | `stripe-webhook` | `Saas__Stripe__WebhookSecret` | Webhook signing secret |
 | `admin-bootstrap` | `ADMIN_BOOTSTRAP_PASSWORD` | First password for the hosted admin user |
+| `data-encryption` | `DATA_ENCRYPTION_KEY` | Base64 of 32 random bytes. Encrypts Data Protection keys and sensitive columns. Generate with `openssl rand -base64 32`. |
 
 ```powershell
 terraform output rds_endpoint
@@ -116,7 +117,8 @@ Write a JSON file outside the repo. Every value is a non-empty string. Do not co
   "database": "Host=<rds_endpoint>;Port=5432;Database=budget;Username=budget;Password=<from the RDS secret>;SSL Mode=Require",
   "stripe-secret": "<stripe secret key>",
   "stripe-webhook": "<webhook signing secret>",
-  "admin-bootstrap": "<first admin password>"
+  "admin-bootstrap": "<first admin password>",
+  "data-encryption": "<openssl rand -base64 32>"
 }
 ```
 

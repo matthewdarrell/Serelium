@@ -338,7 +338,9 @@
         count == 1 ? "1 item" : $"{count} items";
 
     private static string CategoryDotColor(CategoryGroupDto category) =>
-        string.IsNullOrWhiteSpace(category.CategoryColor) ? "var(--sr-text-muted)" : category.CategoryColor;
+        BudgetApp.Core.Common.CategoryColor.IsAllowed(category.CategoryColor) && !string.IsNullOrWhiteSpace(category.CategoryColor)
+            ? category.CategoryColor
+            : "var(--sr-text-muted)";
 
     private static string SectionColor(CategoryType type) => type switch
     {

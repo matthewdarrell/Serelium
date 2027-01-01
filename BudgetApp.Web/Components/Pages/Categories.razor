@@ -266,7 +266,9 @@
     }
 
     private static string DotColor(Category category) =>
-        string.IsNullOrWhiteSpace(category.Color) ? "var(--sr-text-muted)" : category.Color;
+        BudgetApp.Core.Common.CategoryColor.IsAllowed(category.Color) && !string.IsNullOrWhiteSpace(category.Color)
+            ? category.Color
+            : "var(--sr-text-muted)";
 
     private void ShowAddCategoryModal()
     {

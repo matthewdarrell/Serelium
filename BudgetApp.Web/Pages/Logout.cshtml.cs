@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace BudgetApp.Web.Pages;
 
 [Authorize]
-[IgnoreAntiforgeryToken]
 public class LogoutModel : PageModel
 {
     private readonly SignInManager<ApplicationUser> _signInManager;

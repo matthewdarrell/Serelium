@@ -97,6 +97,8 @@ public class UserAdministrationService : IUserAdministrationService
             ? await _users.SetLockoutEndDateAsync(user, DateTimeOffset.UtcNow.AddYears(100))
             : await _users.SetLockoutEndDateAsync(user, null);
         ThrowIfFailed(result);
+        // Drop existing cookie sessions on the next security-stamp check.
+        ThrowIfFailed(await _users.UpdateSecurityStampAsync(user));
     }
 
     private async Task CreateUserAsync(string userName, string password, int workspaceId, bool makeOwner)

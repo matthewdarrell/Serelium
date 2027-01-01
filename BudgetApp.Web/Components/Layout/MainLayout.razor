@@ -28,6 +28,7 @@
                     <div class="user-menu">
                         <span class="user-name">@context.User.Identity?.Name</span>
                         <form method="post" action="@LogoutAction" data-enhance="false">
+                            <AntiforgeryToken />
                             <button type="submit" class="btn btn-outline-secondary sr-signout" title="Sign out" aria-label="Sign out">
                                 <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
                                 <span class="sr-signout-label">Sign out</span>

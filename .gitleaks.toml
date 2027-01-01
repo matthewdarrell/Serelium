@@ -1,0 +1,18 @@
+title = "Serelium"
+
+[allowlist]
+description = "Documented placeholders and local-only fake credentials"
+paths = [
+  '''docs/.*''',
+  '''\.env\.example''',
+]
+regexes = [
+  '''change_me''',
+  '''change_me_admin''',
+  '''change_me_generate_with_openssl_rand''',
+  '''budget_saas_local''',
+  '''sk_test_fake_budget_saas''',
+  '''whsec_test_fake_budget_saas''',
+  '''ci-db-password-not-secret''',
+  '''AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=''',
+]

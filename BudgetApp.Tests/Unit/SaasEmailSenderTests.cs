@@ -28,7 +28,7 @@ public class SaasEmailSenderTests
     }
 
     [Fact]
-    public async Task LoggingSender_RecordsRecipientSubjectAndBody()
+    public async Task LoggingSender_RecordsRecipientAndSubject_WithoutTheBody()
     {
         var logger = new CaptureLogger<LoggingEmailSender>();
         var sender = new LoggingEmailSender(logger, suppressed: false);
@@ -38,7 +38,7 @@ public class SaasEmailSenderTests
         var text = string.Join("\n", logger.Lines);
         Assert.Contains("person@example.com", text, StringComparison.Ordinal);
         Assert.Contains("Subject line", text, StringComparison.Ordinal);
-        Assert.Contains("VISIBLE-BODY", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("VISIBLE-BODY", text, StringComparison.Ordinal);
     }
 
     [Fact(Timeout = 10000)]
