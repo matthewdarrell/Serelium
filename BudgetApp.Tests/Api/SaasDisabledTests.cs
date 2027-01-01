@@ -72,20 +72,19 @@ public class SaasDisabledTests
         Assert.Contains("\"status\":\"ok\"", body.Replace(" ", ""), StringComparison.Ordinal);
         Assert.DoesNotContain("health-secret-name", body, StringComparison.Ordinal);
         SaasForms.AssertHeaderAbsent(health, "Strict-Transport-Security");
-        SaasForms.AssertHeaderAbsent(health, "X-Frame-Options");
+        Assert.Equal("DENY", health.Headers.GetValues("X-Frame-Options").Single());
 
         var login = await client.GetAsync("/login");
-        // Antiforgery already sends SAMEORIGIN on pages that render a form. SaaS mode replaces it with DENY.
-        if (login.Headers.TryGetValues("X-Frame-Options", out var frame))
-            Assert.Equal("SAMEORIGIN", frame.Single());
+        Assert.Equal("DENY", login.Headers.GetValues("X-Frame-Options").Single());
         SaasForms.AssertHeaderAbsent(login, "Strict-Transport-Security");
-        SaasForms.AssertHeaderAbsent(login, "Content-Security-Policy-Report-Only");
-        SaasForms.AssertHeaderAbsent(login, "Content-Security-Policy");
-        SaasForms.AssertHeaderAbsent(login, "Referrer-Policy");
-        SaasForms.AssertHeaderAbsent(login, "Permissions-Policy");
+        Assert.Contains("default-src 'self'", login.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.Ordinal);
+        Assert.Equal("strict-origin-when-cross-origin", login.Headers.GetValues("Referrer-Policy").Single());
+        Assert.Contains("camera=()", login.Headers.GetValues("Permissions-Policy").Single(), StringComparison.Ordinal);
 
-        for (var i = 0; i < 15; i++)
-            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/login")).StatusCode);
+        HttpResponseMessage? last = null;
+        for (var i = 0; i < 12; i++)
+            last = await client.GetAsync("/login");
+        Assert.Equal(HttpStatusCode.TooManyRequests, last!.StatusCode);
     }
 
     [Fact]

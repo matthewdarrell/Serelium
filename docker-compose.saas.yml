@@ -50,6 +50,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=budget_saas;Username=budget;Password=budget_saas_local
+      DATA_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
       ADMIN_BOOTSTRAP_PASSWORD: LocalSmoke-1
       Saas__Enabled: "true"
       Saas__MigrateOnStartup: "true"

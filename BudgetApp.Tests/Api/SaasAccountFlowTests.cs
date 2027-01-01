@@ -220,8 +220,8 @@ public class SaasAccountFlowTests
         Assert.Equal("strict-origin-when-cross-origin", login.Headers.GetValues("Referrer-Policy").Single());
         Assert.Equal("DENY", login.Headers.GetValues("X-Frame-Options").Single());
         Assert.Contains("camera=()", login.Headers.GetValues("Permissions-Policy").Single(), StringComparison.Ordinal);
-        Assert.Contains("default-src 'self'", login.Headers.GetValues("Content-Security-Policy-Report-Only").Single(), StringComparison.Ordinal);
-        Assert.False(login.Headers.Contains("Content-Security-Policy"));
+        Assert.Contains("default-src 'self'", login.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.Ordinal);
+        Assert.Contains("frame-ancestors 'none'", login.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.Ordinal);
         Assert.True(login.Headers.Contains("Strict-Transport-Security"));
 
         var health = await https.GetAsync("/healthz");

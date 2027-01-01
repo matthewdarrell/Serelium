@@ -9,6 +9,7 @@ locals {
     "stripe-secret",
     "stripe-webhook",
     "admin-bootstrap",
+    "data-encryption",
   ]
 }
 
@@ -16,7 +17,7 @@ resource "aws_secretsmanager_secret" "app" {
   count = var.consolidated ? 1 : 0
 
   name                    = "${var.name_prefix}/app"
-  description             = "JSON object with keys database, stripe-secret, stripe-webhook, and admin-bootstrap. budgetops secrets set app replaces the whole document. Terraform stores no secret version."
+  description             = "JSON object with keys database, stripe-secret, stripe-webhook, admin-bootstrap, and data-encryption. budgetops secrets set app replaces the whole document. Terraform stores no secret version."
   recovery_window_in_days = var.recovery_window_in_days
 
   #checkov:skip=CKV_AWS_149:AWS-managed secretsmanager encryption. A customer-managed key is about $1 per month and is left out of the lean launch profile.

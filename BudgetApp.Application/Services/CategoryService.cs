@@ -1,4 +1,5 @@
 using BudgetApp.Application.Interfaces;
+using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
 using BudgetApp.Core.Enums;
 using BudgetApp.Core.Interfaces;
@@ -57,7 +58,7 @@ public class CategoryService : ICategoryService
             Name = category.Name,
             Type = category.Type,
             Description = category.Description ?? string.Empty,
-            Color = category.Color ?? string.Empty,
+            Color = CategoryColor.Normalize(category.Color),
             IsActive = true,
             CreatedDate = DateTime.UtcNow,
             BudgetPlanId = null
@@ -89,7 +90,7 @@ public class CategoryService : ICategoryService
         existingCategory.Name = category.Name;
         existingCategory.Type = category.Type;
         existingCategory.Description = category.Description;
-        existingCategory.Color = category.Color;
+        existingCategory.Color = CategoryColor.Normalize(category.Color);
         existingCategory.IsActive = category.IsActive;
         existingCategory.UpdatedDate = DateTime.UtcNow;
 

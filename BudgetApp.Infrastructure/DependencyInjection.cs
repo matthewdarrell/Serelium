@@ -4,6 +4,7 @@ using BudgetApp.Infrastructure.Billing;
 using BudgetApp.Infrastructure.Data;
 using BudgetApp.Infrastructure.Identity;
 using BudgetApp.Infrastructure.Repositories;
+using BudgetApp.Infrastructure.Security;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -16,6 +17,11 @@ public static class DependencyInjection
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, string connectionString)
     {
         return AddInfrastructureCore(services, options => options.UseNpgsql(connectionString));
+    }
+
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, string connectionString, bool requireSsl)
+    {
+        return AddInfrastructure(services, PostgresConnection.ApplySsl(connectionString, requireSsl));
     }
 
     /// <summary>

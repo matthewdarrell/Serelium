@@ -1,0 +1,6 @@
+10049	IGNORE	Non-storable auth redirects are expected for a cookie login app
+10055	IGNORE	Blazor Server needs unsafe-inline; remaining wildcards are reviewed in the audit
+10111	IGNORE	Login form identified
+10112	IGNORE	Session cookie identified
+90003	IGNORE	jsDelivr Bootstrap CSS is loaded without SRI to keep the existing UI look
+90004	IGNORE	COEP would break the existing CDN stylesheet

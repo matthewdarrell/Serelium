@@ -94,6 +94,7 @@ public class ImportExportService : IImportExportService
 
                 // Reset ID and audit dates (ensure UTC for PostgreSQL)
                 category.Id = 0; // EF will assign new ID
+                category.WorkspaceId = 0;
                 category.CreatedDate = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc);
                 category.UpdatedDate = null;
 
@@ -113,6 +114,7 @@ public class ImportExportService : IImportExportService
 
                 // Reset ID and audit dates (ensure UTC for PostgreSQL)
                 account.Id = 0; // EF will assign new ID
+                account.WorkspaceId = 0;
                 account.CreatedDate = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc);
                 account.UpdatedDate = null;
 
@@ -164,6 +166,7 @@ public class ImportExportService : IImportExportService
             foreach (var expense in importData.Expenses)
             {
                 expense.Id = 0; // Reset ID
+                expense.WorkspaceId = 0;
                 expense.CreatedDate = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc);
                 expense.UpdatedDate = null;
 
@@ -191,6 +194,7 @@ public class ImportExportService : IImportExportService
             foreach (var income in importData.Incomes)
             {
                 income.Id = 0; // Reset ID
+                income.WorkspaceId = 0;
                 income.CreatedDate = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc);
                 income.UpdatedDate = null;
 
@@ -218,6 +222,7 @@ public class ImportExportService : IImportExportService
             foreach (var transfer in importData.Transfers)
             {
                 transfer.Id = 0; // Reset ID
+                transfer.WorkspaceId = 0;
                 transfer.CreatedDate = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc);
                 transfer.UpdatedDate = null;
 

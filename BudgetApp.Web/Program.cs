@@ -15,6 +15,7 @@ using BudgetApp.Web.Mcp;
 using ModelContextProtocol.AspNetCore;
 using BudgetApp.Web.Services;
 using System.Threading.RateLimiting;
+using BudgetApp.Infrastructure.Security;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
@@ -81,7 +82,8 @@ else
             "which supplies the connection string from .env.staging / .env.prod.");
     }
 
-    builder.Services.AddInfrastructure(connectionString);
+    var requireSsl = builder.Configuration.GetValue<bool>("Database:RequireSsl");
+    builder.Services.AddInfrastructure(connectionString, requireSsl);
 }
 
 builder.Services.AddScoped<PlanSelectionService>();
@@ -91,8 +93,15 @@ builder.Services.AddScoped<PlanSelectionService>();
 // signed in across container recreates. The test host leaves the path empty and uses
 // the ephemeral ring. The first deploy still logs everyone out once: keys that lived
 // only inside the old container are gone, and the application name is now explicit.
+ConfigureFieldEncryption(builder.Configuration, builder.Environment, useInMemory);
+
 var dataProtection = builder.Services.AddDataProtection()
     .SetApplicationName("BudgetApp");
+if (FieldEncryption.IsConfigured)
+{
+    dataProtection.AddKeyManagementOptions(options =>
+        options.XmlEncryptor = new AesDataProtectionXmlEncryptor());
+}
 var dataProtectionPath = builder.Configuration["DataProtection:KeysPath"];
 if (saas.Enabled)
 {
@@ -105,6 +114,11 @@ else if (!useInMemory && !string.IsNullOrWhiteSpace(dataProtectionPath))
     keyDirectory.Create();
     dataProtection.PersistKeysToFileSystem(keyDirectory);
 }
+
+builder.Services.Configure<SecurityStampValidatorOptions>(options =>
+{
+    options.ValidationInterval = TimeSpan.FromMinutes(1);
+});
 
 builder.Services.AddAuthentication()
     .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(
@@ -198,49 +212,50 @@ if (saas.Enabled)
         options.Cookie.SecurePolicy = antiforgerySecure;
     });
 
-    builder.Services.AddSingleton(sp =>
-    {
-        var rate = sp.GetRequiredService<IOptions<SaasOptions>>().Value.RateLimits ?? new SaasRateLimitOptions();
-        return new SaasAuthRateLimiters(rate);
-    });
-    builder.Services.AddRateLimiter(options =>
-    {
-        options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-        options.OnRejected = async (rejected, token) =>
-        {
-            var http = rejected.HttpContext;
-            http.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-            if (rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retry))
-            {
-                var seconds = Math.Max(1, (int)Math.Ceiling(retry.TotalSeconds));
-                http.Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            }
-
-            if (http.Request.Path.StartsWithSegments("/api") || http.Request.Path.StartsWithSegments("/mcp"))
-            {
-                await Results.Problem(
-                    title: "Too many requests",
-                    detail: "Rate limit exceeded. Try again later.",
-                    statusCode: StatusCodes.Status429TooManyRequests).ExecuteAsync(http);
-            }
-        };
-
-        options.AddPolicy("saas-api", httpContext =>
-        {
-            var rate = httpContext.RequestServices.GetRequiredService<IOptions<SaasOptions>>().Value.RateLimits
-                ?? new SaasRateLimitOptions();
-            return RateLimitPartition.GetFixedWindowLimiter(
-                SaasApiRateLimit.Partition(httpContext),
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = Math.Max(1, rate.ApiPermitLimit),
-                    Window = TimeSpan.FromMinutes(Math.Max(1, rate.ApiWindowMinutes)),
-                    QueueLimit = 0,
-                    AutoReplenishment = true
-                });
-        });
-    });
 }
+
+builder.Services.AddSingleton(sp =>
+{
+    var rate = sp.GetRequiredService<IOptions<SaasOptions>>().Value.RateLimits ?? new SaasRateLimitOptions();
+    return new SaasAuthRateLimiters(rate);
+});
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (rejected, token) =>
+    {
+        var http = rejected.HttpContext;
+        http.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        if (rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retry))
+        {
+            var seconds = Math.Max(1, (int)Math.Ceiling(retry.TotalSeconds));
+            http.Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (http.Request.Path.StartsWithSegments("/api") || http.Request.Path.StartsWithSegments("/mcp"))
+        {
+            await Results.Problem(
+                title: "Too many requests",
+                detail: "Rate limit exceeded. Try again later.",
+                statusCode: StatusCodes.Status429TooManyRequests).ExecuteAsync(http);
+        }
+    };
+
+    options.AddPolicy("saas-api", httpContext =>
+    {
+        var rate = httpContext.RequestServices.GetRequiredService<IOptions<SaasOptions>>().Value.RateLimits
+            ?? new SaasRateLimitOptions();
+        return RateLimitPartition.GetFixedWindowLimiter(
+            SaasApiRateLimit.Partition(httpContext),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = Math.Max(1, rate.ApiPermitLimit),
+                Window = TimeSpan.FromMinutes(Math.Max(1, rate.ApiWindowMinutes)),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+});
 
 var app = builder.Build();
 
@@ -287,6 +302,8 @@ else
         }
 
         context.Database.Migrate();
+        SensitiveDataRewrap.RunAsync(context, app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("SensitiveDataRewrap"))
+            .GetAwaiter().GetResult();
     }
     }
 
@@ -350,21 +367,24 @@ if (saas.Enabled)
                 branch.UseHttpsRedirection();
             });
     }
-    app.Use(async (context, next) =>
-    {
-        var headers = context.Response.Headers;
-        headers["X-Content-Type-Options"] = "nosniff";
-        headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
-        headers["X-Frame-Options"] = "DENY";
-        headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
-        headers["Content-Security-Policy-Report-Only"] =
-            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src 'self' 'unsafe-inline'; connect-src 'self' wss: ws:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
-        await next();
-    });
-    app.UseMiddleware<SaasAuthRateLimitMiddleware>();
-    app.UseRateLimiter();
 }
-else
+
+app.Use(async (context, next) =>
+{
+    var headers = context.Response.Headers;
+    headers["X-Content-Type-Options"] = "nosniff";
+    headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    headers["X-Frame-Options"] = "DENY";
+    headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+    const string csp =
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+    headers["Content-Security-Policy"] = csp;
+    await next();
+});
+app.UseMiddleware<SaasAuthRateLimitMiddleware>();
+app.UseRateLimiter();
+
+if (!saas.Enabled)
 {
     // The pages are unmapped. This still returns 404 if the Blazor fallback would
     // otherwise render its own not-found page with a different status.
@@ -490,15 +510,13 @@ var budgetApi = app.MapGroup("/api/v1")
     .AddEndpointFilter(ApiFilters.AgentScope)
     .AddEndpointFilter(ApiFilters.Billing)
     .AddEndpointFilter(ApiFilters.Validate);
-if (saas.Enabled)
-    budgetApi.RequireRateLimiting("saas-api");
+budgetApi.RequireRateLimiting("saas-api");
 BudgetApiEndpoints.Map(budgetApi);
 
 var mcp = app.MapMcp("/mcp")
     .RequireAuthorization(ApiKeyDefaults.Policy)
     .DisableAntiforgery();
-if (saas.Enabled)
-    mcp.RequireRateLimiting("saas-api");
+mcp.RequireRateLimiting("saas-api");
 
 app.MapStaticAssets();
 app.MapRazorPages();
@@ -537,4 +555,28 @@ static void MapOAuthMetadata(WebApplication app)
     }).AllowAnonymous();
 }
 
-public partial class Program { }
+public partial class Program
+{
+    internal static void ConfigureFieldEncryption(IConfiguration configuration, IHostEnvironment environment, bool useInMemory)
+    {
+        var key = configuration["DATA_ENCRYPTION_KEY"] ?? configuration["Encryption:Key"];
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            if (useInMemory || environment.IsEnvironment("Testing"))
+            {
+                // Deterministic test-only key so converters still round-trip. Never used outside Testing.
+                FieldEncryption.Configure(new FieldEncryptor(Convert.ToBase64String(new byte[32])));
+                return;
+            }
+
+            throw new InvalidOperationException(
+                "DATA_ENCRYPTION_KEY is required. Generate one with: openssl rand -base64 32");
+        }
+
+        var previous = configuration["DATA_ENCRYPTION_KEY_PREVIOUS"] ?? configuration["Encryption:PreviousKey"];
+        var previousKeys = string.IsNullOrWhiteSpace(previous)
+            ? Array.Empty<string>()
+            : previous.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        FieldEncryption.Configure(new FieldEncryptor(key, previousKeys));
+    }
+}

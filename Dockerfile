@@ -28,18 +28,24 @@ RUN dotnet publish -c Release -o /app/publish /p:UseAppHost=false
 FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS final
 WORKDIR /app
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
 EXPOSE 8080
 EXPOSE 8081
 
-# The aspnet image has no USER, so the process runs as root and can write here.
-# Ownership is the built-in app user so a future non-root USER still can.
-# docker-compose mounts a per-stack named volume on this path; a new volume
-# inherits this directory's owner and mode.
+# Named volume mounts inherit this directory's owner. The process runs as the
+# built-in non-root app user.
 RUN mkdir -p /var/budget/dataprotection-keys \
     && chown "$APP_UID:app" /var/budget/dataprotection-keys \
     && chmod 700 /var/budget/dataprotection-keys
 
 COPY --from=publish /app/publish .
 
-# Entry point
+USER $APP_UID
+
+HEALTHCHECK --interval=10s --timeout=3s --start-period=40s --retries=5 \
+    CMD curl -fsS http://127.0.0.1:8080/healthz || exit 1
+
 ENTRYPOINT ["dotnet", "BudgetApp.Web.dll"]

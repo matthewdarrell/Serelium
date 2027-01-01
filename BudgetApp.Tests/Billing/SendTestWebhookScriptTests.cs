@@ -13,6 +13,9 @@ public class SendTestWebhookScriptTests
     [Fact]
     public async Task DryRun_SignatureIsAcceptedByTheApp_AndOnlyLocalhostIsAllowed()
     {
+        if (!OperatingSystem.IsWindows() && !File.Exists("/usr/bin/pwsh") && !File.Exists("/usr/local/bin/pwsh") && !File.Exists("/opt/microsoft/powershell/7/pwsh"))
+            return;
+
         var script = Path.Combine(RepoRoot(), "scripts", "saas", "send-test-webhook.ps1");
         using var factory = new Api.SaasAppFactory();
         var user = await Api.ApiTestUsers.SeedAsync(factory, "script-owner");
@@ -78,7 +81,7 @@ public class SendTestWebhookScriptTests
     {
         var start = new ProcessStartInfo
         {
-            FileName = "powershell.exe",
+            FileName = File.Exists("/usr/bin/pwsh") || File.Exists("/usr/local/bin/pwsh") ? "pwsh" : "powershell.exe",
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,

@@ -20,6 +20,7 @@ locals {
     { name = "Saas__Email__From", value = var.mail_from },
     { name = "Saas__Email__SesRegion", value = var.region },
     { name = "DOTNET_EnableDiagnostics", value = "0" },
+    { name = "Database__RequireSsl", value = "true" },
   ]
 
   app_secrets = [
@@ -27,6 +28,7 @@ locals {
     { name = "ADMIN_BOOTSTRAP_PASSWORD", valueFrom = var.secret_arns["admin-bootstrap"] },
     { name = "Saas__Stripe__SecretKey", valueFrom = var.secret_arns["stripe-secret"] },
     { name = "Saas__Stripe__WebhookSecret", valueFrom = var.secret_arns["stripe-webhook"] },
+    { name = "DATA_ENCRYPTION_KEY", valueFrom = var.secret_arns["data-encryption"] },
   ]
 }
 

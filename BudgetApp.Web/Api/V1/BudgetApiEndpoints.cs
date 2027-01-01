@@ -1080,6 +1080,7 @@ public static class BudgetApiEndpoints
 
         bank.MapGet("/", async (
             IBankTransactionService service,
+            IAccountService accounts,
             DateOnly? from,
             DateOnly? to,
             int? accountId,
@@ -1089,7 +1090,11 @@ public static class BudgetApiEndpoints
             string? merchant,
             int limit = BankTransactionService.DefaultList,
             int offset = 0) =>
-            Results.Ok(await service.ListAsync(from, to, accountId, pending, matched, limit, category, merchant, offset)))
+        {
+            if (accountId is int id && await accounts.GetAccountByIdAsync(id) == null)
+                return ApiProblems.NotFound("Account was not found in this workspace.");
+            return Results.Ok(await service.ListAsync(from, to, accountId, pending, matched, limit, category, merchant, offset));
+        })
             .WithName("ListBankTransactions")
             .WithSummary("Newest posted date first. limit defaults to 200 and cannot exceed 1000. offset defaults to 0. Optional category and merchant filters drill into one Plaid category or merchant. Each row includes its Applied or Proposed match when it has one.");
 

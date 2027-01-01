@@ -6,6 +6,7 @@ using BudgetApp.Core.Entities;
 using BudgetApp.Core.Entities.Plaid;
 using BudgetApp.Core.Interfaces;
 using BudgetApp.Infrastructure.Identity;
+using BudgetApp.Infrastructure.Security;
 
 namespace BudgetApp.Infrastructure.Data;
 
@@ -302,7 +303,8 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>, IDataProtecti
         {
             entity.HasKey(e => e.Id);
             entity.Property(e => e.ItemId).IsRequired().HasMaxLength(100);
-            entity.Property(e => e.AccessToken).IsRequired().HasMaxLength(500);
+            entity.Property(e => e.AccessToken).IsRequired().HasMaxLength(2000)
+                .HasConversion(v => FieldEncryption.Protect(v), v => FieldEncryption.Unprotect(v));
             entity.Property(e => e.InstitutionId).IsRequired().HasMaxLength(100);
             entity.Property(e => e.InstitutionName).HasMaxLength(200);
 
@@ -664,8 +666,10 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>, IDataProtecti
             entity.Property(e => e.ProviderAccountId).IsRequired().HasMaxLength(128);
             entity.Property(e => e.PostedDate).HasColumnType("date");
             entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
-            entity.Property(e => e.Name).IsRequired().HasMaxLength(500);
-            entity.Property(e => e.MerchantName).HasMaxLength(200);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(2000)
+                .HasConversion(v => FieldEncryption.Protect(v), v => FieldEncryption.Unprotect(v));
+            entity.Property(e => e.MerchantName).HasMaxLength(1000)
+                .HasConversion(v => FieldEncryption.ProtectNullable(v), v => FieldEncryption.UnprotectNullable(v));
             entity.Property(e => e.CategoryPrimary).HasMaxLength(100);
             entity.Property(e => e.CategoryDetailed).HasMaxLength(200);
             entity.HasIndex(e => new { e.WorkspaceId, e.ProviderTxnId }).IsUnique();
@@ -843,8 +847,18 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>, IDataProtecti
 
         foreach (var entry in ChangeTracker.Entries<IWorkspaceScoped>())
         {
-            if (entry.State == EntityState.Added && entry.Entity.WorkspaceId == 0)
+            if (entry.State == EntityState.Added)
+            {
+                // Always pin inserts to the current workspace. A deserialized import
+                // (or any other caller) must not keep a foreign WorkspaceId.
                 entry.Entity.WorkspaceId = workspaceId;
+            }
+            else if (entry.State == EntityState.Modified)
+            {
+                var property = entry.Property(e => e.WorkspaceId);
+                if (property.CurrentValue != workspaceId)
+                    property.CurrentValue = workspaceId;
+            }
         }
     }
 }

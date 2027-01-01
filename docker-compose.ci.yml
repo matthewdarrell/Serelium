@@ -1,0 +1,33 @@
+# Self-contained stack for CI security scans. Fake credentials only.
+# Host networking avoids broken inter-container bridges on some runners.
+name: budget-ci
+
+services:
+  db:
+    image: postgres:16-alpine
+    network_mode: host
+    environment:
+      POSTGRES_DB: budgetapp
+      POSTGRES_USER: budgetapp
+      POSTGRES_PASSWORD: ci-db-password-not-secret
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U budgetapp -d budgetapp"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    network_mode: host
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: Host=127.0.0.1;Port=5432;Database=budgetapp;Username=budgetapp;Password=ci-db-password-not-secret
+      ADMIN_BOOTSTRAP_PASSWORD: Ci-bootstrap-1
+      DATA_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      DataProtection__KeysPath: /tmp/budget-dataprotection-keys
+    depends_on:
+      db:
+        condition: service_healthy

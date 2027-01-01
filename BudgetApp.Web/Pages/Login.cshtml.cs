@@ -97,8 +97,6 @@ public class LoginModel : PageModel
             Error = await _users.IsLockedOutAsync(user)
                 ? "This account is locked. Ask the system admin to unlock it."
                 : "Invalid username or password.";
-            if (mustVerify)
-                ShowResendFor(user);
             return Page();
         }
 

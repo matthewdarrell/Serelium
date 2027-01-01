@@ -20,6 +20,7 @@ JSON_KEYS = (
     "stripe-secret",
     "stripe-webhook",
     "admin-bootstrap",
+    "data-encryption",
 )
 
 SECRET_NAMES = (APP_SECRET,) + JSON_KEYS
