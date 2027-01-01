@@ -1,3 +1,4 @@
+10049	IGNORE	Auth redirects and no-store pages are intentionally non-storable
 10055	IGNORE	Blazor Server needs unsafe-inline
 10111	IGNORE	Login form identified
 10112	IGNORE	Session cookie identified

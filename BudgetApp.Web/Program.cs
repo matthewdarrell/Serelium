@@ -377,7 +377,7 @@ app.Use(async (context, next) =>
     headers["X-Frame-Options"] = "DENY";
     headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
     const string csp =
-        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
     headers["Content-Security-Policy"] = csp;
     if (IsSensitivePath(context.Request.Path))
     {

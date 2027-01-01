@@ -83,7 +83,9 @@ public class SaasDisabledTests
         Assert.Contains("no-store", login.Headers.GetValues("Cache-Control").Single(), StringComparison.OrdinalIgnoreCase);
         var loginHtml = await login.Content.ReadAsStringAsync();
         Assert.DoesNotContain("cdn.jsdelivr.net", loginHtml, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("fonts.googleapis.com", loginHtml, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("bootstrap-icons", loginHtml, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("lib/inter/inter.css", loginHtml, StringComparison.OrdinalIgnoreCase);
 
         HttpResponseMessage? last = null;
         for (var i = 0; i < 12; i++)
