@@ -80,6 +80,10 @@ public class SaasDisabledTests
         Assert.Contains("default-src 'self'", login.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.Ordinal);
         Assert.Equal("strict-origin-when-cross-origin", login.Headers.GetValues("Referrer-Policy").Single());
         Assert.Contains("camera=()", login.Headers.GetValues("Permissions-Policy").Single(), StringComparison.Ordinal);
+        Assert.Contains("no-store", login.Headers.GetValues("Cache-Control").Single(), StringComparison.OrdinalIgnoreCase);
+        var loginHtml = await login.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("cdn.jsdelivr.net", loginHtml, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("bootstrap-icons", loginHtml, StringComparison.OrdinalIgnoreCase);
 
         HttpResponseMessage? last = null;
         for (var i = 0; i < 12; i++)

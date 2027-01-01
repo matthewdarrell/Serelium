@@ -377,8 +377,13 @@ app.Use(async (context, next) =>
     headers["X-Frame-Options"] = "DENY";
     headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
     const string csp =
-        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
     headers["Content-Security-Policy"] = csp;
+    if (IsSensitivePath(context.Request.Path))
+    {
+        headers.CacheControl = "no-store, no-cache, must-revalidate";
+        headers.Pragma = "no-cache";
+    }
     await next();
 });
 app.UseMiddleware<SaasAuthRateLimitMiddleware>();
@@ -557,6 +562,21 @@ static void MapOAuthMetadata(WebApplication app)
 
 public partial class Program
 {
+    internal static bool IsSensitivePath(PathString path) =>
+        path.StartsWithSegments("/login")
+        || path.StartsWithSegments("/logout")
+        || path.StartsWithSegments("/signup")
+        || path.StartsWithSegments("/verify-email")
+        || path.StartsWithSegments("/forgot-password")
+        || path.StartsWithSegments("/reset-password")
+        || path.StartsWithSegments("/device")
+        || path.StartsWithSegments("/api-keys")
+        || path.StartsWithSegments("/billing")
+        || path.StartsWithSegments("/admin")
+        || path.StartsWithSegments("/audit-log")
+        || path.StartsWithSegments("/api")
+        || path.StartsWithSegments("/mcp");
+
     internal static void ConfigureFieldEncryption(IConfiguration configuration, IHostEnvironment environment, bool useInMemory)
     {
         var key = configuration["DATA_ENCRYPTION_KEY"] ?? configuration["Encryption:Key"];

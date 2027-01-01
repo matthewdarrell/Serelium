@@ -222,6 +222,8 @@ public class SaasAccountFlowTests
         Assert.Contains("camera=()", login.Headers.GetValues("Permissions-Policy").Single(), StringComparison.Ordinal);
         Assert.Contains("default-src 'self'", login.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.Ordinal);
         Assert.Contains("frame-ancestors 'none'", login.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.Ordinal);
+        Assert.DoesNotContain("jsdelivr", login.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("no-store", login.Headers.GetValues("Cache-Control").Single(), StringComparison.OrdinalIgnoreCase);
         Assert.True(login.Headers.Contains("Strict-Transport-Security"));
 
         var health = await https.GetAsync("/healthz");
