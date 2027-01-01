@@ -455,7 +455,7 @@ public class ApiOnboardingTests
 
             var methods = endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? [];
             var anonymous = endpoint.Metadata.GetMetadata<IAllowAnonymous>() != null;
-            var anonymousDocument = OnboardingCatalog.IsAnonymousDocument(path);
+            var anonymousDocument = OnboardingCatalog.IsAnonymousApi(path);
             Assert.Equal(anonymousDocument, anonymous);
 
             if (!anonymousDocument)

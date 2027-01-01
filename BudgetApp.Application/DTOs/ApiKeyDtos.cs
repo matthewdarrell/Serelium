@@ -6,7 +6,8 @@ public sealed record CreatedApiKeyDto(
     string Name,
     string PlaintextKey,
     string KeyPrefix,
-    DateTime CreatedDate);
+    DateTime CreatedDate,
+    string Scope = "Owner");
 
 public sealed record ApiKeySummaryDto(
     int Id,
@@ -18,7 +19,8 @@ public sealed record ApiKeySummaryDto(
     string KeyPrefix,
     DateTime CreatedDate,
     DateTime? LastUsedAt,
-    DateTime? RevokedAt);
+    DateTime? RevokedAt,
+    string Scope = "Owner");
 
 /// <summary>
 /// Principal for one request. <see cref="UserId"/> is the workspace's current owner,
@@ -32,4 +34,5 @@ public sealed record AuthenticatedApiKey(
     int WorkspaceId,
     string WorkspaceName,
     bool IsSystemAdmin,
-    bool IsWorkspaceOwner);
+    bool IsWorkspaceOwner,
+    string Scope = "Owner");

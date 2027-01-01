@@ -9,7 +9,7 @@ public interface IApiKeyService
     /// System admins may target any workspace. A workspace owner may target only their own.
     /// Anyone else is rejected.
     /// </summary>
-    Task<CreatedApiKeyDto> CreateAsync(string createdByUserId, int workspaceId, string name);
+    Task<CreatedApiKeyDto> CreateAsync(string createdByUserId, int workspaceId, string name, string? scope = null);
 
     /// <summary>
     /// Keys visible on the signed-in page. System admins see every workspace.

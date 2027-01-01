@@ -1,0 +1,103 @@
+@page "/device"
+@model BudgetApp.Web.Pages.DeviceModel
+@{
+    Layout = "_AuthLayout";
+    ViewData["Title"] = "Connect assistant";
+}
+<h1>Connect assistant</h1>
+@if (!string.IsNullOrEmpty(Model.Error))
+{
+    <div class="alert alert-danger">@Model.Error</div>
+}
+@if (!string.IsNullOrEmpty(Model.Message))
+{
+    <div class="alert alert-success">@Model.Message</div>
+}
+
+@if (Model.RequestView == null && string.IsNullOrEmpty(Model.Message))
+{
+    <p class="sr-auth-hint">Enter the code your assistant showed you.</p>
+    <form method="post" asp-page-handler="Lookup">
+        <div class="mb-3">
+            <label class="form-label" for="UserCode">Code</label>
+            <input class="form-control" asp-for="UserCode" autocomplete="one-time-code" autofocus />
+        </div>
+        <button type="submit" class="btn btn-primary w-100">Continue</button>
+    </form>
+}
+else if (Model.RequestView != null && string.Equals(Model.RequestView.Status, "Pending", StringComparison.Ordinal))
+{
+    <p> <strong>@Model.RequestView.AgentName</strong> is asking to read and edit this budget.</p>
+    <ul class="text-secondary">
+        <li>It can manage accounts, expenses, income, transfers, categories, matches, and projections.</li>
+        <li>It cannot manage members, passwords, email, other API keys, billing, or delete the workspace.</li>
+        <li>You stay the account owner. You can revoke the key later on API Keys.</li>
+    </ul>
+    <p class="sr-auth-hint">Code <code>@Model.RequestView.UserCodeDisplay</code> · expires @Model.RequestView.ExpiresUtc.ToLocalTime().ToString("t")</p>
+
+    @if (!Model.SignedIn && Model.RequestView.AccountExists)
+    {
+        <form method="post" asp-page-handler="SignIn">
+            <input type="hidden" asp-for="UserCode" />
+            <div class="mb-3">
+                <label class="form-label">Email</label>
+                <input class="form-control" value="@Model.RequestView.Email" readonly />
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="Password">Password</label>
+                <div class="sr-password-field">
+                    <input class="form-control" asp-for="Password" type="password" autocomplete="current-password" />
+                    <button type="button" class="btn btn-outline-secondary flex-shrink-0" data-toggle-password="Password" title="Show password" aria-label="Show password" aria-pressed="false">
+                        <i class="bi bi-eye" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary w-100">Sign in</button>
+        </form>
+    }
+    else if (!Model.SignedIn && Model.RequestView.SignupAllowed)
+    {
+        <form method="post" asp-page-handler="Signup">
+            <input type="hidden" asp-for="UserCode" />
+            <div class="mb-3">
+                <label class="form-label">Email</label>
+                <input class="form-control" value="@Model.RequestView.Email" readonly />
+            </div>
+            @if (Model.InviteRequired)
+            {
+                <div class="mb-3">
+                    <label class="form-label" for="InviteCode">Invite code</label>
+                    <input class="form-control" asp-for="InviteCode" autocomplete="off" />
+                </div>
+            }
+            <div class="mb-3">
+                <label class="form-label" for="Password">Password</label>
+                <div class="sr-password-field">
+                    <input class="form-control" asp-for="Password" type="password" autocomplete="new-password" />
+                    <button type="button" class="btn btn-outline-secondary flex-shrink-0" data-toggle-password="Password" title="Show password" aria-label="Show password" aria-pressed="false">
+                        <i class="bi bi-eye" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <div class="form-text">At least 8 characters, with one uppercase letter and one digit. You choose the password. The assistant never sees it.</div>
+            </div>
+            <button type="submit" class="btn btn-primary w-100">Create account and approve</button>
+        </form>
+        <p class="sr-auth-links"><a href="@Url.Content("~/login")">Already have an account? Sign in</a></p>
+    }
+    else if (!Model.SignedIn)
+    {
+        <p>Sign in with <strong>@Model.RequestView.Email</strong> to approve or deny.</p>
+        <p class="sr-auth-links"><a href="@Url.Content("~/login")?returnUrl=@Uri.EscapeDataString("/device?user_code=" + Model.RequestView.UserCodeDisplay)">Sign in</a></p>
+    }
+    else
+    {
+        <form method="post" asp-page-handler="Approve" class="mb-2">
+            <input type="hidden" asp-for="UserCode" />
+            <button type="submit" class="btn btn-primary w-100">Approve</button>
+        </form>
+        <form method="post" asp-page-handler="Deny">
+            <input type="hidden" asp-for="UserCode" />
+            <button type="submit" class="btn btn-outline-secondary w-100">Deny</button>
+        </form>
+    }
+}

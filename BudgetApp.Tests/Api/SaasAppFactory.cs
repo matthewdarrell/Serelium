@@ -63,6 +63,12 @@ public sealed class SaasAppFactory : WebApplicationFactory<Program>
 
     public int ApiPermitLimit { get; init; } = 10000;
 
+    public int DeviceStartPermitLimit { get; init; } = 1000;
+
+    public int DeviceEmailPermitLimit { get; init; } = 1000;
+
+    public int DevicePollIntervalSeconds { get; init; } = 1;
+
     public TimeSpan? TokenLifespan { get; init; }
 
     public string? PublicBaseUrl { get; init; }
@@ -102,6 +108,9 @@ public sealed class SaasAppFactory : WebApplicationFactory<Program>
         builder.UseSetting("Saas:RateLimits:AuthPermitLimit", AuthPermitLimit.ToString());
         builder.UseSetting("Saas:RateLimits:AuthEmailPermitLimit", AuthEmailPermitLimit.ToString());
         builder.UseSetting("Saas:RateLimits:ApiPermitLimit", ApiPermitLimit.ToString());
+        builder.UseSetting("Saas:RateLimits:DeviceStartPermitLimit", DeviceStartPermitLimit.ToString());
+        builder.UseSetting("Saas:RateLimits:DeviceEmailPermitLimit", DeviceEmailPermitLimit.ToString());
+        builder.UseSetting("Saas:RateLimits:DevicePollIntervalSeconds", DevicePollIntervalSeconds.ToString());
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<ITransactionalEmail>();
@@ -123,6 +132,9 @@ public sealed class SaasAppFactory : WebApplicationFactory<Program>
                 options.RateLimits.AuthPermitLimit = AuthPermitLimit;
                 options.RateLimits.AuthEmailPermitLimit = AuthEmailPermitLimit;
                 options.RateLimits.ApiPermitLimit = ApiPermitLimit;
+                options.RateLimits.DeviceStartPermitLimit = DeviceStartPermitLimit;
+                options.RateLimits.DeviceEmailPermitLimit = DeviceEmailPermitLimit;
+                options.RateLimits.DevicePollIntervalSeconds = DevicePollIntervalSeconds;
                 options.Stripe.SecretKey = "sk_test_fake_budget_saas";
                 options.Stripe.WebhookSecret = WebhookSecret;
                 options.Stripe.PriceId = PriceId;

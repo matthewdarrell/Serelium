@@ -132,7 +132,9 @@ public static class OnboardingMarkdown
         sb.Append("- OpenAPI: ").Append(doc.Links.OpenApi).Append('\n');
         sb.Append("- OpenAPI auth: ").Append(doc.Links.OpenApiAuth).Append('\n');
         sb.Append("- Docs: ").Append(doc.Links.Docs).Append('\n');
-        sb.Append("- API keys page: ").Append(doc.Links.ApiKeys).Append("\n\n");
+        sb.Append("- API keys page: ").Append(doc.Links.ApiKeys).Append('\n');
+        sb.Append("- MCP: ").Append(doc.Links.Mcp).Append('\n');
+        sb.Append("- Device approval: ").Append(doc.Links.Device).Append("\n\n");
 
         if (doc.Connection != null)
         {

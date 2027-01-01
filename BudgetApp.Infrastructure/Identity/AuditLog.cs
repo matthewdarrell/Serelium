@@ -18,11 +18,47 @@ public class AuditLog : IAuditLog
         _contexts = contexts;
     }
 
-    public async Task WriteAsync(AuditEntry entry, CancellationToken cancellationToken = default)
+    public Task WriteAsync(AuditEntry entry, CancellationToken cancellationToken = default)
     {
         if (!_options.Value.Enabled)
-            return;
+            return Task.CompletedTask;
+        return PersistAsync(entry, cancellationToken);
+    }
 
+    public Task WriteAlwaysAsync(AuditEntry entry, CancellationToken cancellationToken = default) =>
+        PersistAsync(entry, cancellationToken);
+
+    public async Task<IReadOnlyList<AuditEventRecord>> ListForWorkspaceAsync(
+        int workspaceId,
+        int limit = 200,
+        CancellationToken cancellationToken = default)
+    {
+        if (workspaceId <= 0)
+            return [];
+
+        var take = Math.Clamp(limit, 1, 500);
+        await using var db = await _contexts.CreateDbContextAsync(cancellationToken);
+        return await db.AuditEvents.AsNoTracking()
+            .Where(item => item.WorkspaceId == workspaceId)
+            .OrderByDescending(item => item.OccurredUtc)
+            .ThenByDescending(item => item.Id)
+            .Take(take)
+            .Select(item => new AuditEventRecord
+            {
+                Id = item.Id,
+                OccurredUtc = item.OccurredUtc,
+                EventType = item.EventType,
+                WorkspaceId = item.WorkspaceId,
+                ActorUserId = item.ActorUserId,
+                ActorApiKeyId = item.ActorApiKeyId,
+                Summary = item.Summary,
+                MetadataJson = item.MetadataJson
+            })
+            .ToListAsync(cancellationToken);
+    }
+
+    private async Task PersistAsync(AuditEntry entry, CancellationToken cancellationToken)
+    {
         var summary = entry.Summary ?? string.Empty;
         if (summary.Length > 500)
             summary = summary[..500];

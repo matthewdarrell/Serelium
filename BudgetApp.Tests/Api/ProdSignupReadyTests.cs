@@ -152,12 +152,14 @@ public class ProdSignupReadyTests
         Assert.Contains("openapi.json", body, StringComparison.Ordinal);
         Assert.Contains("Serelium", spec, StringComparison.Ordinal);
         Assert.Contains("X-API-Key", spec, StringComparison.Ordinal);
-        Assert.Equal("2026-12-30.1", ApiVersionInfo.DocsVersion);
+        Assert.Equal("2027-01-01.1", ApiVersionInfo.DocsVersion);
 
         var prompt = ApiKeyPageCopy.ConnectPrompt(
             "https://budget.example/budget/api/v1/docs",
             "https://budget.example/budget/api/v1/openapi.json",
-            "https://budget.example/budget/api/v1");
+            "https://budget.example/budget/api/v1",
+            "https://budget.example/budget/mcp",
+            "https://budget.example/budget/device");
         Assert.Contains("https://budget.example/budget/api/v1/docs", prompt, StringComparison.Ordinal);
         Assert.Contains("X-API-Key", prompt, StringComparison.Ordinal);
         Assert.Contains("secure credential", prompt, StringComparison.OrdinalIgnoreCase);

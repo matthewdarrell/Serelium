@@ -12,4 +12,9 @@ public static class AuditEventTypes
     public const string ApiKeyRevoked = "api_key_revoked";
     public const string SubscriptionChanged = "subscription_changed";
     public const string AdminAction = "admin_action";
+    public const string AgentAction = "agent_action";
+    public const string DeviceAuthStarted = "device_auth_started";
+    public const string DeviceAuthApproved = "device_auth_approved";
+    public const string DeviceAuthDenied = "device_auth_denied";
+    public const string DeviceAuthIssued = "device_auth_issued";
 }

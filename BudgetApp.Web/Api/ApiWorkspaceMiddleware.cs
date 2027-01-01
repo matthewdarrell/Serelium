@@ -25,10 +25,13 @@ public class ApiWorkspaceMiddleware
         // OpenAPI, docs, and onboarding are anonymous. Those routes must not resolve a workspace,
         // apply X-Budget-Plan, or touch tenant rows. The endpoint itself looks up only
         // the workspace name when the presented key authenticates.
-        if (!http.Request.Path.StartsWithSegments("/api")
+        var api = http.Request.Path.StartsWithSegments("/api");
+        var mcp = http.Request.Path.StartsWithSegments("/mcp");
+        if ((!api && !mcp)
             || http.Request.Path.StartsWithSegments("/api/v1/openapi.json")
             || http.Request.Path.StartsWithSegments("/api/v1/onboarding")
-            || http.Request.Path.StartsWithSegments("/api/v1/docs"))
+            || http.Request.Path.StartsWithSegments("/api/v1/docs")
+            || http.Request.Path.StartsWithSegments("/api/v1/oauth"))
         {
             await _next(http);
             return;

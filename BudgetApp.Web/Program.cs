@@ -11,6 +11,8 @@ using BudgetApp.Web.Api;
 using BudgetApp.Web.Api.V1;
 using BudgetApp.Web.Components;
 using BudgetApp.Web.Hosting;
+using BudgetApp.Web.Mcp;
+using ModelContextProtocol.AspNetCore;
 using BudgetApp.Web.Services;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
@@ -123,6 +125,12 @@ builder.Services.AddAuthorization(options =>
     });
 });
 
+builder.Services.AddSingleton<DeviceAuthRateLimiters>();
+builder.Services.AddScoped<McpPipeline>();
+builder.Services.AddMcpServer()
+    .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
+    .WithTools<SereliumMcpTools>();
+
 builder.Services.AddOpenApi(options =>
 {
     options.AddDocumentTransformer((document, _, _) =>
@@ -208,7 +216,7 @@ if (saas.Enabled)
                 http.Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
 
-            if (http.Request.Path.StartsWithSegments("/api"))
+            if (http.Request.Path.StartsWithSegments("/api") || http.Request.Path.StartsWithSegments("/mcp"))
             {
                 await Results.Problem(
                     title: "Too many requests",
@@ -388,7 +396,7 @@ app.Use(async (context, next) =>
     {
         await next();
     }
-    catch (Exception ex) when (context.Request.Path.StartsWithSegments("/api"))
+    catch (Exception ex) when (context.Request.Path.StartsWithSegments("/api") || context.Request.Path.StartsWithSegments("/mcp"))
     {
         if (context.Response.HasStarted)
             throw;
@@ -413,7 +421,40 @@ app.MapGet("/healthz", async (BudgetDbContext db, CancellationToken cancellation
 
 app.MapOpenApi("/api/v1/openapi.json");
 
+DeviceAuthEndpoints.Map(app);
+MapOAuthMetadata(app);
+
 app.UseMiddleware<ApiWorkspaceMiddleware>();
+
+app.Use(async (context, next) =>
+{
+    await next();
+    if (context.User.Identity?.IsAuthenticated != true)
+        return;
+    var path = context.Request.Path;
+    if (!path.StartsWithSegments("/api/v1") && !path.StartsWithSegments("/mcp"))
+        return;
+    if (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method) || HttpMethods.IsOptions(context.Request.Method))
+        return;
+    if (path.StartsWithSegments("/api/v1/oauth") || path.StartsWithSegments("/api/v1/docs") || path.StartsWithSegments("/api/v1/onboarding"))
+        return;
+
+    var scope = context.User.FindFirst(ApiKeyDefaults.ApiKeyScopeClaim)?.Value;
+    var keyIdRaw = context.User.FindFirst(ApiKeyDefaults.ApiKeyIdClaim)?.Value;
+    int.TryParse(keyIdRaw, out var keyId);
+    var workspaceRaw = context.User.FindFirst(BudgetApp.Infrastructure.Identity.WorkspaceClaimTypes.WorkspaceId)?.Value;
+    int.TryParse(workspaceRaw, out var workspaceId);
+    var audit = context.RequestServices.GetRequiredService<BudgetApp.Core.Interfaces.IAuditLog>();
+    await audit.WriteAlwaysAsync(new BudgetApp.Core.Interfaces.AuditEntry
+    {
+        EventType = BudgetApp.Core.Common.AuditEventTypes.AgentAction,
+        WorkspaceId = workspaceId > 0 ? workspaceId : null,
+        ActorUserId = context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value,
+        ActorApiKeyId = keyId > 0 ? keyId : null,
+        Summary = (scope ?? "Owner") + " key " + context.Request.Method + " " + path,
+        IpAddress = SaasLinks.ClientIp(context)
+    });
+});
 
 if (saas.Enabled)
 {
@@ -446,11 +487,18 @@ var budgetApi = app.MapGroup("/api/v1")
     .RequireAuthorization(ApiKeyDefaults.Policy)
     .DisableAntiforgery()
     .AddEndpointFilter(ApiFilters.Exceptions)
+    .AddEndpointFilter(ApiFilters.AgentScope)
     .AddEndpointFilter(ApiFilters.Billing)
     .AddEndpointFilter(ApiFilters.Validate);
 if (saas.Enabled)
     budgetApi.RequireRateLimiting("saas-api");
 BudgetApiEndpoints.Map(budgetApi);
+
+var mcp = app.MapMcp("/mcp")
+    .RequireAuthorization(ApiKeyDefaults.Policy)
+    .DisableAntiforgery();
+if (saas.Enabled)
+    mcp.RequireRateLimiting("saas-api");
 
 app.MapStaticAssets();
 app.MapRazorPages();
@@ -459,5 +507,34 @@ app.MapRazorComponents<App>()
     .RequireAuthorization();
 
 app.Run();
+
+static void MapOAuthMetadata(WebApplication app)
+{
+    app.MapGet("/.well-known/oauth-protected-resource", (HttpContext http, Microsoft.Extensions.Options.IOptions<BudgetApp.Core.Configuration.SaasOptions> saas) =>
+    {
+        var baseUrl = DeviceAuthEndpoints.BaseUrl(http.Request, saas.Value);
+        return Results.Json(new
+        {
+            resource = baseUrl + "/mcp",
+            authorization_servers = new[] { baseUrl },
+            bearer_methods_supported = new[] { "header" },
+            scopes_supported = new[] { "agent" }
+        });
+    }).AllowAnonymous();
+
+    app.MapGet("/.well-known/oauth-authorization-server", (HttpContext http, Microsoft.Extensions.Options.IOptions<BudgetApp.Core.Configuration.SaasOptions> saas) =>
+    {
+        var baseUrl = DeviceAuthEndpoints.BaseUrl(http.Request, saas.Value);
+        return Results.Json(new
+        {
+            issuer = baseUrl,
+            device_authorization_endpoint = baseUrl + "/api/v1/oauth/device",
+            token_endpoint = baseUrl + "/api/v1/oauth/token",
+            grant_types_supported = new[] { "urn:ietf:params:oauth:grant-type:device_code" },
+            response_types_supported = new[] { "token" },
+            token_endpoint_auth_methods_supported = new[] { "none" }
+        });
+    }).AllowAnonymous();
+}
 
 public partial class Program { }

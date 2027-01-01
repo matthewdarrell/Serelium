@@ -56,7 +56,9 @@ public static class BudgetApiEndpoints
                 ActivePlanId = plans.ActivePlanId,
                 ActivePlanName = plans.ActivePlanName,
                 DocsVersion = ApiVersionInfo.DocsVersion,
-                AppVersion = ApiVersionInfo.AppVersion
+                AppVersion = ApiVersionInfo.AppVersion,
+                KeyScope = BudgetApp.Core.Common.ApiKeyScopes.Normalize(
+                    user.FindFirst(ApiKeyDefaults.ApiKeyScopeClaim)?.Value)
             };
             if (!saas.Value.Enabled)
                 return Results.Ok(me);
@@ -73,6 +75,7 @@ public static class BudgetApiEndpoints
                 ActivePlanName = me.ActivePlanName,
                 DocsVersion = me.DocsVersion,
                 AppVersion = me.AppVersion,
+                KeyScope = me.KeyScope,
                 SubscriptionStatus = access.Status,
                 WritesAllowed = access.WritesAllowed
             });

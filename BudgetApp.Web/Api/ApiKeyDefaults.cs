@@ -10,4 +10,7 @@ public static class ApiKeyDefaults
 
     /// <summary>Id of the authenticated <c>ApiKey</c> row. Not a system-admin claim.</summary>
     public const string ApiKeyIdClaim = "api_key_id";
+
+    /// <summary><c>Owner</c> or <c>Agent</c>. Missing is treated as Owner.</summary>
+    public const string ApiKeyScopeClaim = "api_key_scope";
 }

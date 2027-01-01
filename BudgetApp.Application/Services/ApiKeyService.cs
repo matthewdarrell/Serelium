@@ -22,7 +22,7 @@ public class ApiKeyService : IApiKeyService
         _audit = audit;
     }
 
-    public async Task<CreatedApiKeyDto> CreateAsync(string createdByUserId, int workspaceId, string name)
+    public async Task<CreatedApiKeyDto> CreateAsync(string createdByUserId, int workspaceId, string name, string? scope = null)
     {
         if (string.IsNullOrWhiteSpace(createdByUserId))
             throw new ArgumentException("User id is required.", nameof(createdByUserId));
@@ -47,31 +47,46 @@ public class ApiKeyService : IApiKeyService
             throw new UnauthorizedAccessException(
                 "Only a system admin, or the owner of this workspace, can create API keys.");
 
+        return await IssueAsync(createdByUserId, workspace.Id, trimmed, ApiKeyScopes.Normalize(scope), writeAlways: false);
+    }
+
+    private async Task<CreatedApiKeyDto> IssueAsync(
+        string createdByUserId,
+        int workspaceId,
+        string name,
+        string scope,
+        bool writeAlways)
+    {
         var plaintext = ApiKeySecrets.GeneratePlaintext();
         var entity = new ApiKey
         {
             UserId = createdByUserId,
             CreatedByUserId = createdByUserId,
-            WorkspaceId = workspace.Id,
-            Name = trimmed,
+            WorkspaceId = workspaceId,
+            Name = name,
             KeyPrefix = ApiKeySecrets.DisplayPrefix(plaintext),
             KeyHash = ApiKeySecrets.Hash(plaintext),
-            CreatedDate = DateTime.UtcNow
+            CreatedDate = DateTime.UtcNow,
+            Scope = scope
         };
 
         await _unitOfWork.ApiKeys.AddAsync(entity);
         await _unitOfWork.SaveChangesAsync();
 
-        await _audit.WriteAsync(new AuditEntry
+        var entry = new AuditEntry
         {
             EventType = AuditEventTypes.ApiKeyCreated,
-            WorkspaceId = workspace.Id,
+            WorkspaceId = workspaceId,
             ActorUserId = createdByUserId,
             ActorApiKeyId = entity.Id,
-            Summary = "API key created"
-        });
+            Summary = scope == ApiKeyScopes.Agent ? "Agent API key created" : "API key created"
+        };
+        if (writeAlways)
+            await _audit.WriteAlwaysAsync(entry);
+        else
+            await _audit.WriteAsync(entry);
 
-        return new CreatedApiKeyDto(entity.Id, entity.Name, plaintext, entity.KeyPrefix, entity.CreatedDate);
+        return new CreatedApiKeyDto(entity.Id, entity.Name, plaintext, entity.KeyPrefix, entity.CreatedDate, entity.Scope);
     }
 
     public async Task<IReadOnlyList<ApiKeySummaryDto>> ListForActorAsync(string actorUserId)
@@ -153,7 +168,8 @@ public class ApiKeyService : IApiKeyService
             key.WorkspaceId,
             workspace.Name,
             IsSystemAdmin: false,
-            IsWorkspaceOwner: true);
+            IsWorkspaceOwner: true,
+            Scope: ApiKeyScopes.Normalize(key.Scope));
     }
 
     private async Task TouchLastUsedAsync(ApiKey key)
@@ -207,7 +223,8 @@ public class ApiKeyService : IApiKeyService
                 key.KeyPrefix,
                 key.CreatedDate,
                 key.LastUsedAt,
-                key.RevokedAt));
+                key.RevokedAt,
+                ApiKeyScopes.Normalize(key.Scope)));
         }
 
         return results;

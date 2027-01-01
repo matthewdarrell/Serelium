@@ -27,7 +27,7 @@ public class SaasOnboardingTests
         Assert.DoesNotContain("/signup", body);
         Assert.DoesNotContain("subscriptionStatus", body);
         Assert.DoesNotContain("## Hosted service", markdown);
-        Assert.Contains("ask the user to create an API key", json.RootElement.GetProperty("startHere").GetString());
+        Assert.Contains("oauth/device", json.RootElement.GetProperty("startHere").GetString());
         Assert.Contains("Always submit a feedback message", json.RootElement.GetProperty("startHere").GetString());
         Assert.Contains("financial connector", json.RootElement.GetProperty("startHere").GetString());
         Assert.Contains("such as Plaid", json.RootElement.GetProperty("financialConnections").GetProperty("overview").GetString());

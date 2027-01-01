@@ -71,6 +71,8 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>, IDataProtecti
 
     public DbSet<ApiKey> ApiKeys { get; set; }
 
+    public DbSet<DeviceAuthorization> DeviceAuthorizations { get; set; }
+
     public DbSet<BankTransaction> BankTransactions { get; set; }
     public DbSet<TransactionMatch> TransactionMatches { get; set; }
     public DbSet<ExpenseAmountHistory> ExpenseAmountHistories { get; set; }
@@ -622,6 +624,7 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>, IDataProtecti
             entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
             entity.Property(e => e.KeyPrefix).IsRequired().HasMaxLength(24);
             entity.Property(e => e.KeyHash).IsRequired().HasMaxLength(64);
+            entity.Property(e => e.Scope).IsRequired().HasMaxLength(20).HasDefaultValue("Owner");
             entity.HasIndex(e => e.KeyHash).IsUnique();
             entity.HasIndex(e => e.UserId);
             entity.HasIndex(e => e.WorkspaceId);
@@ -633,6 +636,25 @@ public class BudgetDbContext : IdentityDbContext<ApplicationUser>, IDataProtecti
                 .WithMany()
                 .HasForeignKey(e => e.WorkspaceId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Device requests are looked up by hash before a workspace exists, so this
+        // table has no query filter. Nothing tenant-owned is created until approval.
+        modelBuilder.Entity<DeviceAuthorization>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.DeviceCodeHash).IsRequired().HasMaxLength(64);
+            entity.Property(e => e.UserCodeHash).IsRequired().HasMaxLength(64);
+            entity.Property(e => e.UserCodeDisplay).IsRequired().HasMaxLength(16);
+            entity.Property(e => e.Email).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.AgentName).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.ApprovedByUserId).HasMaxLength(450);
+            entity.Property(e => e.ProtectedApiKey).HasMaxLength(2000);
+            entity.Property(e => e.IpAddress).HasMaxLength(64);
+            entity.HasIndex(e => e.DeviceCodeHash).IsUnique();
+            entity.HasIndex(e => e.UserCodeHash).IsUnique();
+            entity.HasIndex(e => e.ExpiresUtc);
         });
 
         modelBuilder.Entity<BankTransaction>(entity =>

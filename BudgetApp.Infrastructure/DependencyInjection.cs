@@ -64,6 +64,7 @@ public static class DependencyInjection
         services.AddOptions<SaasOptions>();
         services.AddScoped<IAuditLog, AuditLog>();
         services.AddScoped<ISaasAccountService, SaasAccountService>();
+        services.AddScoped<IDeviceAuthorizationService, DeviceAuthorizationService>();
         services.AddScoped<IEntitlementService, EntitlementService>();
         services.AddScoped<IBillingGateway, StripeBillingGateway>();
         services.AddScoped<IBillingService, BillingService>();

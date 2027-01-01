@@ -15,6 +15,11 @@ public static class OnboardingCatalog
     public static bool IsAnonymousDocument(string normalizedPath) =>
         normalizedPath == NormalizePath(OnboardingPath) || normalizedPath == NormalizePath(DocsPath);
 
+    public static bool IsAnonymousApi(string normalizedPath) =>
+        IsAnonymousDocument(normalizedPath)
+        || normalizedPath == NormalizePath("/api/v1/oauth/device")
+        || normalizedPath == NormalizePath("/api/v1/oauth/token");
+
     private const string AccountBody =
         "type: string required (Checking|Savings|CreditCard|Loan). name: string required max 100. description: string? max 500. " +
         "balance: decimal (cash on hand; on a card the server overwrites this with available credit). isActive: bool default true. " +
@@ -112,6 +117,18 @@ public static class OnboardingCatalog
                 "format: json (default) or markdown. Accept: text/markdown also selects markdown. The query wins.",
                 "none",
                 "200 JSON, or 200 text/markdown; charset=utf-8. Unknown format is 400. Never 401. A valid key adds connection { keyValid, workspaceId, workspaceName } only. Body includes docsVersion, appVersion, versioning, and changelog (newest first).",
+                "none"),
+            R("POST", "/oauth/device",
+                "Start assistant access. Send the person's email, your name, and the invite code when signup is invite-only. Returns device_code, user_code, verification_uri, verification_uri_complete, expires_in, and interval. Nothing is created until the person approves. Rate-limited per IP and per email.",
+                "none",
+                "email: string required. agentName: string? max 100. inviteCode: string? required when signup is invite-only.",
+                "200 device authorization response. 400 on a bad email or invite code. 429 when rate limited.",
+                "none"),
+            R("POST", "/oauth/token",
+                "Poll for the scoped API key. Send grant_type urn:ietf:params:oauth:grant-type:device_code and device_code. While the person has not decided, error is authorization_pending. Polling faster than interval returns slow_down. Denial is access_denied. Expiry is expired_token. After approval the key is returned once as access_token. A second poll is invalid_grant.",
+                "none",
+                "grant_type and device_code, as form fields or JSON.",
+                "200 { access_token, token_type, scope } once. 400 { error, interval } otherwise.",
                 "none"),
 
             R("GET", "/me",

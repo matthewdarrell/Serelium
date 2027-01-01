@@ -1,0 +1,67 @@
+@page "/audit-log"
+@using BudgetApp.Core.Interfaces
+@inject IAuditLog Audit
+@inject IWorkspaceContext Workspace
+@rendermode InteractiveServer
+
+<PageTitle>Audit log</PageTitle>
+
+<div class="container-fluid">
+    <SrPageHeader Title="Audit log" Subtitle="Actions by assistants and account changes in this workspace." />
+
+    @if (!CanView)
+    {
+        <div class="alert alert-info">Only the workspace owner can view the audit log.</div>
+    }
+    else if (rows.Count == 0)
+    {
+        <SrEmptyState Title="No events yet" Explanation="Assistant connections and key actions will show up here." />
+    }
+    else
+    {
+        <div class="table-responsive card sr-card-lg hide-mobile">
+            <table class="table table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th>When</th>
+                        <th>Event</th>
+                        <th>Summary</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in rows)
+                    {
+                        <tr>
+                            <td>@row.OccurredUtc.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</td>
+                            <td><code>@row.EventType</code></td>
+                            <td>@row.Summary</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="show-mobile sr-mobile-list">
+            @foreach (var row in rows)
+            {
+                <div class="entity-card">
+                    <div class="entity-card-main">
+                        <div class="entity-card-title">@row.Summary</div>
+                        <div class="entity-card-meta">@row.OccurredUtc.ToLocalTime().ToString("MMM d, yyyy h:mm tt") · @row.EventType</div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private List<AuditEventRecord> rows = new();
+    private bool CanView => Workspace.IsSystemAdmin || Workspace.IsWorkspaceOwner;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!CanView || Workspace.WorkspaceId is not int workspaceId)
+            return;
+        rows = (await Audit.ListForWorkspaceAsync(workspaceId)).ToList();
+    }
+}

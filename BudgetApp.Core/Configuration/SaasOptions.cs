@@ -68,6 +68,13 @@ public class SaasOptions
     /// is not configured. The skip flag does the same for every signup.
     /// </summary>
     public bool AutoVerifySignup => SkipEmailVerification || InviteRequired;
+
+    /// <summary>
+    /// When true, device-flow approval waits until the account email is confirmed.
+    /// Leave false while no mail sender is configured. Current invite-gated hosts
+    /// already auto-verify, so this stays off unless an operator turns it on later.
+    /// </summary>
+    public bool DeviceEmailVerificationEnabled { get; set; }
 }
 
 /// <summary>
@@ -131,4 +138,10 @@ public class SaasRateLimitOptions
     public int AuthEmailWindowMinutes { get; set; } = 60;
     public int ApiPermitLimit { get; set; } = 600;
     public int ApiWindowMinutes { get; set; } = 1;
+    public int DeviceStartPermitLimit { get; set; } = 10;
+    public int DeviceStartWindowMinutes { get; set; } = 10;
+    public int DeviceEmailPermitLimit { get; set; } = 5;
+    public int DeviceEmailWindowMinutes { get; set; } = 60;
+    public int DevicePollIntervalSeconds { get; set; } = 5;
+    public int DeviceCodeLifetimeMinutes { get; set; } = 10;
 }
