@@ -126,6 +126,7 @@ builder.Services.AddAuthorization(options =>
 });
 
 builder.Services.AddSingleton<DeviceAuthRateLimiters>();
+builder.Services.AddScoped<McpPipeline>();
 builder.Services.AddMcpServer()
     .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
     .WithTools<SereliumMcpTools>();
@@ -215,7 +216,7 @@ if (saas.Enabled)
                 http.Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
 
-            if (http.Request.Path.StartsWithSegments("/api"))
+            if (http.Request.Path.StartsWithSegments("/api") || http.Request.Path.StartsWithSegments("/mcp"))
             {
                 await Results.Problem(
                     title: "Too many requests",
@@ -395,7 +396,7 @@ app.Use(async (context, next) =>
     {
         await next();
     }
-    catch (Exception ex) when (context.Request.Path.StartsWithSegments("/api"))
+    catch (Exception ex) when (context.Request.Path.StartsWithSegments("/api") || context.Request.Path.StartsWithSegments("/mcp"))
     {
         if (context.Response.HasStarted)
             throw;
@@ -493,9 +494,11 @@ if (saas.Enabled)
     budgetApi.RequireRateLimiting("saas-api");
 BudgetApiEndpoints.Map(budgetApi);
 
-app.MapMcp("/mcp")
+var mcp = app.MapMcp("/mcp")
     .RequireAuthorization(ApiKeyDefaults.Policy)
     .DisableAntiforgery();
+if (saas.Enabled)
+    mcp.RequireRateLimiting("saas-api");
 
 app.MapStaticAssets();
 app.MapRazorPages();

@@ -58,23 +58,40 @@ internal static class ApiFilters
             if (argument is null || argument.GetType().Namespace != "BudgetApp.Web.Api.V1")
                 continue;
 
-            var results = new List<ValidationResult>();
-            if (!Validator.TryValidateObject(argument, new ValidationContext(argument), results, validateAllProperties: true))
-            {
-                var errors = results
-                    .SelectMany(result =>
-                    {
-                        var members = result.MemberNames.Any() ? result.MemberNames : [""];
-                        return members.Select(member => (member, result.ErrorMessage ?? "Invalid value."));
-                    })
-                    .GroupBy(pair => pair.member)
-                    .ToDictionary(group => group.Key, group => group.Select(pair => pair.Item2).Distinct().ToArray());
-
-                return Results.ValidationProblem(errors);
-            }
+            var problem = ValidateRequest(argument);
+            if (problem != null)
+                return problem;
         }
 
         return await next(context);
+    }
+
+    /// <summary>Same DataAnnotations check the REST Validate filter runs.</summary>
+    public static IResult? ValidateRequest(object argument)
+    {
+        var results = new List<ValidationResult>();
+        if (Validator.TryValidateObject(argument, new ValidationContext(argument), results, validateAllProperties: true))
+            return null;
+
+        var errors = results
+            .SelectMany(result =>
+            {
+                var members = result.MemberNames.Any() ? result.MemberNames : [""];
+                return members.Select(member => (member, result.ErrorMessage ?? "Invalid value."));
+            })
+            .GroupBy(pair => pair.member)
+            .ToDictionary(group => group.Key, group => group.Select(pair => pair.Item2).Distinct().ToArray());
+
+        return Results.ValidationProblem(errors);
+    }
+
+    public static string? FirstValidationError(object argument)
+    {
+        var results = new List<ValidationResult>();
+        if (Validator.TryValidateObject(argument, new ValidationContext(argument), results, validateAllProperties: true))
+            return null;
+        return results.Select(result => result.ErrorMessage).FirstOrDefault(message => !string.IsNullOrWhiteSpace(message))
+            ?? "Invalid value.";
     }
 
     /// <summary>

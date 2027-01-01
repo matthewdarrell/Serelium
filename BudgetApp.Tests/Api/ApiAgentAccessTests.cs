@@ -6,6 +6,7 @@ using BudgetApp.Application.Interfaces;
 using BudgetApp.Core.Common;
 using BudgetApp.Core.Entities;
 using BudgetApp.Infrastructure.Data;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -288,5 +289,157 @@ public class ApiAgentAccessTests
         Assert.Contains("Owner checking", listBody);
         Assert.DoesNotContain("Other checking", listBody);
         Assert.DoesNotContain(other.ApiKey, listBody);
+    }
+
+    [Fact]
+    public async Task Mcp_Write_IsRefusedWhenBillingBlocksWrites()
+    {
+        using var factory = new SaasAppFactory();
+        var user = await ApiTestUsers.SeedAsync(factory, "mcp-gated");
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BudgetDbContext>();
+            var workspace = await db.Workspaces.SingleAsync(item => item.Id == user.WorkspaceId);
+            workspace.SubscriptionStatus = BudgetApp.Core.Common.SubscriptionStatuses.Unpaid;
+            workspace.GraceUntil = null;
+            workspace.CurrentPeriodEnd = null;
+            await db.SaveChangesAsync();
+        }
+
+        using var client = McpClient(factory, user.ApiKey);
+        var body = await CallToolAsync(client, "create_category", new { name = "Nope", type = "Flexible" });
+        Assert.Contains("Payment required", body, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("read-only", body, StringComparison.OrdinalIgnoreCase);
+
+        var read = await CallToolAsync(client, "list_accounts", new { });
+        Assert.DoesNotContain("Payment required", read, StringComparison.OrdinalIgnoreCase);
+
+        var feedback = await CallToolAsync(client, "submit_feedback", new
+        {
+            type = "Bug",
+            source = "Agent",
+            title = "Billing gate",
+            description = "Writes are blocked."
+        });
+        Assert.DoesNotContain("Payment required", feedback, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Mcp_IsRateLimited_TheSameWayAsTheApi()
+    {
+        using var factory = new SaasAppFactory { ApiPermitLimit = 2 };
+        var user = await ApiTestUsers.SeedAsync(factory, "mcp-rate");
+        using var client = McpClient(factory, user.ApiKey);
+
+        Assert.True((await InitializeAsync(client)).IsSuccessStatusCode);
+        Assert.True((await client.PostAsync("/mcp", ToolCall("list_accounts", new { }))).IsSuccessStatusCode);
+        var blocked = await client.PostAsync("/mcp", ToolCall("list_accounts", new { }));
+        var text = await blocked.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+        Assert.Contains("Rate limit exceeded", text, StringComparison.Ordinal);
+        Assert.True(blocked.Headers.Contains("Retry-After"));
+    }
+
+    [Fact]
+    public async Task Mcp_InvalidInput_IsRejectedLikeRest()
+    {
+        using var factory = new BudgetApiFactory();
+        var user = await ApiTestUsers.SeedAsync(factory, "mcp-validate");
+        using var rest = ApiTestUsers.Client(factory, user.ApiKey);
+        var restResponse = await rest.PostAsJsonAsync("/api/v1/expenses", new { name = "", amount = 10, startDate = "2026-01-01", categoryId = 1 });
+        Assert.Equal(HttpStatusCode.BadRequest, restResponse.StatusCode);
+        var restBody = await restResponse.Content.ReadAsStringAsync();
+        Assert.Contains("Name", restBody, StringComparison.OrdinalIgnoreCase);
+
+        using var mcp = McpClient(factory, user.ApiKey);
+        var mcpBody = await CallToolAsync(mcp, "create_expense", new
+        {
+            name = "",
+            amount = 10,
+            startDate = "2026-01-01",
+            categoryId = 1
+        });
+        Assert.Contains("Name", mcpBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("at BudgetApp", mcpBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("StackTrace", mcpBody, StringComparison.OrdinalIgnoreCase);
+
+        var badDays = await CallToolAsync(mcp, "get_projection_summaries", new { daysAhead = 0 });
+        Assert.Contains("daysAhead must be between 1 and 3650", badDays, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Mcp_AgentKey_CannotReachApiKeysOrBilling()
+    {
+        using var factory = new BudgetApiFactory();
+        var owner = await ApiTestUsers.SeedAsync(factory, "mcp-agent-scope");
+        string agentKey;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var created = await scope.ServiceProvider.GetRequiredService<IApiKeyService>()
+                .CreateAsync(owner.UserId, owner.WorkspaceId, "assistant", ApiKeyScopes.Agent);
+            agentKey = created.PlaintextKey;
+        }
+
+        using var client = McpClient(factory, agentKey);
+        var keys = await CallToolAsync(client, "list_api_keys", new { });
+        Assert.Contains("cannot manage API keys", keys, StringComparison.OrdinalIgnoreCase);
+        var billing = await CallToolAsync(client, "get_billing", new { });
+        Assert.Contains("billing", billing, StringComparison.OrdinalIgnoreCase);
+
+        using var rest = ApiTestUsers.Client(factory, agentKey);
+        Assert.Equal(HttpStatusCode.Forbidden, (await rest.GetAsync("/api/v1/api-keys")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await rest.GetAsync("/api/v1/billing")).StatusCode);
+    }
+
+    private static HttpClient McpClient(WebApplicationFactory<Program> factory, string apiKey)
+    {
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Add("X-Api-Key", apiKey);
+        client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+        client.DefaultRequestHeaders.Accept.ParseAdd("text/event-stream");
+        return client;
+    }
+
+    private static HttpClient McpClient(SaasAppFactory factory, string apiKey)
+    {
+        var client = factory.CreateApi(apiKey);
+        client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+        client.DefaultRequestHeaders.Accept.ParseAdd("text/event-stream");
+        return client;
+    }
+
+    private static async Task<HttpResponseMessage> InitializeAsync(HttpClient client) =>
+        await client.PostAsync("/mcp", new StringContent(
+            """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}""",
+            Encoding.UTF8,
+            "application/json"));
+
+    private static StringContent ToolCall(string name, object arguments) =>
+        new(JsonSerializer.Serialize(new
+        {
+            jsonrpc = "2.0",
+            id = 2,
+            method = "tools/call",
+            @params = new { name, arguments }
+        }), Encoding.UTF8, "application/json");
+
+    private static async Task<string> CallToolAsync(HttpClient client, string name, object arguments)
+    {
+        var init = await InitializeAsync(client);
+        Assert.True(init.IsSuccessStatusCode, await init.Content.ReadAsStringAsync());
+        var response = await client.PostAsync("/mcp", ToolCall(name, arguments));
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, body);
+        return body;
+    }
+
+    private static async Task<string> CallRawAsync(HttpClient client, string json)
+    {
+        var init = await InitializeAsync(client);
+        Assert.True(init.IsSuccessStatusCode, await init.Content.ReadAsStringAsync());
+        var response = await client.PostAsync("/mcp", new StringContent(json, Encoding.UTF8, "application/json"));
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, body);
+        return body;
     }
 }
