@@ -22,7 +22,7 @@
     </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="9.0.23" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.4" />
-    <PackageReference Include="Stripe.net" Version="53.2.1">
+    <PackageReference Include="Stripe.net" Version="53.3.0">
       <!-- Runtime copies to Web and the tests. Compile stays here so Web cannot call Stripe. -->
       <PrivateAssets>compile;build;native;contentfiles;analyzers;buildtransitive</PrivateAssets>
     </PackageReference>
